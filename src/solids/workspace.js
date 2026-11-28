@@ -2034,30 +2034,46 @@ export class SolidsWorkspace {
     return { text: this.issueSummary(check), check, fr: this.shell.flatReport(), ov: this.shell.overlapReport() };
   }
 
+  // After Arrange, Unfold and the like: one short line on the screen; the
+  // details (what was checked, which pairs overlap, what to do) are kept for
+  // Info and the issue list.
   reportLayout(prefix = '') {
     const check = this.layoutCheck();
     const n = check.pieces.length;
     const panels = this.shell.panels.length;
-    let msg = prefix ? `${prefix} ` : '';
     const onTable = check.pieces.filter((pc) => pc.onTable).length;
     const tilted = check.pieces.filter((pc) => pc.planar && !pc.onTable).length;
     const folded = check.pieces.filter((pc) => !pc.planar).length;
-    if (check.allOnTable) msg += `${n} piece${n > 1 ? 's' : ''}, ${panels} panels: every panel lies in the surface plane (checked to 0.01 mm and 0.01°).`;
+    const ov = check.issues.filter((i) => i.kind === 'overlap');
+    const within = ov.filter((i) => i.severity === 'error').length;
+    const between = ov.length - within;
+    const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const head = `${plural(n, 'piece')}, ${panels} panels`;
+    let state;
+    if (check.allOnTable) state = 'flat on the surface';
     else {
       const bits = [];
       if (onTable) bits.push(`${onTable} on the table`);
-      if (tilted) bits.push(`${tilted} flat but tilted or raised (still exports)`);
-      if (folded) bits.push(`${folded} not flat (hinges still folded; not exported)`);
-      msg += `${n} piece${n > 1 ? 's' : ''}: ${bits.join(', ')}.`;
+      if (tilted) bits.push(`${tilted} flat but raised or tilted`);
+      if (folded) bits.push(`${folded} not flat`);
+      state = bits.join(', ');
     }
-    const ov = check.issues.filter((i) => i.kind === 'overlap');
-    const within = ov.filter((i) => i.severity === 'error').length;
-    if (within) msg += ` ${within} panel pair${within > 1 ? 's' : ''} overlap inside a piece (red), so that piece is not a valid net. Resolve overlaps finds the fewest additional cuts and keeps the rest of your layout; Other nets searches a different hinge layout instead.`;
-    if (ov.length - within) msg += ` ${ov.length - within} pair${ov.length - within > 1 ? 's' : ''} overlap between pieces: drag them apart or press Arrange pieces.`;
-    else if (!folded) msg += ' No overlaps within or between pieces.';
-    if (check.errors || check.warnings) msg += ' See the issue list: Focus issue shows each one.';
+    const problems = [];
+    if (within) problems.push(`${plural(within, 'overlapping pair')} inside a piece (red)`);
+    if (between) problems.push(`${plural(between, 'pair')} overlapping between pieces`);
+    const ok = !problems.length && !folded;
+    const short = `${prefix ? `${prefix} ` : ''}${head} · ${state}${problems.length ? ` · ${problems.join(' · ')}` : ok ? ' · no overlaps' : ''}${problems.length || check.errors || check.warnings ? ' · details in Info' : ''}`;
+    // The details, for Info.
+    const rows = [];
+    if (check.allOnTable) rows.push(`Every panel lies in the surface plane (checked to 0.01 mm and 0.01°).`);
+    else rows.push(`Pieces: ${state}.`);
+    if (within) rows.push(`${plural(within, 'panel pair')} overlap inside a piece (red), so that piece is not a valid net. Resolve overlaps finds the fewest additional cuts and keeps the rest of your layout; Alternate searches a different hinge layout instead.`);
+    if (between) rows.push(`${plural(between, 'pair')} overlap between pieces: drag them apart or press Arrange.`);
+    if (ok) rows.push('No overlaps within or between pieces.');
+    if (check.errors || check.warnings) rows.push('The issue list (e) names each one; tapping an issue shows the faces.');
+    this.lastLayout = { summary: short, rows };
     if (this.shapeEdit.active) this.shapeEdit.refresh();
-    this.app.toast(msg.trim(), 7000);
+    this.app.toast(short.trim(), 5000);
     this.app.notify?.();
   }
 
@@ -3339,7 +3355,7 @@ export class SolidsTools {
   isBusy() { return this.active.size > 0; }
   clearSelection() {}
   hover(ptr, hit) { this.ws.setHover(hit, ptr); }
-  update(dt) { this.ws.update(dt); }
+  update(dt) { this.ws.update(this.ws.app.animDt || dt); }
 
   // A press counts as a drag once the point under it moves a few mm.
   dragDetector(ptr, hit) {

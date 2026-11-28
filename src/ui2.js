@@ -216,6 +216,53 @@ export class WorkspaceUI {
       const c = ws.infoCounts();
       const objs = ws.infoObjects();
       ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} · ${mode === 'shape' ? 'Shape (2D)' : 'Solid (3D)'}</div>`;
+      // Last layout check (after Arrange, Unfold and the like): the details.
+      const ll = ws.lastLayout;
+      if (ll) {
+        const lb = document.createElement('div');
+        const lh = document.createElement('h3');
+        lh.textContent = 'Last layout check';
+        lh.style.marginTop = '10px';
+        const lt = document.createElement('div');
+        lt.style.cssText = 'font-size:12px;line-height:1.5';
+        lt.innerHTML = ll.rows.map((t) => `<div style="margin-top:3px">${t}</div>`).join('');
+        lb.append(lh, lt);
+        ip.appendChild(lb);
+      }
+      // Previews: which object each is, and why one is missing.
+      const rep = ws.pvReport;
+      if (rep && ws.previewIsOn && ws.previewIsOn()) {
+        const pb = document.createElement('div');
+        const ph = document.createElement('h3');
+        ph.textContent = `${ws.state.mode === 'shape' ? '3D' : '2D'} preview`;
+        ph.style.marginTop = '10px';
+        const ul = document.createElement('ul');
+        ul.style.marginTop = '4px';
+        for (const r of rep) {
+          const li = document.createElement('li');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = `Object ${r.k + 1} (${r.name}, ${r.faces} faces): ${r.state === 'shown' ? 'shown' : r.state === 'overlap' ? `shown, ${r.reason}` : `not shown: ${r.reason}`}`;
+          b.addEventListener('click', () => { ws.focusObject(r.ids); if (innerWidth < 700) { this.drop = null; this.render(); } });
+          li.appendChild(b);
+          ul.appendChild(li);
+        }
+        pb.append(ph, ul);
+        ip.appendChild(pb);
+      }
+      // Speed on this device (what the last few actions took).
+      const pt = ws.perfText ? ws.perfText() : [];
+      if (pt.length) {
+        const pb = document.createElement('div');
+        const ph = document.createElement('h3');
+        ph.textContent = 'Speed on this device';
+        ph.style.marginTop = '10px';
+        const pl = document.createElement('div');
+        pl.style.cssText = 'opacity:.85;font-size:12px;line-height:1.5';
+        pl.innerHTML = pt.map((t) => `<div>${t}</div>`).join('');
+        pb.append(ph, pl);
+        ip.appendChild(pb);
+      }
       // Last Refold: the full report. Tapping a row shows its edges (orange)
       // and the faces in the way (red, numbered) on the model.
       const lr = ws.lastRefold;

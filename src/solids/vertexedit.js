@@ -101,7 +101,24 @@ export function solvePlanar(model, start, pins, targets, iters = 400) {
   const P = new Map([...start].map(([k, v]) => [k, v.clone()]));
   for (const [k, v] of targets) P.set(k, v.clone());
   const locked = (k) => pins.has(k) || targets.has(k);
-  const quads = model.faces.filter((f) => f.planar);
+  // Only faces that the move can reach matter: those holding a moved corner,
+  // and, through free corners, the faces they touch. Every other face keeps
+  // the flatness it had (this keeps big forms fast).
+  if (!model.byVert) {
+    model.byVert = new Map();
+    for (const f of model.faces) for (const k of f.keys) { if (!model.byVert.has(k)) model.byVert.set(k, []); model.byVert.get(k).push(f); }
+  }
+  const reach = new Set();
+  const queue = [];
+  for (const k of targets.keys()) for (const f of model.byVert.get(k) || []) if (!reach.has(f)) { reach.add(f); queue.push(f); }
+  while (queue.length) {
+    const f = queue.pop();
+    for (const k of f.keys) {
+      if (locked(k)) continue;
+      for (const g of model.byVert.get(k) || []) if (!reach.has(g)) { reach.add(g); queue.push(g); }
+    }
+  }
+  const quads = model.faces.filter((f) => f.planar && reach.has(f));
   let worst = { dev: 0, face: null };
   for (let it = 0; it < iters && quads.length; it++) {
     const acc = new Map();
@@ -120,6 +137,8 @@ export function solvePlanar(model, start, pins, targets, iters = 400) {
       });
     }
     if (dev < 1e-10) break;
+    // Nothing free to move: no iteration can help.
+    if (!acc.size) break;
     for (const [k, a] of acc) P.get(k).addScaledVector(a.v, 1 / a.n);
   }
   const bad = [];

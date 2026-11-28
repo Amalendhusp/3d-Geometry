@@ -9,6 +9,7 @@ import { UI } from './ui.js';
 import { SolidsWorkspace } from './solids/workspace.js';
 import './solids/modes.js';
 import './solids/preview.js';
+import './solids/perf.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -1097,9 +1098,41 @@ class App {
 
   // ----------------------------------------------------------- frame
 
+  // Frame-rate watch. When frames stay slow (a large model on a phone) the
+  // picture is made cheaper in two steps: no shadows, then a lower pixel
+  // ratio; both come back when the frames are quick again. Info shows it.
+  watchFrames(raw) {
+    const p = this.perf || (this.perf = { ema: 0.016, slow: 0, fast: 0, level: 0, frames: 0, t0: performance.now(), fps: 0 });
+    if (raw <= 0 || raw > 1) return;
+    p.ema = p.ema * 0.9 + raw * 0.1;
+    p.frames++;
+    const now = performance.now();
+    if (now - p.t0 > 1000) { p.fps = Math.round(p.frames * 1000 / (now - p.t0)); p.frames = 0; p.t0 = now; }
+    if (p.ema > 0.04) { p.fast = 0; if (++p.slow >= 15 && p.level < 2) { p.slow = 0; this.setQuality(p.level + 1); } }
+    else if (p.ema < 0.022) { p.slow = 0; if (++p.fast >= 240 && p.level > 0) { p.fast = 0; this.setQuality(p.level - 1); } }
+    else { p.slow = 0; p.fast = 0; }
+  }
+
+  setQuality(level) {
+    const p = this.perf;
+    p.level = level;
+    p.ema = 0.03; // judge the new setting afresh
+    this.renderer.shadowMap.enabled = level === 0;
+    this.sun.castShadow = level === 0;
+    this.scene.traverse((o) => { if (o.material) { for (const m of [].concat(o.material)) m.needsUpdate = true; } });
+    this.renderer.setPixelRatio(level >= 2 ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.notify?.();
+  }
+
   tick() {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const raw = this.clock.getDelta();
+    const dt = Math.min(0.05, raw);
+    // Animations follow the clock, not the frame count: on a slow frame rate
+    // they take a few big steps rather than many small ones.
+    this.animDt = Math.min(0.25, raw);
     const xr = this.renderer.xr.isPresenting;
+    if (!xr) this.watchFrames(raw);
     if (xr && this.needRecenter) {
       const p = this.viewerPosition();
       if (p.lengthSq() > 0) {

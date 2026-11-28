@@ -2481,7 +2481,7 @@ W.modifyPosedProblem = function (job) {
 // Move the grabbed corners by `delta` (rest frame of the object), or as
 // far as stays valid.
 W.modifyTo = function (job, delta) {
-  const attempt = (t) => {
+  const attempt = (t, hint = false) => {
     const targets = new Map(job.moving.map((k) => [k, job.start.get(k).clone().addScaledVector(delta, t)]));
     const corner = job.grab.kind === 'corner';
     const s = solvePlanar(job.model, job.start, corner ? job.pinsAll : job.pins, targets);
@@ -2489,9 +2489,13 @@ W.modifyTo = function (job, delta) {
       // One face is named: the grabbed one when it would bend, else the worst.
       const mine = job.faceName && s.bad && s.bad.includes(job.faceName) ? job.faceName : s.face;
       // Would it work if the corners next to it followed? Say so (not done unasked).
-      if (corner) {
-        const r = solvePlanar(job.model, job.start, job.pins, targets);
-        if (r.dev <= 1e-6 && !checkForm(job.model, r.P)) return { ok: false, reason: `face ${mine} would bend unless neighbouring corners followed this corner` };
+      if (corner && hint) {
+        // (Worked out once per drag: it is the costly part of a refused move.)
+        if (job.relaxedOk === undefined) {
+          const r = solvePlanar(job.model, job.start, job.pins, targets);
+          job.relaxedOk = r.dev <= 1e-6 && !checkForm(job.model, r.P);
+        }
+        if (job.relaxedOk) return { ok: false, reason: `face ${mine} would bend unless neighbouring corners followed this corner` };
       }
       return { ok: false, reason: `face ${mine} would bend out of plane` };
     }
@@ -2503,11 +2507,14 @@ W.modifyTo = function (job, delta) {
     for (const [k, v] of s.P) if (!job.moving.includes(k) && v.distanceTo(job.start.get(k)) > this.edgeLen * 1e-6) followed++;
     return { ok: !pw, reason: pw, P: s.P, followed };
   };
-  const full = attempt(1);
+  const full = attempt(1, true);
   let best = full.ok ? full : null, t = 1;
   if (!full.ok) {
     let lo = 0, hi = 1;
-    for (let it = 0; it < 14; it++) { const mid = (lo + hi) / 2; const m = attempt(mid); if (m.ok) { lo = mid; best = m; } else hi = mid; }
+    // A first small step: if even that is refused, nothing moves (no search).
+    const probe = attempt(0.02);
+    if (!probe.ok) { lo = 0; hi = 0; } else { lo = 0.02; best = probe; }
+    for (let it = 0; it < 10 && hi > lo + 1e-9; it++) { const mid = (lo + hi) / 2; const m = attempt(mid); if (m.ok) { lo = mid; best = m; } else hi = mid; }
     t = lo;
   }
   this.modifySet(job, best ? best.P : job.start);

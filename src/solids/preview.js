@@ -81,52 +81,104 @@ W.previewNet = function (comp) {
   for (const [p, v] of sh.forestAngles(F)) if (!ang.has(p)) ang.set(p, v);
   sh.applyForest(F, ang, rootMs);
   const groups = [];
-  let bad = null;
+  const badIds = new Set();
+  let pairs = 0;
   for (const r of roots) {
     const piece = comp.filter((p) => rootOf.get(p) === r);
     const set = new Set(piece);
-    const o = sh.overlaps((a, b) => set.has(a) && set.has(b)).pairs[0];
-    if (o && !bad) bad = o;
+    const ov = sh.overlaps((a, b) => set.has(a) && set.has(b)).pairs;
+    pairs += ov.length;
+    for (const [a, b] of ov) { badIds.add(a.id); badIds.add(b.id); }
     groups.push(piece.map((p) => ({ id: p.id, verts: sh.worldPoly(p) })));
   }
   sh.panels.forEach((p, i) => p.M.copy(saved[i]));
-  if (bad) return { ok: false, reason: `its net would overlap itself (faces P${bad[0].no} and P${bad[1].no})` };
-  return { ok: true, groups };
+  // A net that overlaps itself is still shown (the overlapping faces in red):
+  // it is the net this layout of hinges gives, and not a valid one.
+  return { ok: true, groups, badIds, pairs, reason: pairs ? `its net overlaps itself in ${pairs} place${pairs === 1 ? '' : 's'} (red): not a valid net, Alternate or Edit the hinges` : null };
 };
 
 W.previewCache = new Map();
 
-// Every object's counterpart, placed in a row to the right of everything on
-// the surface (a form rests on it, a net lies on it).
+// The table top, as a box in the shell's frame (x and z).
+W.previewTableRect = function () {
+  const surf = this.app.surface, t = this.app.tableSize;
+  if (!surf || !t) return null;
+  this.shellGroup.updateWorldMatrix(true, false);
+  surf.updateWorldMatrix(true, false);
+  const m = 0.02;
+  const r = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const w = surf.localToWorld(new THREE.Vector3(x * (t.tw / 2 - m), 0, z * (t.td / 2 - m)));
+    const l = this.shellGroup.worldToLocal(w);
+    r.minX = Math.min(r.minX, l.x); r.maxX = Math.max(r.maxX, l.x); r.minZ = Math.min(r.minZ, l.z); r.maxZ = Math.max(r.maxZ, l.z);
+  }
+  return r;
+};
+
+// Every object's counterpart, laid out in rows on the free part of the table
+// (the strip to the right of the model, or the one behind it, whichever is
+// larger). A form rests on the surface, a net lies on it. Previews that would
+// not fit are shown smaller (uniformly, labelled with the percentage), so
+// they are always on the table and in view; the model itself is never scaled.
 W.previewLayout = function () {
   const sh = this.shell;
   const kind = this.previewKindNow();
   const comps = sh.pieces();
   const box = new THREE.Box3();
   for (const p of sh.panels) for (const v of sh.worldPoly(p)) box.expandByPoint(v);
-  const gap = this.edgeLen * 0.6;
-  let cursor = box.max.x + gap;
-  const items = [], notes = [];
+  const gap = this.edgeLen * 0.5;
+  const items = [], notes = [], report = [];
   const seen = new Set();
+  const parts = [];
   comps.forEach((comp, k) => {
     const key = this.previewKey(comp, kind);
     seen.add(key);
     let f = this.previewCache.get(key);
     if (!f) { f = kind === '3d' ? this.previewFolded(comp) : this.previewNet(comp); this.previewCache.set(key, f); }
+    const row = { k, name: this.objectText(comp), faces: comp.length, ids: comp.map((p) => p.id), state: 'none', reason: f.reason || '' };
+    report.push(row);
     if (!f.ok) { notes.push({ k, reason: f.reason }); return; }
-    const cb = new THREE.Box3();
-    for (const p of comp) for (const v of sh.worldPoly(p)) cb.expandByPoint(v);
-    const zc = (cb.min.z + cb.max.z) / 2;
+    row.state = f.pairs ? 'overlap' : 'shown';
+    if (f.pairs) notes.push({ k, reason: f.reason, soft: true });
     for (const g of f.groups) {
       const gb = new THREE.Box3();
       for (const q of g) for (const v of q.verts) gb.expandByPoint(v);
-      const d = new THREE.Vector3(cursor - gb.min.x, -gb.min.y, zc - (gb.min.z + gb.max.z) / 2);
-      items.push({ k, open: !!f.open, polys: g.map((q) => q.verts.map((v) => v.clone().add(d))) });
-      cursor += gb.max.x - gb.min.x + gap;
+      parts.push({ k, g, gb, open: !!f.open, bad: f.badIds });
     }
   });
+  // The free region.
+  const T = this.previewTableRect();
+  let reg;
+  if (T) {
+    const right = { x0: box.max.x + gap, x1: T.maxX, z1: T.maxZ, z0: T.minZ };
+    const back = { x0: T.minX, x1: T.maxX, z1: box.min.z - gap, z0: T.minZ };
+    const area = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.z1 - r.z0);
+    reg = area(right) >= area(back) ? right : back;
+    if (area(reg) < 0.01) reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
+  } else reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
+  const W0 = reg.x1 - reg.x0, D0 = reg.z1 - reg.z0;
+  // Rows at scale s; the largest s (down to 15%) that fits the region.
+  const rows = (s) => {
+    let x = 0, z = 0, rd = 0, wmax = 0;
+    const at = [];
+    for (const p of parts) {
+      const w = (p.gb.max.x - p.gb.min.x) * s, d = (p.gb.max.z - p.gb.min.z) * s;
+      if (x > 0 && x + w > W0) { x = 0; z += rd + gap; rd = 0; }
+      at.push({ x, z });
+      x += w + gap; rd = Math.max(rd, d); wmax = Math.max(wmax, x - gap);
+    }
+    return { at, depth: z + rd, width: wmax };
+  };
+  let s = 1, lay = rows(1);
+  for (let i = 0; i < 16 && (lay.depth > D0 || lay.width > W0) && s > 0.15; i++) { s *= 0.88; lay = rows(s); }
+  parts.forEach((p, i) => {
+    const o = lay.at[i];
+    const base = new THREE.Vector3(reg.x0 + o.x, 0, reg.z1 - o.z);
+    const sc = (v) => new THREE.Vector3(base.x + (v.x - p.gb.min.x) * s, (v.y - p.gb.min.y) * s, base.z - (p.gb.max.z - v.z) * s);
+    items.push({ k: p.k, open: p.open, scale: s, polys: p.g.map((q) => q.verts.map(sc)), red: p.g.map((q) => !!(p.bad && p.bad.has(q.id))) });
+  });
   for (const key of [...this.previewCache.keys()]) if (!seen.has(key) && this.previewCache.size > 24) this.previewCache.delete(key);
-  return { items, notes, objects: comps.length };
+  return { items, notes, objects: comps.length, report, scale: s };
 };
 
 W.previewClear = function () {
@@ -145,15 +197,18 @@ W.previewBuild = function (items) {
   const g = new THREE.Group();
   g.name = 'preview';
   g.userData.ui = true;
-  const pos = [], idx = [], line = [];
-  let n = 0;
+  const pos = [], idx = [], line = [], rpos = [], ridx = [];
+  let n = 0, rn = 0;
   for (const it of items) {
-    for (const w of it.polys) {
-      for (const v of w) pos.push(v.x, v.y, v.z);
-      for (let i = 1; i < w.length - 1; i++) idx.push(n, n + i, n + i + 1);
+    it.polys.forEach((w, j) => {
+      const red = it.red && it.red[j];
+      const P = red ? rpos : pos, I = red ? ridx : idx;
+      const base = red ? rn : n;
+      for (const v of w) P.push(v.x, v.y, v.z);
+      for (let i = 1; i < w.length - 1; i++) I.push(base, base + i, base + i + 1);
       for (let i = 0; i < w.length; i++) { const a = w[i], b = w[(i + 1) % w.length]; line.push(a.x, a.y, a.z, b.x, b.y, b.z); }
-      n += w.length;
-    }
+      if (red) rn += w.length; else n += w.length;
+    });
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -164,6 +219,35 @@ W.previewBuild = function (items) {
   lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
   const edges = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#e6f3ff', transparent: true, opacity: 0.9 }));
   for (const o of [fill, edges]) { o.raycast = () => {}; o.renderOrder = 4; o.userData.ui = true; g.add(o); }
+  if (rpos.length) {
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3));
+    rg.setIndex(ridx);
+    rg.computeVertexNormals();
+    const red = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: '#ff5a4a', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, roughness: 0.7 }));
+    red.raycast = () => {}; red.renderOrder = 5; red.userData.ui = true; g.add(red);
+  }
+  // Which object each preview is: its number (as in Info), above it.
+  const seenK = new Set();
+  for (const it of items) {
+    if (seenK.has(it.k)) continue;
+    seenK.add(it.k);
+    const mine = items.filter((x) => x.k === it.k);
+    const bb = new THREE.Box3();
+    for (const m of mine) for (const w of m.polys) for (const v of w) bb.expandByPoint(v);
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const cx = c.getContext('2d');
+    cx.fillStyle = 'rgba(30,60,110,0.85)';
+    cx.beginPath(); cx.roundRect(4, 4, 248, 56, 26); cx.fill();
+    cx.fillStyle = '#fff'; cx.font = '700 34px system-ui, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    cx.fillText(it.scale < 0.995 ? `Object ${it.k + 1} · ${Math.round(it.scale * 100)}%` : `Object ${it.k + 1}`, 128, 34);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+    spr.position.set((bb.min.x + bb.max.x) / 2, bb.max.y + this.edgeLen * 0.35, (bb.min.z + bb.max.z) / 2);
+    spr.scale.set(this.edgeLen * 1.6, this.edgeLen * 0.4, 1);
+    spr.renderOrder = 8; spr.raycast = () => {}; spr.userData.ui = true;
+    g.add(spr);
+  }
   g.raycast = () => {};
   this.shellGroup.add(g);
   this.pvGroup = g;
@@ -175,7 +259,8 @@ W.previewBuild = function (items) {
 W.previewRefresh = function () {
   if (!this.previewIsOn()) { this.previewHide(); return null; }
   const L = this.previewLayout();
-  const sig = `${this.previewKindNow()}|${L.items.map((it) => it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')).join('#')}`;
+  const sig = `${this.previewKindNow()}|${L.items.map((it) => `${it.k}${(it.red || []).map((x) => (x ? 1 : 0)).join('')}:${it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')}`).join('#')}`;
+  this.pvReport = L.report;
   if (sig !== this.pvSig) {
     const had = !!(this.pvItems && this.pvItems.length);
     this.previewBuild(L.items);
@@ -192,6 +277,7 @@ W.previewRefresh = function () {
 W.previewHide = function () {
   if (this.pvItems || this.pvGroup) { this.previewClear(); this.app.layoutTable?.(); }
   this.pvNotes = '';
+  this.pvReport = null;
 };
 
 W.previewSay = function (L, announce) {
@@ -199,13 +285,17 @@ W.previewSay = function (L, announce) {
   const what = kind === '3d' ? 'folded form' : 'net';
   const name = kind === '3d' ? '3D' : '2D';
   if (!L.objects) { this.app.toast('Nothing to preview yet.', 3000); return; }
-  const shown = L.objects - L.notes.length;
+  const none = L.notes.filter((x) => !x.soft), soft = L.notes.filter((x) => x.soft);
   if (!L.notes.length) {
-    if (announce) this.app.toast(`${name} preview: the ${what} shows beside your model (translucent, read-only). It follows your edits.`, 4500);
+    if (announce) this.app.toast(`${name} preview: the ${what}${L.objects > 1 ? 's show' : ' shows'} beside your model (translucent, read-only${L.scale < 0.995 ? `, shown at ${Math.round(L.scale * 100)}% to fit the table` : ''}). It follows your edits.`, 4500);
     return;
   }
-  const why = L.notes.slice(0, 2).map((x) => `${L.objects > 1 ? `object ${x.k + 1}: ` : ''}${x.reason}`).join('; ');
-  this.app.toast(shown ? `${name} preview shown for ${shown} of ${L.objects} objects. No ${what} for ${why}.` : `No ${what} to show: ${why}. Your model stays as it is.`, 6000);
+  const shown = L.objects - none.length;
+  const parts = [];
+  if (none.length) parts.push(shown ? `${none.length} of ${L.objects} objects have no ${what}` : `no ${what} to show`);
+  if (soft.length) parts.push(`${soft.length} net${soft.length === 1 ? '' : 's'} overlap${soft.length === 1 ? 's' : ''} itself (red)`);
+  const one = L.notes.length === 1 ? ` (object ${L.notes[0].k + 1}: ${L.notes[0].reason})` : '';
+  this.app.toast(`${name} preview: ${parts.join('; ')}${one}${L.notes.length > 1 ? ' · details in Info' : ''}.`, 6000);
 };
 
 W.togglePreview = function () {
@@ -218,7 +308,7 @@ W.togglePreview = function () {
   } else {
     this.pvSig = '';
     const L = this.previewRefresh();
-    if (L) { this.previewSay(L, true); if (L.items.length) this.frameView?.(true); }
+    if (L) { this.previewSay(L, true); if (L.items.length) this.frameView?.(false); }
   }
   this.app.notify?.();
 };
@@ -245,4 +335,18 @@ W.update = function (dt) {
   const L = this.previewRefresh();
   // A change of reason (an edit made it invalid, or valid again) is said once.
   if (L && L.changed && L.notes.length) this.previewSay(L, false);
+};
+
+// Tapping an object's row in Info: its faces flash for a moment and the view
+// frames them (no numbers on every face: an object can have hundreds).
+W.focusObject = function (ids) {
+  const set = new Set(ids);
+  const panels = this.shell.panels.filter((p) => set.has(p.id));
+  this.flashPanels = new Set(panels);
+  this.refreshStyles();
+  clearTimeout(this.flashPanelsTimer);
+  this.flashPanelsTimer = setTimeout(() => { this.flashPanels = null; this.refreshStyles(); }, 3000);
+  const box = new THREE.Box3();
+  for (const p of panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
+  if (!box.isEmpty()) this.app.focusBox?.(this.worldBox(box));
 };
