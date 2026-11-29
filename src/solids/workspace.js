@@ -288,6 +288,7 @@ export class SolidsWorkspace {
   }
 
   restoreSnapshot(snap) {
+    if (this.linkSel && this.linkClear) { this.linkSel = null; this.linkEdges = null; this.linkCorners = null; this.linkShowDots && this.linkShowDots(null); this.linkDrawGhost && this.linkDrawGhost(); }
     if (this.alt) this.endAlternatives();
     this.clearTriPreview();
     this.comp.restore(snap.comp);
@@ -643,6 +644,7 @@ export class SolidsWorkspace {
   }
 
   refreshStyles() {
+    if (this.linkSel && this.linkCompute) this.linkCompute();
     const options = this.sel.panel && this.state.tool === 'open' && !this.clean ? this.hingeOptions() : [];
     const okEdges = new Set(options.filter((o) => o.ok).map((o) => o.e));
     for (const [p, m] of this.meshes) {

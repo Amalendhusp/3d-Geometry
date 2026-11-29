@@ -276,6 +276,7 @@ W.rebuildKeep = function (mutate, opts = {}) {
 W.setMode = function (m) {
   if (m !== 'shape' && m !== 'solid') return;
   this.tools.finishAll();
+  this.linkClear();
   this.stopAnim();
   this.placing = null;
   this.hidePlacePreview();
@@ -423,11 +424,20 @@ W.foldClosable = function () {
   plan.F = F;
   plan.from = sh.forestAngles(F);
   for (const [p, v] of plan.from) if (!plan.to.has(p) || !comps.some((c) => c.includes(p))) plan.to.set(p, v);
-  for (const c of comps) for (const p of c) if (F.parent.has(p)) plan.to.set(p, 0);
+  // Hinges go back to their rest angle - except a new panel's, whose rest angle
+  // means nothing (flat against its neighbour): it stays as it was folded.
+  const handFolded = new Set();
+  for (const c of comps) for (const p of c) {
+    if (!F.parent.has(p)) continue;
+    const l = F.parent.get(p);
+    if (Math.abs(sh.interior(l.e, p, l.parent) - Math.PI) < 1e-6 && !this.restFlat(c) && !this.restClosed(c)) { handFolded.add(p); plan.to.set(p, plan.from.get(p)); continue; }
+    plan.to.set(p, 0);
+  }
+  this.handFolded = handFolded;
   for (const { comp, r } of zips) {
     for (const [p, v] of r.x) plan.to.set(p, plan.from.get(p) + wrapAngle(v - plan.from.get(p)));
     const root = comp.find((p) => !F.parent.has(p));
-    if (r.rest) plan.roots.set(root, { from: root.M.clone(), to: r.rootTo.clone() });
+    if (r.rest) for (const [rt, M] of r.rootTo) plan.roots.set(rt, { from: rt.M.clone(), to: M.clone() });
   }
   if (zips.length) {
     // A form folded down through the surface rises to sit on it.
@@ -437,9 +447,10 @@ W.foldClosable = function () {
     for (const { comp } of zips) {
       const low = this.lowestY(comp);
       if (low < -this.edgeLen * 1e-6) {
-        const root = comp.find((p) => !F.parent.has(p));
-        const to = new THREE.Matrix4().makeTranslation(0, -low, 0).multiply(rootMs.get(root) || root.M.clone());
-        plan.roots.set(root, { from: saved[sh.panels.indexOf(root)].clone(), to });
+        for (const root of comp.filter((p) => !F.parent.has(p))) {
+          const to = new THREE.Matrix4().makeTranslation(0, -low, 0).multiply(rootMs.get(root) || root.M.clone());
+          plan.roots.set(root, { from: saved[sh.panels.indexOf(root)].clone(), to });
+        }
       }
     }
     sh.panels.forEach((p, i) => p.M.copy(saved[i]));
@@ -924,6 +935,7 @@ W.setModeTool = function (key) {
   // The preview is a view toggle: it changes no tool, tab, pose or history.
   if (key === 'preview') { this.togglePreview(); return; }
   this.tools.finishAll();
+  this.linkClear();
   this.placing = null;
   this.hidePlacePreview();
   this.showPlaceZone(false);
@@ -1097,11 +1109,13 @@ W.tap = function (ptr) {
   const hit = ptr.pick();
   if (!hit || !hit.panel) {
     if (this.detach) this.clearDetach();
+    this.linkClear();
     if (this.selComp) { this.selComp = null; this.refreshStyles(); this.app.notify?.(); }
     return;
   }
   if (this.state.tool === 'remove') { this.removeAt(hit); return; }
   if (this.state.tool === 'select') this.selectObject(hit.panel);
+  if (this.state.tool === 'modify2d') this.linkClear();
   if (this.state.tool === 'modify2d') this.app.toast(this.state.mode === 'solid' ? 'Press on a corner or an edge of a face (within a fingertip of it) and drag to reshape it. Drag elsewhere to turn the view.' : 'Press on a corner or an edge (within a fingertip of it) and drag: a corner changes its angle and edges, an edge makes the face deeper or narrower. A tap on an edge between two faces switches it between hinge and cut.', 5000);
 };
 
@@ -1620,16 +1634,22 @@ W.cornerAngle = function (p, j) {
 W.zipFold = function (comp, F, { rest = false } = {}) {
   const sh = this.shell;
   const L = this.edgeLen;
-  if (sh.hingeComponent(comp[0]).size !== comp.length) return { reason: 'some of its pieces are joined to the rest only by cut edges, not hinges' };
+  // From its rest form every hinge group stands where it belongs in the 3D
+  // form, so several groups (a net split by taking a panel out and adding
+  // another) are folded together; from the current pose the object must be
+  // one group.
+  if (!rest && sh.hingeComponent(comp[0]).size !== comp.length) return { reason: 'some of its pieces are joined to the rest only by cut edges, not hinges' };
   const inComp = new Set(comp);
-  const root = comp.find((p) => !F.parent.has(p));
+  const roots = comp.filter((p) => !F.parent.has(p));
+  const root = roots[0];
   const order = F.order.filter((p) => inComp.has(p) && F.parent.has(p));
   const cur = sh.forestAngles(F);
-  const rootM0 = root.M.clone();
-  const rootTo = rest ? new THREE.Matrix4() : root.M.clone();
+  const rootM0 = new Map(roots.map((r) => [r, r.M.clone()]));
+  const rootTo = new Map(roots.map((r) => [r, rest ? new THREE.Matrix4() : r.M.clone()]));
   const savedM = comp.map((p) => p.M.clone());
   const flatRest = new Set(order.filter((p) => { const l = F.parent.get(p); return Math.abs(sh.interior(l.e, p, l.parent) - Math.PI) < 1e-6; }));
-  const start = new Map(order.map((p) => [p, rest ? 0 : cur.get(p)]));
+  // From the rest form every hinge starts at its rest angle, except a new panel's (its rest angle means nothing): that one keeps the angle it was folded to by hand.
+  const start = new Map(order.map((p) => [p, rest && !flatRest.has(p) ? 0 : cur.get(p)]));
   // vertex correspondences
   const vmatch = (A, ia, B, ib) => { const out = []; for (const a of [ia, (ia + 1) % A.verts.length]) for (const b of [ib, (ib + 1) % B.verts.length]) if (A.vid[a] === B.vid[b]) out.push([A, a, B, b]); return out; };
   const glueCons = (h1, h2) => [[h1.p, h1.i, h2.p, (h2.i + 1) % h2.p.verts.length], [h1.p, (h1.i + 1) % h1.p.verts.length, h2.p, h2.i]];
@@ -1667,22 +1687,26 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
     return J;
   };
   const ang = new Map(start);
-  const pose = () => { root.M.copy(rootTo); for (const p of order) { const l = F.parent.get(p); p.M.multiplyMatrices(l.parent.M, sh.restRotation(l.e, p, ang.get(p))); } };
+  const pose = () => { for (const r of roots) r.M.copy(rootTo.get(r)); for (const p of order) { const l = F.parent.get(p); p.M.multiplyMatrices(l.parent.M, sh.restRotation(l.e, p, ang.get(p))); } };
   const residOf = (cons) => () => { const out = []; for (const [A, a, B, b] of cons) { const d = A.verts[a].clone().applyMatrix4(A.M).sub(B.verts[b].clone().applyMatrix4(B.M)).divideScalar(L); out.push(d.x, d.y, d.z); } return out; };
   const overlapIn = () => sh.overlaps((a, b) => inComp.has(a) && inComp.has(b)).pairs[0] || null;
   // try to meet `cons` starting from the accepted angles `base`
   const attempt = (cons, base) => {
     const vars = varsFor(cons);
-    const kicks = [-0.5, -1.2, 0, -2, 0.5];
+    // First the angle a new panel was folded to by hand (its rest angle means
+    // nothing), then the usual kicks.
+    const manualVars = vars.filter((p) => flatRest.has(p) && Math.abs(base.get(p)) < 0.03 && Math.abs(cur.get(p)) > 0.05);
+    const kicks = manualVars.length ? ['manual', -0.5, -1.2, 0, -2, 0.5] : [-0.5, -1.2, 0, -2, 0.5];
     let last = null;
     for (const k of kicks) {
       for (const [p, v] of base) ang.set(p, v);
       const kicked = new Set(k ? vars.filter((p) => flatRest.has(p) && Math.abs(base.get(p)) < 0.03) : []);
-      const x0 = vars.map((p) => (kicked.has(p) ? k : base.get(p)));
+      const kv = (p) => (k === 'manual' ? (manualVars.includes(p) ? cur.get(p) : base.get(p)) : k);
+      const x0 = vars.map((p) => (kicked.has(p) ? kv(p) : base.get(p)));
       const r = solveAngles(x0, (x) => { vars.forEach((p, i) => ang.set(p, x[i])); pose(); }, residOf(cons), jacOf(cons, vars), { maxStep: 0.35, iters: 120 });
       if (r.err > 1e-6) { if (!last || last.why === 'far') last = { why: 'far', gap: r.err * L }; continue; }
       // A fold bent one way that ends up bent the other way went through flat.
-      if (vars.some((p, i) => kicked.has(p) && r.x[i] * k < 0 && Math.abs(r.x[i]) > 0.05)) { if (!last) last = { why: 'far', gap: 0 }; continue; }
+      if (k !== 'manual' && vars.some((p, i) => kicked.has(p) && r.x[i] * k < 0 && Math.abs(r.x[i]) > 0.05)) { if (!last) last = { why: 'far', gap: 0 }; continue; }
       vars.forEach((p, i) => ang.set(p, wrapAngle(r.x[i])));
       pose();
       const fp = vars.find((p) => Math.abs(ang.get(p)) > Math.PI - 0.02);
@@ -1778,8 +1802,8 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
   const x = new Map();
   for (const p of order) x.set(p, used.has(p) ? best.ang.get(p) : start.get(p));
   comp.forEach((p, i) => p.M.copy(savedM[i]));
-  root.M.copy(rootM0);
-  return { pairs: best.pairs, x, rootTo, rest, open: best.open, tried: best.tried };
+  for (const r of roots) r.M.copy(rootM0.get(r));
+  return { pairs: best.pairs, x, rootTo, roots, rest, open: best.open, tried: best.tried };
 };
 
 // The edges left open, one row each: why, the edges Refold tried to join,
@@ -1939,14 +1963,31 @@ W.snapProblem = function (job, T, { below = true } = {}) {
 // that sets a matching face of the moving solid flush against it. The snap
 // holds while the pointer stays over that face, give or take a quarter of
 // an edge; a gentle pull further away lets it go.
+// Which face a solid joins: the face under the pointer, or - when the solid
+// is held close to where it would sit flush against another face (the place
+// it was cut from, the underside of a group, the back) - that place. The join
+// that puts the solid nearest to where it is held wins, so a pointer that
+// happens to lie over a face behind or above the intended place does not
+// send it to the wrong side.
 W.faceSnapAt = function (ray, job, prev, D = null) {
+  const r = this.faceSnapRay(ray, job, prev);
+  if (!D || !ray || !job.canFace || this.liftSaved) return r;
+  const n = this.nearSnap(job, D, prev);
+  if (!n) return r;
+  // With nothing under the pointer only a face turned away from the viewer takes the solid; a face that can be seen does that when it is pointed at.
+  if (!r || !r.T) return n.away ? n : r;
+  const c0 = new THREE.Vector3();
+  let cnt = 0;
+  for (const w of job.start.values()) for (const v of w) { c0.add(v); cnt++; }
+  c0.divideScalar(Math.max(1, cnt));
+  const dr = c0.clone().applyMatrix4(r.T).distanceTo(c0.clone().add(D));
+  // A face that was pointed at wins unless the solid is held right at a slot on a face that cannot be pointed at (turned away) and that slot is clearly nearer.
+  return n.away && n.dist <= this.edgeLen * 0.3 && n.dist < dr - this.edgeLen * 0.25 ? n : r;
+};
+
+W.faceSnapRay = function (ray, job, prev) {
   if (!ray || !job.canFace) return null;
   const hit = this.rayPanel(ray, (p) => job.moving.has(p));
-  // Nothing under the pointer: a face that cannot be seen from here (the
-  // underside of a solid, the back of a group) still takes the solid when it
-  // is brought close to where it would sit against it, such as back to the
-  // place it was cut from.
-  if (!hit && D && !this.liftSaved) { const near = this.nearSnap(job, D, prev); if (near) return near; }
   // The face under the pointer wins; just off the snapped face (and over
   // no other) the snap holds, until a gentle pull further away.
   if (prev && prev.B && (!hit || hit.panel === prev.B) && this.rayOnPanel(ray, prev.B, this.edgeLen * 0.25)) return prev;
@@ -1954,7 +1995,7 @@ W.faceSnapAt = function (ray, job, prev, D = null) {
   // where it really is.
   if (this.liftSaved) {
     this.liftPreview(null);
-    return this.faceSnapAt(ray, job, null);
+    return this.faceSnapRay(ray, job, null);
   }
   if (!hit) return null;
   const B = hit.panel;
@@ -2016,9 +2057,10 @@ W.nearSnap = function (job, D, prev) {
     if (cB.distanceTo(held) > this.edgeLen * 1.6) continue;
     // A face lying on the surface has nothing under it.
     const nB = sh.worldNormal(B).normalize();
-    // Only faces that cannot be pointed at: those turned away from the viewer.
-    // (A face that can be seen is chosen by pointing at it.)
-    if (nB.dot(cam.clone().sub(cB).normalize()) > 0.05) continue;
+    // A face turned away from the viewer cannot be pointed at, so it takes the
+    // solid from further off; a face that can be seen only when it is very close.
+    const away = nB.dot(cam.clone().sub(cB).normalize()) <= 0.05;
+    const reachB = away ? reach : this.edgeLen * 0.45;
     if (nB.y < -0.999 && Math.abs(wB[0].y) < this.edgeLen * 1e-4) continue;
     const whole = this.componentOf(B);
     if (!cache.has(whole)) { const comp = whole.filter((p) => !job.moving.has(p)); cache.set(whole, { comp, same: comp.length !== whole.length, ok: comp.every((p) => isIdentity(p.M)) && (comp.length !== whole.length || this.restClosed(comp)) }); }
@@ -2031,8 +2073,13 @@ W.nearSnap = function (job, D, prev) {
         const T = rigidFrom([wA[0], wA[1], wA[2]], [to(0), to(1), to(2)]);
         if (!wA.every((v, k) => v.clone().applyMatrix4(T).distanceTo(to(k)) < tol)) continue;
         const dist = c0.clone().applyMatrix4(T).distanceTo(held);
-        if (dist > reach) continue;
-        if (!best || dist < best.dist - 1e-9) best = { B, A, T, dist, info };
+        if (dist > reachB) continue;
+        // Nearest first; where the solid would sit just the same (a face of
+        // 3 or 4 corners can be turned about its middle), the least turning:
+        // a solid put back goes back the way it was.
+        const q = new THREE.Quaternion().setFromRotationMatrix(T);
+        const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+        if (!best || dist < best.dist - 1e-6 * this.edgeLen || (Math.abs(dist - best.dist) <= 1e-6 * this.edgeLen && ang < best.ang - 1e-9)) best = { B, A, T, dist, ang, info, away };
       }
     }
   }
@@ -2041,7 +2088,7 @@ W.nearSnap = function (job, D, prev) {
   for (const w of job.start.values()) for (const v of w) low = Math.min(low, v.clone().applyMatrix4(best.T).y);
   const lift = low < -this.edgeLen * 1e-6 ? -low : 0;
   const bad = this.snapProblem(job, best.T, { below: false });
-  return { B: best.B, A: best.A, T: best.T, lift, targetIds: new Set(best.info.comp.map((p) => p.id)), bad, blocker: bad ? job.blocker : null, near: true };
+  return { B: best.B, A: best.A, T: best.T, lift, targetIds: new Set(best.info.comp.map((p) => p.id)), bad, blocker: bad ? job.blocker : null, near: true, dist: best.dist, away: best.away };
 };
 
 // While a join that lifts the result is previewed, the object it joins is
@@ -3082,6 +3129,7 @@ T.beginModify = function (ptr, hit, picked = null) {
   const moved = this.dragDetector(ptr, hit);
   let job = null, res = null;
   ws.modHot = { pid: P.id, idx: grab.edges };
+  ws.linkSet(P.id, grab.kind, grab.kind === 'corner' ? grab.verts[0] : grab.edges[0]);
   ws.refreshStyles();
   // Say which edge or corner it is, before anything moves.
   {
@@ -3470,6 +3518,8 @@ W.edgeStyle = function (p, e, okEdges) {
   if (this.holdKeys && !this.clean && e.uses.length === 2 && this.holdKeys.has(pairKey(e))) return { color: '#e0452b', w: this.edgeLen * 0.022 * 2.8 };
   if (this.detach && !this.clean && ['move', 'scissors'].includes(this.state.tool) && e.uses.length === 2 && this.detach.ringKeys.has(pairKey(e))) return { color: '#ff8a1f', w: this.edgeLen * 0.022 * 2.8, dashed: e.type === 'cut' && this.state.mode === 'shape' };
   // Modify: the edge (or the two edges at the corner) you are reshaping.
+  // The edge or seam tapped in Modify / Edit, in every place it appears.
+  if (this.linkEdges && !this.clean && e.uses.some((u) => this.linkEdges.has(`${u.panel.id}#${u.i}`))) return { color: '#f28c28', w: this.edgeLen * 0.022 * 3 };
   const hot = this.modHot || this.modHover;
   if (hot && !this.clean && e.uses.some((u) => u.panel.id === hot.pid && hot.idx.includes(u.i))) return { color: '#f28c28', w: this.edgeLen * 0.022 * (this.modHot ? 3 : 2.2) };
   if (e.uses.length === 1 && !this.clean) {

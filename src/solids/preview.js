@@ -175,7 +175,7 @@ W.previewLayout = function () {
     const o = lay.at[i];
     const base = new THREE.Vector3(reg.x0 + o.x, 0, reg.z1 - o.z);
     const sc = (v) => new THREE.Vector3(base.x + (v.x - p.gb.min.x) * s, (v.y - p.gb.min.y) * s, base.z - (p.gb.max.z - v.z) * s);
-    items.push({ k: p.k, open: p.open, scale: s, polys: p.g.map((q) => q.verts.map(sc)), red: p.g.map((q) => !!(p.bad && p.bad.has(q.id))) });
+    items.push({ k: p.k, open: p.open, scale: s, polys: p.g.map((q) => q.verts.map(sc)), ids: p.g.map((q) => q.id), red: p.g.map((q) => !!(p.bad && p.bad.has(q.id))) });
   });
   for (const key of [...this.previewCache.keys()]) if (!seen.has(key) && this.previewCache.size > 24) this.previewCache.delete(key);
   return { items, notes, objects: comps.length, report, scale: s };
@@ -252,6 +252,7 @@ W.previewBuild = function (items) {
   this.shellGroup.add(g);
   this.pvGroup = g;
   this.pvItems = items;
+  this.linkDrawGhost();
 };
 
 // Rebuild the preview when what it shows changed. Returns the notes (objects
@@ -349,4 +350,118 @@ W.focusObject = function (ids) {
   const box = new THREE.Box3();
   for (const p of panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
   if (!box.isEmpty()) this.app.focusBox?.(this.worldBox(box));
+};
+
+// ---------------------------------------------------- linked highlight
+// Tap a corner or an edge in Modify (Solid) or Edit (Shape): it lights up on
+// the model and its counterpart(s) on the ghost. A corner or an edge that
+// appears in more than one place in an unfolded net (a corner shared by
+// several faces, a seam cut open) lights up in every place. The ghost stays
+// read-only. It stays lit through the drag and goes when the selection does.
+// An entity is named by the face and corner/edge you grabbed; the faces that
+// share its corners (vid) are found afresh whenever the model is rebuilt.
+
+W.linkSet = function (pid, kind, k) {
+  this.linkSel = { pid, kind, k };
+  this.linkCompute();
+  this.linkDrawGhost();
+};
+
+W.linkClear = function () {
+  if (!this.linkSel && !this.linkEdges && !this.linkGhost) return;
+  this.linkSel = null;
+  this.linkEdges = null;
+  this.linkCorners = null;
+  this.linkShowDots(null);
+  this.linkDrawGhost();
+  this.refreshStyles?.();
+};
+
+// Which (face, corner) and (face, edge) of the model the selection stands for.
+W.linkCompute = function () {
+  const sel = this.linkSel;
+  if (!sel) { this.linkEdges = null; this.linkCorners = null; return; }
+  const sh = this.shell;
+  const P = sh.panelById.get(sel.pid);
+  if (!P || !P.vid) { this.linkSel = null; this.linkEdges = null; this.linkCorners = null; this.linkShowDots(null); return; }
+  const n = P.verts.length;
+  const corners = new Set(), edges = new Set();
+  if (sel.kind === 'corner') {
+    const v = P.vid[sel.k];
+    for (const Q of sh.panels) Q.vid.forEach((x, j) => { if (x === v) corners.add(`${Q.id}:${j}`); });
+  } else {
+    const a = P.vid[sel.k], b = P.vid[(sel.k + 1) % n];
+    for (const Q of sh.panels) {
+      const m = Q.vid.length;
+      for (let i = 0; i < m; i++) {
+        const x = Q.vid[i], y = Q.vid[(i + 1) % m];
+        if ((x === a && y === b) || (x === b && y === a)) edges.add(`${Q.id}#${i}`);
+      }
+    }
+  }
+  this.linkEdges = edges.size ? edges : null;
+  this.linkCorners = corners.size ? corners : null;
+  // Dots on the model for the corner (every copy of it in a net).
+  if (corners.size) {
+    const pts = [];
+    for (const key of corners) { const c = key.lastIndexOf(':'); const Q = sh.panelById.get(key.slice(0, c)); if (Q) pts.push(Q.verts[+key.slice(c + 1)].clone().applyMatrix4(Q.M)); }
+    this.linkShowDots(pts);
+  } else this.linkShowDots(null);
+};
+
+W.linkShowDots = function (pts) {
+  if (!this.linkDots) this.linkDots = [];
+  const need = pts ? pts.length : 0;
+  while (this.linkDots.length < need) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: '#f28c28', depthTest: false, transparent: true, opacity: 0.95 }));
+    m.renderOrder = 12; m.userData.ui = true; m.raycast = () => {};
+    this.shellGroup.add(m);
+    this.linkDots.push(m);
+  }
+  this.linkDots.forEach((m, i) => {
+    if (i < need) { m.position.copy(pts[i]); m.scale.setScalar(this.edgeLen * 0.075); m.visible = true; } else m.visible = false;
+  });
+};
+
+// The counterpart on the ghost: spheres at the corners, bars along the edges.
+W.linkDrawGhost = function () {
+  if (this.linkGhost) {
+    if (this.linkGhost.parent) this.linkGhost.parent.remove(this.linkGhost);
+    this.linkGhost.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.linkGhost = null;
+  }
+  const sel = this.linkSel;
+  if (!sel || !this.pvGroup || !this.pvItems || !this.previewIsOn()) return;
+  if (!this.linkEdges && !this.linkCorners) this.linkCompute();
+  const g = new THREE.Group();
+  g.userData.ui = true;
+  g.raycast = () => {};
+  const orange = new THREE.MeshBasicMaterial({ color: '#f28c28', depthTest: false, transparent: true, opacity: 0.95 });
+  let count = 0;
+  for (const it of this.pvItems) {
+    const sc = it.scale || 1;
+    it.polys.forEach((w, j) => {
+      const id = it.ids && it.ids[j];
+      if (id === undefined) return;
+      if (this.linkCorners) w.forEach((v, i) => {
+        if (!this.linkCorners.has(`${id}:${i}`)) return;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), orange);
+        m.position.copy(v); m.scale.setScalar(this.edgeLen * 0.075 * sc); m.renderOrder = 13; m.raycast = () => {}; g.add(m); count++;
+      });
+      if (this.linkEdges) w.forEach((a, i) => {
+        if (!this.linkEdges.has(`${id}#${i}`)) return;
+        const b = w[(i + 1) % w.length];
+        const len = a.distanceTo(b);
+        if (len < 1e-9) return;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), orange);
+        bar.scale.set(this.edgeLen * 0.024 * sc + 0.0006, len, this.edgeLen * 0.024 * sc + 0.0006);
+        bar.position.copy(a).add(b).multiplyScalar(0.5);
+        bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        bar.renderOrder = 13; bar.raycast = () => {}; g.add(bar); count++;
+      });
+    });
+  }
+  g.userData.count = count;
+  this.pvGroup.add(g);
+  this.linkGhost = g;
 };
