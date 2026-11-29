@@ -56,10 +56,12 @@ export class WorkspaceUI {
     $$('[data-surface]').forEach((b) => b.addEventListener('click', () => { app.setSurface(b.dataset.surface); this.render(); }));
     $$('[data-env]').forEach((b) => b.addEventListener('click', () => { app.setEnvironment?.(b.dataset.env); this.render(); }));
     // Net tools (top)
-    on('#wsUnfold', () => ws.topUnfold());
-    on('#wsRefold', () => ws.topRefold());
-    on('#wsArrange', () => ws.arrangeAll());
-    on('#wsAlternate', () => ws.alternateNet());
+    // Pressed while the model is still moving: the motion hurries to its end
+    // and the new action starts from there (no jump to the end pose).
+    on('#wsUnfold', () => ws.later(() => ws.topUnfold()));
+    on('#wsRefold', () => ws.later(() => ws.topRefold()));
+    on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
+    on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
     // Web / AR / VR
     $$('[data-session]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.session;
@@ -93,7 +95,7 @@ export class WorkspaceUI {
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
     on('#wsErrBtn', () => { this.drop = this.drop === 'errors' ? null : 'errors'; this.render(); app.layoutChanged?.(); });
     // Tabs
-    $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { this.closePicker(); if (ws.state.mode !== b.dataset.mode) ws.setMode(b.dataset.mode); }));
+    $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { this.closePicker(); if (ws.state.mode !== b.dataset.mode) ws.later(() => ws.setMode(b.dataset.mode)); }));
   }
 
   closePicker() {

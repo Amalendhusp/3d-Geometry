@@ -141,6 +141,11 @@ export function solvePlanar(model, start, pins, targets, iters = 400) {
     if (!acc.size) break;
     for (const [k, a] of acc) P.get(k).addScaledVector(a.v, 1 / a.n);
   }
+  // Alternating projections slow down (or stall) near degenerate shapes, such
+  // as a form that was already reshaped once. If a face is still off, finish
+  // with Newton steps on the flatness conditions themselves: a refusal then
+  // means that no flat arrangement exists, not that the search gave up.
+  if (quads.length && quads.some((f) => planarDev(f.keys.map((k) => P.get(k))) > 1e-9)) newtonPlanar(P, locked, quads);
   const bad = [];
   for (const f of quads) {
     const d = planarDev(f.keys.map((k) => P.get(k)));
@@ -148,6 +153,65 @@ export function solvePlanar(model, start, pins, targets, iters = 400) {
     if (d > 1e-6) bad.push(f.id);
   }
   return { P, dev: worst.dev, face: worst.face, bad };
+}
+
+// Flatness of a face with n corners is n-3 conditions: each corner after the
+// third lies in the plane of the first three (a signed volume is zero).
+// Gauss-Newton with the smallest correction that satisfies them; the free
+// corners are the unknowns. Solves (J Jt + eps) y = -g by elimination.
+function newtonPlanar(P, locked, quads, maxIt = 40) {
+  const idx = new Map();
+  const free = [];
+  for (const f of quads) for (const k of f.keys) if (!locked(k) && !idx.has(k)) { idx.set(k, free.length); free.push(k); }
+  if (!free.length) return;
+  const cons = [];
+  for (const f of quads) for (let j = 3; j < f.keys.length; j++) cons.push([f.keys[0], f.keys[1], f.keys[2], f.keys[j]]);
+  if (!cons.length) return;
+  const m = cons.length, nv = free.length * 3;
+  const vol = (c) => { const [a, b, cc, d] = c.map((k) => P.get(k)); const u = b.clone().sub(a), v = cc.clone().sub(a), w = d.clone().sub(a); return u.dot(v.clone().cross(w)); };
+  const resid = () => { let r = 0; for (const c of cons) r = Math.max(r, Math.abs(vol(c))); return r; };
+  let r0 = resid();
+  const scale = r0 > 0 ? 1 : 1;
+  for (let it = 0; it < maxIt && r0 > 1e-13 * scale; it++) {
+    const J = Array.from({ length: m }, () => new Float64Array(nv));
+    const g = new Float64Array(m);
+    cons.forEach((c, row) => {
+      const [a, b, cc, d] = c.map((k) => P.get(k));
+      const u = b.clone().sub(a), v = cc.clone().sub(a), w = d.clone().sub(a);
+      g[row] = u.dot(v.clone().cross(w));
+      const gd = u.clone().cross(v), gc = w.clone().cross(u), gb = v.clone().cross(w);
+      const ga = gb.clone().add(gc).add(gd).negate();
+      [[c[0], ga], [c[1], gb], [c[2], gc], [c[3], gd]].forEach(([k, gr]) => { if (!idx.has(k)) return; const o = idx.get(k) * 3; J[row][o] += gr.x; J[row][o + 1] += gr.y; J[row][o + 2] += gr.z; });
+    });
+    // A = J Jt + eps I
+    const A = Array.from({ length: m }, () => new Float64Array(m + 1));
+    let tr = 0;
+    for (let i = 0; i < m; i++) for (let j = i; j < m; j++) { let sum = 0; for (let k = 0; k < nv; k++) sum += J[i][k] * J[j][k]; A[i][j] = A[j][i] = sum; if (i === j) tr += sum; }
+    const eps = Math.max(1e-18, 1e-10 * tr / m);
+    for (let i = 0; i < m; i++) { A[i][i] += eps; A[i][m] = -g[i]; }
+    // elimination with partial pivoting
+    for (let c0 = 0; c0 < m; c0++) {
+      let piv = c0;
+      for (let r = c0 + 1; r < m; r++) if (Math.abs(A[r][c0]) > Math.abs(A[piv][c0])) piv = r;
+      if (Math.abs(A[piv][c0]) < 1e-300) continue;
+      if (piv !== c0) { const t = A[piv]; A[piv] = A[c0]; A[c0] = t; }
+      for (let r = c0 + 1; r < m; r++) { const f = A[r][c0] / A[c0][c0]; if (f === 0) continue; for (let k = c0; k <= m; k++) A[r][k] -= f * A[c0][k]; }
+    }
+    const y = new Float64Array(m);
+    for (let i = m - 1; i >= 0; i--) { let sum = A[i][m]; for (let k = i + 1; k < m; k++) sum -= A[i][k] * y[k]; y[i] = Math.abs(A[i][i]) < 1e-300 ? 0 : sum / A[i][i]; }
+    const dx = new Float64Array(nv);
+    for (let i = 0; i < m; i++) for (let k = 0; k < nv; k++) dx[k] += J[i][k] * y[i];
+    // backtracking: only accept a step that lowers the residual
+    const saved = free.map((k) => P.get(k).clone());
+    let step = 1, ok = false;
+    for (let b = 0; b < 8; b++) {
+      free.forEach((k, i) => { P.get(k).set(saved[i].x + step * dx[i * 3], saved[i].y + step * dx[i * 3 + 1], saved[i].z + step * dx[i * 3 + 2]); });
+      const r1 = resid();
+      if (r1 < r0) { r0 = r1; ok = true; break; }
+      step /= 2;
+    }
+    if (!ok) { free.forEach((k, i) => P.get(k).copy(saved[i])); break; }
+  }
 }
 
 function signedVolume(model, P) {

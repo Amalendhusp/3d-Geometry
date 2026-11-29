@@ -1634,7 +1634,26 @@ export class SolidsWorkspace {
     this.app.notify?.();
   }
 
+  // Run `fn` now, or - if the model is still moving - once that motion has
+  // finished. The running motion is hurried (about 0.2 s left) rather than
+  // cut to its end, so nothing jumps, and the new action then starts from
+  // the pose it ended in. The last press wins.
+  later(fn) {
+    if (!this.anim) { this.pendingAction = null; fn(); return; }
+    this.pendingAction = fn;
+    this.hurryAnim(this.anim);
+    this.app.notify?.();
+  }
+
+  hurryAnim(a) {
+    if (a.hurried) return;
+    a.hurried = true;
+    const left = (1 - a.t) * a.dur;
+    if (left > 0.2) a.dur = 0.2 / Math.max(1e-6, 1 - a.t);
+  }
+
   stopAnim() {
+    this.pendingAction = null;
     if (!this.anim) return;
     const a = this.anim;
     this.anim = null;
@@ -1701,6 +1720,7 @@ export class SolidsWorkspace {
       this.applyView();
     }
     const a = this.anim;
+    if (a && this.pendingAction) this.hurryAnim(a);
     if (a) {
       a.t = Math.min(1, a.t + dt / a.dur);
       this.stepAnim(a, a.t);
@@ -1711,6 +1731,8 @@ export class SolidsWorkspace {
         this.app.solidsUI?.syncSolidAngle();
       }
     }
+    // An action pressed during a motion starts when it is over.
+    if (!this.anim && this.pendingAction) { const q = this.pendingAction; this.pendingAction = null; q(); }
   }
 
   // --------------------------------------------------------- flat layout

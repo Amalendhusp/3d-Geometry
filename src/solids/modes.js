@@ -657,7 +657,9 @@ W.alternateNet = function (opts = {}) {
     msg = `Alternate net${which} · ${x.name} · ${how}. Refold folds it back; Undo restores your layout.`;
   } else {
     const cuts = rows.filter((x) => x.changed && x.cuts).length;
-    msg = `Alternate nets for ${items.length} of ${rows.length} object${rows.length === 1 ? '' : 's'}${cuts ? ` (${cuts} with extra cuts)` : ''}${kept.length ? `; ${kept.length === 1 ? `${kept[0].label} keeps its layout: ${kept[0].why}` : `${kept.length} keep their layouts`}` : ''}. Refold folds them back; Undo restores your layouts${kept.length > 1 || cuts ? ' · details in Info' : ''}.`;
+    // Every object that keeps its layout is named, with its reason (shortened if there are many).
+    const why = kept.length <= 2 ? kept.map((x) => `${x.label}: ${x.why}`).join('; ') : `${kept.slice(0, 2).map((x) => `${x.label}: ${x.why}`).join('; ')}; ${kept.length - 2} more`;
+    msg = `Alternate nets for ${items.length} of ${rows.length} object${rows.length === 1 ? '' : 's'}${cuts ? ` (${cuts} with extra cuts)` : ''}${kept.length ? `; kept as they are · ${why}` : ''}. Refold folds them back; Undo restores your layouts${kept.length > 2 || cuts ? ' · details in Info' : ''}.`;
   }
   this.setAlternateReport({ summary: msg, rows });
   this.startAlternateAnim(items, msg);
@@ -1937,9 +1939,14 @@ W.snapProblem = function (job, T, { below = true } = {}) {
 // that sets a matching face of the moving solid flush against it. The snap
 // holds while the pointer stays over that face, give or take a quarter of
 // an edge; a gentle pull further away lets it go.
-W.faceSnapAt = function (ray, job, prev) {
+W.faceSnapAt = function (ray, job, prev, D = null) {
   if (!ray || !job.canFace) return null;
   const hit = this.rayPanel(ray, (p) => job.moving.has(p));
+  // Nothing under the pointer: a face that cannot be seen from here (the
+  // underside of a solid, the back of a group) still takes the solid when it
+  // is brought close to where it would sit against it, such as back to the
+  // place it was cut from.
+  if (!hit && D && !this.liftSaved) { const near = this.nearSnap(job, D, prev); if (near) return near; }
   // The face under the pointer wins; just off the snapped face (and over
   // no other) the snap holds, until a gentle pull further away.
   if (prev && prev.B && (!hit || hit.panel === prev.B) && this.rayOnPanel(ray, prev.B, this.edgeLen * 0.25)) return prev;
@@ -1983,6 +1990,58 @@ W.faceSnapAt = function (ray, job, prev) {
   const lift = low < -this.edgeLen * 1e-6 ? -low : 0;
   const bad = this.snapProblem(job, best.T, { below: false });
   return { B, A: best.A, T: best.T, lift, targetIds: new Set(comp.map((p) => p.id)), bad, blocker: bad ? job.blocker : null };
+};
+
+// The matching face of another solid, turned away from the viewer (the
+// underside of a solid, the back of a group), nearest to where the moving
+// solid is held (within a little over half an edge): the solid would sit
+// flush against it. The nearest wins; one already
+// chosen holds until the solid has been pulled a good way off.
+W.nearSnap = function (job, D, prev) {
+  const sh = this.shell;
+  const c0 = new THREE.Vector3();
+  let cnt = 0;
+  for (const w of job.start.values()) for (const v of w) { c0.add(v); cnt++; }
+  c0.divideScalar(Math.max(1, cnt));
+  const held = c0.clone().add(D);
+  const reach = this.edgeLen * (prev && prev.near ? 0.85 : 0.6);
+  const tol = this.edgeLen * 1e-4;
+  const cache = new Map();
+  const cam = this.shellGroup.worldToLocal(this.app.camera.position.clone());
+  let best = null;
+  for (const B of sh.panels) {
+    if (job.moving.has(B)) continue;
+    const wB = sh.worldPoly(B), n = wB.length;
+    const cB = wB.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(n);
+    if (cB.distanceTo(held) > this.edgeLen * 1.6) continue;
+    // A face lying on the surface has nothing under it.
+    const nB = sh.worldNormal(B).normalize();
+    // Only faces that cannot be pointed at: those turned away from the viewer.
+    // (A face that can be seen is chosen by pointing at it.)
+    if (nB.dot(cam.clone().sub(cB).normalize()) > 0.05) continue;
+    if (nB.y < -0.999 && Math.abs(wB[0].y) < this.edgeLen * 1e-4) continue;
+    const whole = this.componentOf(B);
+    if (!cache.has(whole)) { const comp = whole.filter((p) => !job.moving.has(p)); cache.set(whole, { comp, same: comp.length !== whole.length, ok: comp.every((p) => isIdentity(p.M)) && (comp.length !== whole.length || this.restClosed(comp)) }); }
+    const info = cache.get(whole);
+    if (!info.ok) continue;
+    for (const [A, wA] of job.start) {
+      if (wA.length !== n) continue;
+      for (let j = 0; j < n; j++) {
+        const to = (k) => wB[((j - k) % n + n) % n];
+        const T = rigidFrom([wA[0], wA[1], wA[2]], [to(0), to(1), to(2)]);
+        if (!wA.every((v, k) => v.clone().applyMatrix4(T).distanceTo(to(k)) < tol)) continue;
+        const dist = c0.clone().applyMatrix4(T).distanceTo(held);
+        if (dist > reach) continue;
+        if (!best || dist < best.dist - 1e-9) best = { B, A, T, dist, info };
+      }
+    }
+  }
+  if (!best) return null;
+  let low = this.lowestY(best.info.comp);
+  for (const w of job.start.values()) for (const v of w) low = Math.min(low, v.clone().applyMatrix4(best.T).y);
+  const lift = low < -this.edgeLen * 1e-6 ? -low : 0;
+  const bad = this.snapProblem(job, best.T, { below: false });
+  return { B: best.B, A: best.A, T: best.T, lift, targetIds: new Set(best.info.comp.map((p) => p.id)), bad, blocker: bad ? job.blocker : null, near: true };
 };
 
 // While a join that lifts the result is previewed, the object it joins is
@@ -2408,7 +2467,7 @@ W.modifyPickAt = function (ptr) {
       if (l2 < 1e-9) continue;
       const t = THREE.MathUtils.clamp(((m.x - a.x) * abx + (m.y - a.y) * aby) / l2, 0, 1);
       const d = Math.hypot(a.x + abx * t - m.x, a.y + aby * t - m.y);
-      if (d <= re) cands.push({ P, kind: 'edge', k: i, score: d / re + 0.0001, facing, point: W3[i].clone().lerp(W3[(i + 1) % n], t) });
+      if (d <= re) cands.push({ P, kind: 'edge', k: i, score: d / 14 + 0.0001, facing, point: W3[i].clone().lerp(W3[(i + 1) % n], t) });
     }
   }
   cands.sort((x, y) => (Math.abs(x.score - y.score) > 1e-3 ? x.score - y.score : y.facing - x.facing));
@@ -2843,7 +2902,7 @@ T.beginObjectMove = function (ptr, hit) {
       started = true;
       const q = this.surfacePoint(p, ref);
       if (q) { d = q.clone().sub(p0); d.y = 0; }
-      snap = solid ? ws.faceSnapAt(ws.localRay(p), job, snap) : ws.edgeSnapAt(job, snap, d);
+      snap = solid ? ws.faceSnapAt(ws.localRay(p), job, snap, d) : ws.edgeSnapAt(job, snap, d);
       const on = snap && snap.T ? snap : null;
       if (on && !on.bad) good = { snap: on, t: performance.now() };
       ws.showSnap(on);
@@ -2980,11 +3039,18 @@ T.beginModify = function (ptr, hit, picked = null) {
   if (!grab) return { move: () => {}, end: () => ws.app.toast('Drag a corner or an edge of a face to reshape it.'), cancel: () => {} };
   const solid = ws.state.mode === 'solid';
   // Shape: in the face's own plane. Solid: a corner of a face with four or
-  // more corners stays in that face's plane (the face must stay flat); a
-  // triangle's corner, or an edge, moves in the plane facing the viewer.
+  // more corners moves in that face's plane (the face must stay flat); a
+  // triangle's corner, and an edge (see below), move in the plane facing the
+  // viewer.
   const faceN = ws.shell.worldNormal(P).transformDirection(ws.shellGroup.matrixWorld).normalize();
   const view = ptr.ray ? ptr.ray.direction.clone().negate() : ws.app.camera.getWorldDirection(new THREE.Vector3()).negate();
-  const inFace = !solid || (grab.kind === 'corner' && P.verts.length >= 4);
+  // An edge of a face seen at a slant (with a finger) also moves in that
+  // face's plane: dragged in the plane facing the viewer it would mostly be
+  // refused, because the rest of the face holds still. A face that faces the
+  // viewer (or any hand or controller) lets the edge move freely.
+  const slanted = Math.abs(faceN.dot(view.clone().normalize())) < 0.6;
+  const edgeInFace = grab.kind === 'edge' && ptr.kind === 'screen' && slanted;
+  const inFace = !solid || (P.verts.length >= 4 && (grab.kind === 'corner' || edgeInFace));
   const normal = inFace ? (picked ? faceN : hit.normal.clone()) : view;
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), hit.point);
   const stick = ptr.kind !== 'screen' && ptr.grabPoint ? ptr.grabPoint(hit).stick : false;
@@ -2999,10 +3065,16 @@ T.beginModify = function (ptr, hit, picked = null) {
   // by what the finger moves (no jump when it was grabbed a little off).
   const down0 = ptr.kind === 'screen' && ptr.ray ? ptr.ray.intersectPlane(plane, new THREE.Vector3()) : null;
   const r0 = restOf(down0 || hit.point);
-  // Shape: an edge moves straight out from the face or back in (the face
-  // gets deeper or narrower, the edge keeps its length and direction).
+  // A face seen at a grazing angle would turn a small finger movement into a
+  // large one on its plane: the move never exceeds 2.5 times what the finger
+  // moved in the plane facing the viewer.
+  const viewPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(view.clone().normalize(), hit.point);
+  const viewDown = ptr.kind === 'screen' && ptr.ray ? ptr.ray.intersectPlane(viewPlane, new THREE.Vector3()) : null;
+  // An edge moves straight out from the face or back in (the face gets deeper
+  // or narrower, the edge keeps its length and direction): in Shape, and in
+  // Solid on a face with four or more corners (a triangle's edge is free).
   let across = null;
-  if (!solid && grab.kind === 'edge') {
+  if ((!solid || (P.verts.length >= 4 && edgeInFace)) && grab.kind === 'edge') {
     const a = P.verts[grab.verts[0]], b = P.verts[grab.verts[1]];
     across = new THREE.Vector3().crossVectors(P.normal, b.clone().sub(a)).normalize();
   }
@@ -3011,6 +3083,12 @@ T.beginModify = function (ptr, hit, picked = null) {
   let job = null, res = null;
   ws.modHot = { pid: P.id, idx: grab.edges };
   ws.refreshStyles();
+  // Say which edge or corner it is, before anything moves.
+  {
+    const e0 = P.edges[grab.edges[0]];
+    const other = grab.kind === 'edge' && e0 && e0.uses.length === 2 ? ws.shell.other(e0, P) : null;
+    ws.setTag(grab.kind === 'corner' ? `Corner of P${P.no} · drag to move it` : `Edge of P${P.no}${other ? ` and P${other.no}` : ''} · drag to move it`, hit.point);
+  }
   if (grab.kind === 'corner') ws.showModDot(P.verts[grab.verts[0]].clone().applyMatrix4(P.M));
   const clear = () => { ws.hideTag(); ws.modHot = null; ws.showModDot(null); };
   return {
@@ -3021,7 +3099,22 @@ T.beginModify = function (ptr, hit, picked = null) {
       if (!w) return;
       const delta = restOf(w).sub(r0);
       if (across) { const k = delta.dot(across); delta.copy(across).multiplyScalar(k); }
+      if (viewDown && p.kind === 'screen' && p.ray) {
+        const wv = p.ray.intersectPlane(viewPlane, new THREE.Vector3());
+        if (wv) { const cap = 2.5 * wv.distanceTo(viewDown) + 1e-6; if (delta.length() > cap) delta.setLength(cap); }
+      }
       res = ws.modifyTo(job, delta);
+      // An edge of a slanted face goes along its face; if that is held up by the
+      // faces next to it, the same finger movement in the plane facing the
+      // viewer is tried too, and whichever goes further is kept.
+      if (edgeInFace && viewDown && res.t < 0.999 && p.kind === 'screen' && p.ray) {
+        const wv = p.ray.intersectPlane(viewPlane, new THREE.Vector3());
+        if (wv) {
+          const alt = restOf(wv).sub(restOf(viewDown));
+          const r2 = ws.modifyTo(job, alt);
+          if (r2.t > res.t + 1e-6) res = r2; else res = ws.modifyTo(job, delta);
+        }
+      }
       const at = ws.modifyWorld(job) || hit.point;
       const fol = res.followed ? ` · ${res.followed} neighbouring corner${res.followed === 1 ? '' : 's'} followed` : '';
       ws.setTag(res.reason ? `Stopped: ${res.reason}` : `${ws.modifyText(job)}${fol}`, at);
@@ -3043,11 +3136,16 @@ T.beginModify = function (ptr, hit, picked = null) {
         return;
       }
       ws.modifyFinish(job);
-      ws.pushHistory(before);
-      ws.refreshStyles();
       const what = job.grab.kind === 'corner' ? 'corner' : 'edge';
+      // Nothing moved at all: say so, with the one reason, and leave no Undo step.
+      const none = res && res.reason && !(res.t > 1e-6);
+      if (!none) ws.pushHistory(before);
+      ws.refreshStyles();
+      // The face that stops it is outlined for a moment.
+      const fm = res && res.reason ? /face P(\d+)/.exec(res.reason) : null;
+      if (fm) ws.flashPanel(ws.shell.panels.find((q) => q.no === Number(fm[1])));
       const folEnd = res && res.followed ? ` ${res.followed} neighbouring corner${res.followed === 1 ? '' : 's'} followed to keep faces flat.` : '';
-      ws.app.toast(res && res.reason ? `Stopped at the last valid position: ${res.reason}.` : `Reshaped: ${what} moved ${ws.modifyText(job).replace(/^\S+ \+/, '').replace(' · ', ', neighbouring edges now ')}. Faces stay flat; joined edges keep matching lengths.${folEnd}`, 5000);
+      ws.app.toast(res && res.reason ? `${none ? `This ${what} cannot move that way` : 'Stopped at the last valid position'}: ${res.reason}${fm ? ' (outlined)' : ''}.${what === 'edge' ? ' An edge moves along its face, making it deeper or narrower; faces stay flat.' : ''}` : `Reshaped: ${what} moved ${ws.modifyText(job).replace(/^\S+ \+/, '').replace(' · ', ', neighbouring edges now ')}. Faces stay flat; joined edges keep matching lengths.${folEnd}`, 5000);
       ws.app.notify?.();
     },
     cancel: () => { clear(); if (job) ws.restoreSnapshot(before); else ws.refreshStyles(); },
@@ -3105,7 +3203,7 @@ T.beginCutJoinSolid = function (ptr, hit) {
       started = true;
       const q = this.surfacePoint(p, ref);
       if (q) { d = q.clone().sub(p0); d.y = 0; }
-      snap = ws.faceSnapAt(ws.localRay(p), job, snap);
+      snap = ws.faceSnapAt(ws.localRay(p), job, snap, d);
       const on = snap && snap.T ? snap : null;
       if (on && !on.bad) good = { snap: on, t: performance.now() };
       ws.showSnap(on);
