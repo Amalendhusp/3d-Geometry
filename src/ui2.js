@@ -229,6 +229,24 @@ export class WorkspaceUI {
         lb.append(lh, lt);
         ip.appendChild(lb);
       }
+      // Last Alternate: one row per object, whether its net changed (tap a row to look at it).
+      const la = ws.lastAlternate;
+      if (la && la.objects && la.objects.length) {
+        const ab = document.createElement('div');
+        const ah = document.createElement('h3');
+        ah.textContent = 'Last Alternate';
+        ah.style.marginTop = '10px';
+        ab.appendChild(ah);
+        la.objects.forEach((x, i) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.textContent = la.rows[i];
+          row.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;font-size:12px;line-height:1.5;padding:3px 0;cursor:pointer';
+          row.addEventListener('click', () => ws.focusObject && ws.focusObject(x.ids));
+          ab.appendChild(row);
+        });
+        ip.appendChild(ab);
+      }
       // Previews: which object each is, and why one is missing.
       const rep = ws.pvReport;
       if (rep && ws.previewIsOn && ws.previewIsOn()) {

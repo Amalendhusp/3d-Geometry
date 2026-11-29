@@ -3192,6 +3192,8 @@ export class SolidsWorkspace {
     const V = this.inspect.matrix.clone().multiply(this.shellGroup.matrix);
     if (this.shell && this.shell.panels.length) {
       for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v.applyMatrix4(V));
+      // The linked preview (ghost nets or folded forms) is part of what has to be in view.
+      if (this.pvItems && this.pvItems.length && this.previewIsOn && this.previewIsOn()) for (const it of this.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v.clone().applyMatrix4(V));
       if (this.shapeEdit && this.shapeEdit.active) {
         const g = this.shapeEdit.ghostBox();
         box.expandByPoint(g.min.clone().applyMatrix4(V)).expandByPoint(g.max.clone().applyMatrix4(V));

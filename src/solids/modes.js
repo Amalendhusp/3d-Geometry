@@ -594,82 +594,130 @@ W.setDownAll = function () {
   this.app.notify?.();
 };
 
-// Alternate: another net for the same solid. It works on the selected
-// object (or the only one, or the largest), including a net built by hand
-// from shapes that folds into a known solid. Each press shows another
-// layout that is genuinely different (not the same shape turned or
-// mirrored), flat and free of overlaps, and folds back into the same solid.
-// If no single-piece net is found, the one needing the fewest extra cuts is
-// used and the cuts and pieces are reported. If nothing valid is found, the
-// layout stays as it is. Undo brings back the previous layout.
+// Alternate: another net for the same solid. With an object selected (by
+// tapping it with Select) it works on that object; with nothing selected it
+// works on every object that has an alternative, all at once: each folds
+// into its solid and opens into its new net together. Each press shows,
+// per object, another layout that is genuinely different (not the same
+// shape turned or mirrored), flat and free of overlaps, and folds back into
+// the same solid. An object that has no valid alternative keeps its layout,
+// and one short reason is given (details in Info). If no single-piece net
+// is found for an object, the one needing the fewest extra cuts is used and
+// the cuts are reported. Undo brings back all the previous layouts.
 W.alternateNet = function (opts = {}) {
   if (this.comp.isEmpty()) { this.app.toast('Nothing to rearrange yet.'); return; }
   this.tools.finishAll(); this.stopAnim(); this.placing = null; this.hidePlacePreview(); this.clearDetach(false);
   const sh = this.shell;
   const objs = sh.pieces();
-  // The selected object, if the selection is of faces that still exist.
-  const selP = this.selComp && this.selComp.size ? [...this.selComp].find((p) => sh.panelById.get(p.id) === p) : null;
-  let comp = selP ? this.componentOf(selP) : null;
-  if (!comp || !comp.length) comp = objs.slice().sort((a, b) => b.length - a.length)[0];
-  if (comp.length < 2) { this.app.toast('Alternate needs a net of at least two faces.'); return; }
+  // Only a selection made on purpose (Select tool) limits the command; a
+  // selection left by Move, Cut & Join and the like does not.
+  const selP = this.selComp && this.selComp.size && this.selComp === this.selTap ? [...this.selComp].find((p) => sh.panelById.get(p.id) === p) : null;
+  const order = objs.map((c, k) => ({ k, ids: c.map((p) => p.id) }));
+  const todo = selP ? order.filter((o) => o.ids.includes(selP.id)) : order.slice().sort((a, b) => b.ids.length - a.ids.length);
+  if (selP && todo[0] && todo[0].ids.length < 2) { this.app.toast('Alternate needs a net of at least two faces.'); return; }
+  if (!selP && todo.every((o) => o.ids.length < 2)) { this.app.toast('Alternate needs a net of at least two faces.'); return; }
   const t0 = performance.now();
-  const r = this.findAlternate(comp, opts);
-  if (r.error) { this.app.toast(r.error, 6500); return; }
   const before = this.snapshot();
-  const ids = new Set(comp.map((p) => p.id));
-  // Check the new layout where it will lie, then go back and show the
-  // change: the current layout folds up into the solid, then the solid
-  // opens out into the new net (in Solid too, so the net can be seen).
-  const ok = this.applyAlternate(comp, r);
-  if (!ok.ok) { this.restoreSnapshot(before); this.app.toast(`No other layout could be placed: ${ok.why}. Your layout stays as it is.`, 6000); return; }
-  const finalMs = new Map(sh.panels.filter((p) => ids.has(p.id)).map((p) => [p.id, p.M.clone()]));
+  const items = [], rows = [];
+  const idsOf = (o) => new Set(o.ids);
+  for (const o of todo) {
+    const label = `Object ${o.k + 1}`;
+    if (o.ids.length < 2) { rows.push({ k: o.k, label, changed: false, why: 'a single face has no other net', ids: o.ids }); continue; }
+    const comp = o.ids.map((id) => sh.panelById.get(id)).filter(Boolean);
+    const r = this.findAlternate(comp, opts);
+    if (r.error) { rows.push({ k: o.k, label, changed: false, why: r.short || 'no other net was found', full: r.error, ids: o.ids }); continue; }
+    // Put it in place now (the objects after it check against it); undone
+    // below, and replayed as an animation.
+    const mid = this.snapshot();
+    const ok = this.applyAlternate(comp, r);
+    if (!ok.ok) { this.restoreSnapshot(mid); rows.push({ k: o.k, label, changed: false, why: ok.why, full: `No other layout could be placed: ${ok.why}.`, ids: o.ids }); continue; }
+    const ids = idsOf(o);
+    const finalMs = new Map(sh.panels.filter((p) => ids.has(p.id)).map((p) => [p.id, p.M.clone()]));
+    items.push({ k: o.k, ids, r, finalMs });
+    rows.push({ k: o.k, label, changed: true, name: r.name, index: r.index, count: r.options.length, exhaustive: r.exhaustive, cuts: r.choice.cuts, pieces: r.choice.pieces, ids: o.ids });
+  }
   this.restoreSnapshot(before);
+  rows.sort((a, b) => a.k - b.k);
+  if (!items.length) {
+    const first = rows[0];
+    this.setAlternateReport({ summary: 'No object changed', rows });
+    this.app.toast(rows.length === 1 ? first.full || `${first.label}: ${first.why}. Your layout stays as it is.` : `No object has another net: ${rows.length} objects keep their layouts · details in Info`, 6500);
+    this.app.notify?.();
+    return;
+  }
   this.pushHistory(before);
   this.netCycle = null;
-  const ch = r.choice;
-  const which = r.options.length > 1 ? ` ${r.index + 1} of ${r.options.length}${r.exhaustive ? '' : '+'}` : '';
-  const how = ch.cuts ? `${ch.pieces} pieces (${ch.cuts} extra cut${ch.cuts === 1 ? '' : 's'} to avoid overlaps)` : 'one piece';
-  const msg = `Alternate net${which} · ${r.name} · ${how}. Refold folds it back; Undo restores your layout.`;
   this.altTiming = Math.round(performance.now() - t0);
-  this.startAlternateAnim(ids, r, finalMs, msg);
+  const kept = rows.filter((x) => !x.changed);
+  let msg;
+  if (items.length === 1 && rows.length === 1) {
+    const x = rows[0];
+    const which = x.count > 1 ? ` ${x.index + 1} of ${x.count}${x.exhaustive ? '' : '+'}` : '';
+    const how = x.cuts ? `${x.pieces} pieces (${x.cuts} extra cut${x.cuts === 1 ? '' : 's'} to avoid overlaps)` : 'one piece';
+    msg = `Alternate net${which} · ${x.name} · ${how}. Refold folds it back; Undo restores your layout.`;
+  } else {
+    const cuts = rows.filter((x) => x.changed && x.cuts).length;
+    msg = `Alternate nets for ${items.length} of ${rows.length} object${rows.length === 1 ? '' : 's'}${cuts ? ` (${cuts} with extra cuts)` : ''}${kept.length ? `; ${kept.length === 1 ? `${kept[0].label} keeps its layout: ${kept[0].why}` : `${kept.length} keep their layouts`}` : ''}. Refold folds them back; Undo restores your layouts${kept.length > 1 || cuts ? ' · details in Info' : ''}.`;
+  }
+  this.setAlternateReport({ summary: msg, rows });
+  this.startAlternateAnim(items, msg);
   this.app.notify?.();
 };
 
-// The two halves of Alternate's animation. First the current layout folds
-// up (about its own hinges) into the closed solid, around its base face;
-// then, with the new hinges, the solid opens out into the new net.
-W.startAlternateAnim = function (ids, r, finalMs, msg) {
+W.setAlternateReport = function ({ summary, rows }) {
+  const line = (x) => (x.changed
+    ? `${x.label} · ${x.name}: another net${x.count > 1 ? ` (${x.index + 1} of ${x.count}${x.exhaustive ? '' : '+'})` : ''}, ${x.cuts ? `${x.pieces} pieces (${x.cuts} extra cut${x.cuts === 1 ? '' : 's'})` : 'one piece'}`
+    : `${x.label}: layout kept, ${x.why}`);
+  this.lastAlternate = { summary, rows: rows.map(line), objects: rows, at: Date.now() };
+};
+
+// The two halves of Alternate's animation, for every object together. First
+// the current layouts fold up (about their own hinges) into the closed
+// solids, each around its base face; then, with the new hinges, the solids
+// open out into the new nets.
+W.startAlternateAnim = function (items, msg) {
   const sh = this.shell;
-  const comp = sh.panels.filter((p) => ids.has(p.id));
   const F = sh.forest();
-  const closedOf = (p) => (r.closed && r.closed.get(p.id)) || p.verts;
-  const R = new Map(comp.map((p) => [p, rigidFrom(p.verts.slice(0, 3), closedOf(p).slice(0, 3))]));
-  const roots = F.roots.filter((x) => ids.has(x.id));
-  const base = roots.slice().sort((x, y) => sh.hingeComponent(y).size - sh.hingeComponent(x).size)[0] || comp[0];
-  const A = base.M.clone().multiply(R.get(base).clone().invert());
-  const target = new Map(comp.map((p) => [p, A.clone().multiply(R.get(p))]));
-  const st = { ids, r, finalMs, msg, A };
   const same = (m, n) => m.elements.every((v, i) => Math.abs(v - n.elements[i]) < 1e-9);
-  if (comp.every((p) => same(p.M, target.get(p)))) { this.alternateOpen(st, true); return; }
+  const target = new Map(), rootsMap = new Map(), compAll = [];
+  for (const it of items) {
+    const comp = sh.panels.filter((p) => it.ids.has(p.id));
+    const closedOf = (p) => (it.r.closed && it.r.closed.get(p.id)) || p.verts;
+    const R = new Map(comp.map((p) => [p, rigidFrom(p.verts.slice(0, 3), closedOf(p).slice(0, 3))]));
+    const roots = F.roots.filter((x) => it.ids.has(x.id));
+    const base = roots.slice().sort((x, y) => sh.hingeComponent(y).size - sh.hingeComponent(x).size)[0] || comp[0];
+    it.A = base.M.clone().multiply(R.get(base).clone().invert());
+    for (const p of comp) target.set(p, it.A.clone().multiply(R.get(p)));
+    for (const x of roots) rootsMap.set(x, { from: x.M.clone(), to: target.get(x).clone() });
+    compAll.push(...comp);
+  }
+  const st = { items, msg };
+  if (compAll.every((p) => same(p.M, target.get(p)))) { this.alternateOpen(st, true); return; }
   const from = sh.forestAngles(F);
-  const saved = comp.map((p) => p.M.clone());
-  for (const p of comp) p.M.copy(target.get(p));
+  const saved = compAll.map((p) => p.M.clone());
+  for (const p of compAll) p.M.copy(target.get(p));
   const ta = sh.forestAngles(F);
-  comp.forEach((p, i) => p.M.copy(saved[i]));
+  compAll.forEach((p, i) => p.M.copy(saved[i]));
   const to = new Map(from);
-  for (const p of comp) if (F.parent.has(p)) to.set(p, from.get(p) + wrapAngle(ta.get(p) - from.get(p)));
-  const rootsMap = new Map(roots.map((x) => [x, { from: x.M.clone(), to: target.get(x).clone() }]));
+  for (const p of compAll) if (F.parent.has(p)) to.set(p, from.get(p) + wrapAngle(ta.get(p) - from.get(p)));
   this.anim = { kind: 'forest', F, from, to, roots: rootsMap, t: 0, dur: 0.85, label: 'alt-fold', final: target, alt: st };
 };
 
-// Second half: the new hinges, and the solid opening into the new net.
+// Second half: the new hinges, and the solids opening into the new nets.
 // (Straight to the result when the animation was cut short.)
 W.alternateOpen = function (st, animate) {
   const sh = this.shell;
-  const comp = sh.panels.filter((p) => st.ids.has(p.id));
-  const ok = this.applyAlternate(comp, st.r, { Ms: st.finalMs });
-  if (!ok.ok) { this.app.toast(`The alternate net could not be placed: ${ok.why}. Undo restores your layout.`, 6000); this.app.notify?.(); return; }
-  const mine = sh.panels.filter((p) => st.ids.has(p.id));
+  const all = new Set();
+  for (const it of st.items) {
+    const comp = sh.panels.filter((p) => it.ids.has(p.id));
+    const mid = this.snapshot();
+    const ok = this.applyAlternate(comp, it.r, { Ms: it.finalMs });
+    if (!ok.ok) { this.restoreSnapshot(mid); this.app.toast(`The alternate net of object ${it.k + 1} could not be placed: ${ok.why}. Undo restores your layouts.`, 6000); continue; }
+    it.placed = true;
+    for (const id of it.ids) all.add(id);
+  }
+  const placed = st.items.filter((it) => it.placed);
+  const mine = sh.panels.filter((p) => all.has(p.id));
   const finals = new Map(mine.map((p) => [p, p.M.clone()]));
   const done = () => {
     for (const [p, m] of finals) p.M.copy(m);
@@ -681,15 +729,16 @@ W.alternateOpen = function (st, animate) {
     this.app.toast(st.msg, 6000);
     this.app.notify?.();
   };
-  if (!animate) { done(); return; }
+  if (!animate || !placed.length) { done(); return; }
   const F = sh.forest();
   const to = sh.forestAngles(F);
-  for (const p of mine) p.M.copy(st.A);
+  for (const it of placed) for (const p of mine) if (it.ids.has(p.id)) p.M.copy(it.A);
   const from = sh.forestAngles(F);
-  for (const [p, v] of from) to.set(p, st.ids.has(p.id) ? v + wrapAngle(to.get(p) - v) : v);
-  const roots = F.roots.filter((x) => st.ids.has(x.id));
+  for (const [p, v] of from) to.set(p, all.has(p.id) ? v + wrapAngle(to.get(p) - v) : v);
+  const roots = new Map();
+  for (const it of placed) for (const x of F.roots.filter((q) => it.ids.has(q.id))) roots.set(x, { from: it.A.clone(), to: finals.get(x).clone() });
   this.updateMatrices();
-  this.anim = { kind: 'forest', F, from, to, roots: new Map(roots.map((x) => [x, { from: st.A.clone(), to: finals.get(x).clone() }])), t: 0, dur: 1.1, label: 'alt-open', final: finals, done };
+  this.anim = { kind: 'forest', F, from, to, roots, t: 0, dur: 1.1, label: 'alt-open', final: finals, done };
 };
 
 // A fingerprint of a flat layout that is the same for the same layout
@@ -708,13 +757,13 @@ W.findAlternate = function (comp, opts = {}) {
   const ids = new Set(comp.map((p) => p.id));
   let closed = null, name = 'form';
   if (this.restFlat(comp)) {
-    if (sh.hingeComponent(comp[0]).size !== comp.length) return { error: 'Alternate needs the whole net joined by hinges. Some faces here are only held by cut edges; join them with Edit (tap the edge) first.' };
+    if (sh.hingeComponent(comp[0]).size !== comp.length) return { error: 'Alternate needs the whole net joined by hinges. Some faces here are only held by cut edges; join them with Edit (tap the edge) first.', short: 'some faces are held only by cut edges' };
     const m = matchClosure(comp, CLOSE_TYPES, (p) => sh.worldPoly(p));
-    if (m.reason) return { error: `Alternate looks for other nets of the solid a net folds into, and this net does not fold into a known solid (cube, tetrahedron, octahedron, cuboctahedron): ${m.reason.charAt(0).toLowerCase() + m.reason.slice(1)} Your layout stays as it is.` };
+    if (m.reason) return { error: `Alternate looks for other nets of the solid a net folds into, and this net does not fold into a known solid (cube, tetrahedron, octahedron, cuboctahedron): ${m.reason.charAt(0).toLowerCase() + m.reason.slice(1)} Your layout stays as it is.`, short: 'it does not fold into a known solid' };
     closed = new Map(comp.map((p) => [p.id, m.closed.get(p)]));
     name = TEMPLATES[m.type].name.toLowerCase();
   } else if (!this.restClosed(comp)) {
-    return { error: 'Alternate works on nets of closed solids. This form has an opening, so it keeps its layout.' };
+    return { error: 'Alternate works on nets of closed solids. This form has an opening, so it keeps its layout.', short: 'it is open, not a closed solid' };
   } else {
     const pcs = this.objectPieces(comp);
     const kinds = new Set(pcs.map((pc) => pc.kind).filter(Boolean));
@@ -789,7 +838,7 @@ W.findAlternate = function (comp, opts = {}) {
     }
     if (best) options.push(best);
   }
-  if (!options.length) return { error: `No other overlap-free layout of this ${name} was found (${found.tries} layouts tried in ${found.ms} ms). Your layout stays as it is.` };
+  if (!options.length) return { error: `No other overlap-free layout of this ${name} was found (${found.tries} layouts tried in ${found.ms} ms). Your layout stays as it is.`, short: 'no other overlap-free net was found' };
   // Each press shows the next layout not yet shown for this object.
   const objKey = [...ids].sort().join(',');
   if (!this.altState || this.altState.objKey !== objKey) this.altState = { objKey, shown: [] };
@@ -1057,6 +1106,7 @@ W.tap = function (ptr) {
 W.selectObject = function (P) {
   const comp = this.componentOf(P);
   this.selComp = new Set(comp);
+  this.selTap = this.selComp;   // chosen on purpose: limits Alternate to this object
   this.refreshStyles();
   this.app.toast(`Selected: ${this.objectText(comp)} (${comp.length} face${comp.length === 1 ? '' : 's'}). Choose a tool on the right, or tap outside to clear.`);
   this.app.notify?.();
@@ -2143,6 +2193,17 @@ W.detachFor = function (P) {
   return { kind: 'shape', partIds, pcs, ringKeys, wholeIds: new Set(comp.map((p) => p.id)), name: sec.length === 1 ? shapeName(sec[0].verts.length).toLowerCase() : `section of ${sec.length} faces` };
 };
 
+// Cut & Join on an object that is not in its folded form: fold it first.
+W.foldForCut = function (comp, det) {
+  this.clearDetach(false);
+  this.modeIssues = [];
+  const before = this.snapshot();
+  const plan = this.foldPlan([comp]);
+  this.pushHistory(before);
+  this.runPlan(plan, `Folded the object into its 3D form so the ${det.name} can be cut off as one piece. Press the ${det.name} again and pull it away.`, { kind: 'closed', ids: new Set(comp.map((p) => p.id)) });
+  this.app.notify?.();
+};
+
 W.clearDetach = function (redraw = true) {
   if (!this.detach) return;
   this.detach = null;
@@ -2680,6 +2741,9 @@ T.down = function (ptr, override) {
     return true;
   }
   if (['rotate', 'move', 'modify2d', 'scissors'].includes(tool)) {
+    // A tool never starts on a model that is still moving: the animation
+    // finishes where it was going, and the press is read on the result.
+    if (ws.anim) ws.stopAnim();
     const hit = ptr.pick();
     if (!hit || !hit.panel) return false;
     const g = tool === 'rotate' ? (ws.state.mode === 'solid' ? this.beginSolidTurn(ptr, hit) : this.beginObjectTurn(ptr, hit))
@@ -3007,6 +3071,12 @@ T.beginScissors = function (ptr, hit) {
 T.beginCutJoinSolid = function (ptr, hit) {
   const ws = this.ws;
   const det = ws.detachFor(hit.panel);
+  // A solid comes away from a join as a folded piece, so the object has to
+  // be in its folded form: one laid out flat (or part way) folds up first.
+  if (det) {
+    const whole = ws.componentOf(hit.panel);
+    if (!whole.every((p) => isIdentity(p.M))) { ws.foldForCut(whole, det); return null; }
+  }
   const ref = { dist: hit.distance, stick: true };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
