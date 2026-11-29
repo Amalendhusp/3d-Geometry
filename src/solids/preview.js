@@ -248,6 +248,7 @@ W.previewBuild = function (items) {
     spr.renderOrder = 8; spr.raycast = () => {}; spr.userData.ui = true;
     g.add(spr);
   }
+  if (this.artDrawGhost) this.artDrawGhost(g, items);
   g.raycast = () => {};
   this.shellGroup.add(g);
   this.pvGroup = g;
@@ -260,7 +261,7 @@ W.previewBuild = function (items) {
 W.previewRefresh = function () {
   if (!this.previewIsOn()) { this.previewHide(); return null; }
   const L = this.previewLayout();
-  const sig = `${this.previewKindNow()}|${L.items.map((it) => `${it.k}${(it.red || []).map((x) => (x ? 1 : 0)).join('')}:${it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')}`).join('#')}`;
+  const sig = `${this.previewKindNow()}|${this.comp.artRev}|${L.items.map((it) => `${it.k}${(it.red || []).map((x) => (x ? 1 : 0)).join('')}:${it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')}`).join('#')}`;
   this.pvReport = L.report;
   if (sig !== this.pvSig) {
     const had = !!(this.pvItems && this.pvItems.length);

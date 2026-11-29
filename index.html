@@ -138,6 +138,7 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   body[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 222px); }
+  body.drawing[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 262px); }
 
   .overlay {
     position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
@@ -229,6 +230,7 @@
     .session button { padding: 0 10px; min-width: 40px; }
     #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 140px); }
     body[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 212px); }
+    body.drawing[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 262px); }
   }
   @media (max-width: 440px) {
     .spaces button { padding: 0 8px; }
@@ -454,6 +456,15 @@
   .ws-col button.ws-more[aria-expanded="true"] { background: var(--saffron); color: var(--ink); }
   .ws-badge { position: absolute; right: 2px; top: 2px; min-width: 16px; height: 16px; border-radius: 8px; background: #3f9b5a; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; }
   .ws-badge.bad { background: #d8452f; }
+  .ws-drawpanel { position: fixed; z-index: 31; left: 10px; right: 10px; bottom: 84px; max-width: 460px; margin: 0 auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+  .ws-drawpanel .dr-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; justify-content: space-between; }
+  .ws-drawpanel button { min-height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font-size: 13px; white-space: nowrap; }
+  .ws-drawpanel button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-drawpanel .dr-seg { display: inline-flex; gap: 3px; }
+  .ws-drawpanel .dr-seg button { min-width: 34px; }
+  .ws-drawpanel .dr-sw { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); }
+  .ws-drawpanel .dr-sw[aria-pressed="true"] { border-color: var(--saffron); box-shadow: 0 0 0 2px var(--saffron); background-clip: padding-box; }
+  .ws-drawpanel .dr-done { margin-left: auto; }
   .ws-pickerpanel { position: fixed; z-index: 30; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; }
   .ws-pickerpanel button { min-height: 48px; min-width: 120px; justify-content: flex-start; gap: 8px; padding: 0 10px; font-size: 13px; }
   .ws-pop { position: fixed; z-index: 20; right: calc(var(--gap) + 62px); width: min(330px, calc(100vw - 2 * var(--gap) - 62px)); max-height: 46vh; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
@@ -530,6 +541,7 @@
   <symbol id="p-tetra" viewBox="0 0 24 24"><path d="M12 3 21 19H3Z"/><path d="M12 3 13.5 14 21 19M13.5 14 3 19"/></symbol>
   <symbol id="p-octa" viewBox="0 0 24 24"><path d="M12 2.5 20.5 12 12 21.5 3.5 12Z"/><path d="M3.5 12 10 14.5 20.5 12M10 14.5 12 2.5M10 14.5 12 21.5"/></symbol>
   <symbol id="p-cubocta" viewBox="0 0 24 24"><path d="M8 3.5h8l4.5 8.5-4.5 8.5H8L3.5 12Z"/><path d="M8 3.5 12 8l4-4.5M3.5 12H20.5M8 20.5 12 16l4 4.5M12 8v8"/></symbol>
+  <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.4 4.4a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.6 6.2l3.2 3.2"/></symbol>
   <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
   <symbol id="t-modify" viewBox="0 0 24 24"><path d="M4 18 10 6l8 4-6 10Z"/><circle cx="18" cy="10" r="2.2"/></symbol>
   <symbol id="t-remove" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></symbol>
@@ -662,11 +674,28 @@
     <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model (next stage)" aria-disabled="true" class="later"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
   </div>
   <div class="glass ws-col">
+    <button type="button" id="wsDraw" aria-pressed="false" aria-controls="wsDrawPanel" title="Draw: Pen and Fill on faces"><svg class="i"><use href="#i-draw"/></svg><span class="sr">Draw</span></button>
+  </div>
+  <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
   </div>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
+<div class="glass ws-drawpanel pop" id="wsDrawPanel" hidden role="group" aria-label="Draw">
+  <div class="dr-row">
+    <button type="button" data-draw-kind="pen" aria-pressed="true">Pen</button>
+    <button type="button" data-draw-kind="fill" aria-pressed="false">Fill</button>
+    <button type="button" data-draw-kind="turn" aria-pressed="false">Turn art</button>
+    <button type="button" id="wsDrawDone" class="dr-done" aria-label="Done drawing">Done</button>
+  </div>
+  <div class="dr-row" id="wsDrawColours" role="group" aria-label="Colour"></div>
+  <div class="dr-row">
+    <span class="dr-seg" role="group" aria-label="Pen width"><button type="button" data-draw-width="0" aria-label="Thin">·</button><button type="button" data-draw-width="1" aria-label="Medium">●</button><button type="button" data-draw-width="2" aria-label="Thick">⬤</button></span>
+    <span class="dr-seg" role="group" aria-label="Scope"><button type="button" data-draw-scope="one" aria-pressed="true">Only this</button><button type="button" data-draw-scope="all" aria-pressed="false">All instances</button></span>
+    <button type="button" id="wsDrawClear" title="Clear the artwork on the selected face">Clear</button>
+  </div>
+</div>
 
 <aside class="ws-right" id="wsRight" aria-label="Tools">
   <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Tools"></div>

@@ -10,6 +10,8 @@ import { SolidsWorkspace } from './solids/workspace.js';
 import './solids/modes.js';
 import './solids/preview.js';
 import './solids/perf.js';
+import './solids/art.js';
+import './solids/draw.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -445,6 +447,7 @@ class App {
     const r = (sel) => { const el = document.querySelector(sel); return vis(el) ? el.getBoundingClientRect() : null; };
     for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsSession', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
     { const b = r('#wsTabs'); if (b) bottom = Math.min(bottom, b.top - 8); }
+    { const b = r('#wsDrawPanel'); if (b) bottom = Math.min(bottom, b.top - 8); }
     // The side toolbars are narrow; on a phone the geometry may pass
     // behind them rather than shrink to the strip between them.
     if (W > 640) {

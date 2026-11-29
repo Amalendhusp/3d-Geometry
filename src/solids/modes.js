@@ -50,6 +50,7 @@ const T = SolidsTools.prototype;
 // ------------------------------------------------------------------ state
 
 W.initModes = function () {
+  if (this.initDraw) this.initDraw();
   this.state.mode = 'shape';
   this.state.shapeType = 'square';
   this.state.solidType = 'cube';

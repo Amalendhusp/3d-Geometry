@@ -576,6 +576,7 @@ export class SolidsWorkspace {
       this.shellGroup.remove(m.group);
       m.geometry.dispose();
       if (m.ribbon) m.ribbon.geometry.dispose();
+      if (this.artDisposeMesh) this.artDisposeMesh(m);
     }
     this.meshes.clear();
     this.pickables = [];
@@ -604,6 +605,7 @@ export class SolidsWorkspace {
       this.pickables.push(out, inn);
     }
     this.updateMatrices();
+    if (this.artSync) this.artSync();
     this.refreshStyles();
   }
 
@@ -637,6 +639,7 @@ export class SolidsWorkspace {
       if (this.sel.solidId === p.solidId) return p.fi === this.sel.fi ? 'face' : 'solid';
       return this.hoverPanel === p ? 'hover' : 'none';
     }
+    if (this.drawSel && tool === 'draw' && this.drawSel === p.id) return 'selected';
     if (this.sel.panel === p) return 'selected';
     if (this.moving.has(p)) return 'moving';
     if (this.hoverPanel === p || this.hoverFlap.has(p)) return 'hover';

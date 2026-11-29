@@ -2,6 +2,7 @@ import { SHAPES, shapeByKey } from './solids/pieces.js';
 import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
+import { ART_COLORS } from './solids/art.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the add picker with From Gallery and Undo / Redo (left), the
@@ -89,6 +90,20 @@ export class WorkspaceUI {
     pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(); });
     on('#wsPickerMore', () => { if ($('#wsPickerPanel').hidden) this.openPicker(); else this.closePicker(); });
     on('#wsGallery', () => app.toast('From Gallery (adding a copy of a saved model) comes in the next stage. Open… in the menu opens a saved model.', 5000));
+    // Draw (left): one button; its strip holds Pen, Fill, Turn art, colour, width, scope
+    on('#wsDraw', () => ws.setDraw(!ws.drawIsOn()));
+    on('#wsDrawDone', () => ws.setDraw(false));
+    on('#wsDrawClear', () => ws.drawClear());
+    $$('[data-draw-kind]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('kind', b.dataset.drawKind === 'turn' ? 'rotate' : b.dataset.drawKind)));
+    $$('[data-draw-width]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('width', Number(b.dataset.drawWidth))));
+    $$('[data-draw-scope]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('scope', b.dataset.drawScope)));
+    const sw = $('#wsDrawColours');
+    ART_COLORS.forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'dr-sw'; b.dataset.drawColour = c; b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`);
+      b.addEventListener('click', () => ws.setDrawOption('colour', c));
+      sw.appendChild(b);
+    });
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Right: Info and Error
@@ -178,6 +193,18 @@ export class WorkspaceUI {
     pick.title = `${mode === 'solid' ? 'Polyhedron' : 'Shapes'}: tap to place a ${name.toLowerCase()}; the arrow or a long press chooses another`;
     $('#wsPickerMore').title = mode === 'solid' ? 'Choose another polyhedron' : 'Choose another shape';
     pick.setAttribute('aria-pressed', String(!!ws.placing));
+    const dr = ws.state.draw;
+    $('#wsDraw').setAttribute('aria-pressed', String(!!(dr && dr.on)));
+    const dp = $('#wsDrawPanel');
+    document.body.classList.toggle('drawing', !!(dr && dr.on));
+    if (dr) {
+      dp.hidden = !dr.on;
+      $$('[data-draw-kind]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.drawKind === 'turn' ? 'rotate' : b.dataset.drawKind) === dr.kind)));
+      $$('[data-draw-width]').forEach((b) => { b.setAttribute('aria-pressed', String(Number(b.dataset.drawWidth) === dr.width)); b.style.display = dr.kind === 'pen' ? '' : 'none'; });
+      $$('[data-draw-scope]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.drawScope === dr.scope)); b.style.display = dr.kind === 'rotate' ? 'none' : ''; });
+      $$('[data-draw-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.drawColour === dr.colour)));
+      $('#wsDrawColours').style.display = dr.kind === 'rotate' ? 'none' : '';
+    }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
     // Tools
