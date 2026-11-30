@@ -1728,7 +1728,7 @@ export class SolidsWorkspace {
     if (a && this.pendingAction) this.hurryAnim(a);
     if (a) {
       // The first frame of a motion moves a little at most (a search or a heavy rebuild just before it would otherwise make it jump).
-      const step = a.begun ? Math.min(dt, 0.05) : 0; // the first frame shows the start pose; the search before it may have taken seconds
+      const step = a.begun ? dt : 0; // the first frame shows the start pose; the search before it may have taken seconds
       a.begun = true;
       a.t = Math.min(1, a.t + step / a.dur);
       this.stepAnim(a, a.t);
