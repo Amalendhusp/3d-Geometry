@@ -465,9 +465,6 @@
   .ws-drawpanel .dr-sw { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); }
   .ws-drawpanel .dr-sw[aria-pressed="true"] { border-color: var(--saffron); box-shadow: 0 0 0 2px var(--saffron); background-clip: padding-box; }
   .ws-drawpanel .dr-done { margin-left: auto; }
-  .ws-unfoldmenu { position: fixed; z-index: 32; display: flex; flex-direction: column; gap: 4px; padding: 6px; width: min(300px, calc(100vw - 24px)); }
-  .ws-unfoldmenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-height: 56px; padding: 8px 12px; border-radius: 10px; font-size: 14px; }
-  .ws-unfoldmenu button span { font-size: 12px; opacity: 0.8; line-height: 1.3; }
   .ws-pickerpanel { position: fixed; z-index: 30; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; }
   .ws-pickerpanel button { min-height: 48px; min-width: 120px; justify-content: flex-start; gap: 8px; padding: 0 10px; font-size: 13px; }
   .ws-pop { position: fixed; z-index: 20; right: calc(var(--gap) + 62px); width: min(330px, calc(100vw - 2 * var(--gap) - 62px)); max-height: 46vh; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
@@ -685,10 +682,6 @@
   </div>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
-<div class="glass ws-unfoldmenu pop" id="wsUnfoldMenu" hidden role="menu" aria-label="Unfold">
-  <button type="button" role="menuitem" data-unfold="single"><b>Single net</b><span>One connected, overlap-free net for each assembly. Says so and keeps the layout if none is found.</span></button>
-  <button type="button" role="menuitem" data-unfold="multiple"><b>Multiple nets</b><span>May split an assembly where its net overlaps, with the fewest extra cuts. Every panel is kept.</span></button>
-</div>
 <div class="glass ws-drawpanel pop" id="wsDrawPanel" hidden role="group" aria-label="Draw">
   <div class="dr-row">
     <button type="button" data-draw-kind="pen" aria-pressed="true">Pen</button>

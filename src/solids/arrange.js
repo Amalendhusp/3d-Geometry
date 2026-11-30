@@ -152,7 +152,10 @@ W.unfoldSub = function (comp) {
   return { sub, ids, closed, curKeys, curSet, flatPose };
 };
 
-// What Unfold would do to one object, in `mode` ('single' | 'multiple').
+// What Unfold would do to one object, in `mode` ('auto' | 'single' | 'multiple').
+// auto (the Unfold button): keep a layout that already unfolds without
+// overlaps (cuts included); else look for one overlap-free single net; else
+// split with the fewest additional cuts; else leave it, saying why.
 // Returns { keep: true } (its hinge layout is fine), { hinges, cuts, pieces }
 // (a layout to use) or { none: true, why }.
 W.unfoldPlan = function (comp, mode, budgetMs) {
@@ -162,17 +165,42 @@ W.unfoldPlan = function (comp, mode, budgetMs) {
     const ids = new Set(comp.map((p) => p.id));
     const ov = this.shell.overlaps((a, b) => ids.has(a.id) && ids.has(b.id)).pairs.length;
     const single = this.shell.hingeComponent(comp[0]).size === comp.length;
-    if (!ov && (mode === 'multiple' || single)) return { keep: true };
+    if (!ov && (mode !== 'single' || single)) return { keep: true };
     return { none: true, why: ov ? `its net overlaps itself and ${f.error}` : f.error };
   }
   const { sub, curSet, flatPose } = f;
   flatPose(curSet);
   const ov = sub.flatOverlaps();
   const okNow = ov.pairs === 0 && ov.loops === 0;
-  if (okNow && (mode === 'multiple' || ov.pieces === 1)) return { keep: true, pieces: ov.pieces };
+  if (okNow && (mode !== 'single' || ov.pieces === 1)) return { keep: true, pieces: ov.pieces };
   const keyOf = (h) => [...h].map(pairKey).sort().join(';');
   const near = (nets) => nets.slice().sort((a, b) => [...b].filter((e) => curSet.has(e)).length - [...a].filter((e) => curSet.has(e)).length)[0];
   const rootOf = (h) => { flatPose(h); const r = sub.forest().roots[0]; return r ? r.id : null; };
+  const splitPlan = (ms) => {
+    flatPose(curSet);
+    const res = resolveNow(sub, { budgetMs: Math.max(150, ms), keep: 4 });
+    const top = (res.suggestions || []).find((x) => x.valid);
+    if (!top) return null;
+    const Ms = new Map(sub.panels.map((p, i) => [p.id, top.Ms[i].clone()]));
+    return { how: 'split', hinges: new Set(top.hinges), cuts: top.cuts.length, pieces: top.pieces, tried: res.nodes, ms: res.ms, Ms, sub, closed: f.closed, root: rootOf(new Set(top.hinges)) };
+  };
+  const singlePlan = (ms) => {
+    const found = sub.findNets(24, Math.max(150, ms), 11);
+    if (!found.nets.length) return { fail: found };
+    const h = near(found.nets);
+    flatPose(h);
+    const Ms = new Map(sub.panels.map((p) => [p.id, p.M.clone()]));
+    const root = sub.forest().roots[0];
+    return { how: 'single', hinges: h, cuts: 0, pieces: 1, tried: found.tries, ms: found.ms, Ms, sub, closed: f.closed, root: root ? root.id : null };
+  };
+  if (mode === 'auto') {
+    // one overlap-free single net first; if none turns up in its share of the time, the fewest extra cuts
+    const s = singlePlan(budgetMs * 0.55);
+    if (!s.fail) return s;
+    const sp = ov.loops === 0 ? splitPlan(budgetMs * 0.45) : null;
+    if (sp) return { ...sp, singleTried: s.fail.tries, singleMs: s.fail.ms };
+    return { none: true, why: `no single net within the time budget (${s.fail.tries} layouts tried in ${s.fail.ms} ms) and no split with extra cuts that clears every overlap`, tried: s.fail.tries, ms: s.fail.ms };
+  }
   if (mode === 'multiple' && ov.loops === 0) {
     // the fewest additional cuts that separate every overlapping pair, keeping the rest
     flatPose(curSet);
@@ -228,10 +256,10 @@ W.unfoldNets = function (mode) {
     if (comp.length < 2) { rows.push({ k: o.k, label, ids: o.ids, line: `${label}: a single face is already a net`, state: 'single' }); continue; }
     const folded = comp.every((p) => isId(p.M)) && !comp.every((p) => this.lyingFlat(p));
     const plan = this.unfoldPlan(comp, mode, budget);
-    if (plan.none) { rows.push({ k: o.k, label, ids: o.ids, line: `${label}: stays as it is, ${plan.why}`, state: 'none', why: plan.why }); continue; }
+    if (plan.none) { rows.push({ k: o.k, label, ids: o.ids, line: `${label}: left as it was (${comp.length} panels, nothing moved): ${plan.why}`, state: 'none', why: plan.why }); continue; }
     if (plan.keep) {
       if (comp.some((p) => !this.lyingFlat(p))) flatten.push(o);
-      rows.push({ k: o.k, label, ids: o.ids, line: `${label}: its net is fine, kept${plan.pieces > 1 ? ` (${plan.pieces} pieces)` : ''}`, state: 'kept' });
+      rows.push({ k: o.k, label, ids: o.ids, line: `${label}: kept as it is, its layout already unfolds without overlaps${plan.pieces > 1 ? ` (${plan.pieces} pieces, your cuts kept)` : ''}`, state: 'kept' });
       continue;
     }
     const keys = [...plan.hinges].map(pairKey);
@@ -241,23 +269,27 @@ W.unfoldNets = function (mode) {
     } else {
       // already unfolded: lay the new layout flat where the old one was
       const r = { sub: plan.sub, choice: { hinges: plan.hinges, Ms: plan.Ms, cuts: plan.cuts, pieces: plan.pieces }, closed: plan.closed, root: plan.root };
+      const mid = this.snapshot();
       const ok = this.applyAlternate(comp, r);
-      if (!ok.ok) { this.restoreSnapshot(before); rows.push({ k: o.k, label, ids: o.ids, line: `${label}: stays as it is, ${ok.why}`, state: 'none', why: ok.why }); continue; }
+      if (!ok.ok) { this.restoreSnapshot(mid); rows.push({ k: o.k, label, ids: o.ids, line: `${label}: stays as it is, ${ok.why}`, state: 'none', why: ok.why }); continue; }
     }
     changed = true;
-    rows.push({ k: o.k, label, ids: o.ids, line: plan.cuts ? `${label}: split into ${plan.pieces} pieces (${plan.cuts} extra cut${plan.cuts === 1 ? '' : 's'}), every panel kept` : `${label}: another single net`, state: 'changed', cuts: plan.cuts || 0, pieces: plan.pieces || 1 });
+    rows.push({ k: o.k, label, ids: o.ids, line: plan.cuts ? `${label}: it overlapped; no single net within the time budget${plan.singleTried ? ` (${plan.singleTried} layouts tried in ${plan.singleMs} ms)` : ''}, so split into ${plan.pieces} pieces with ${plan.cuts} extra cut${plan.cuts === 1 ? '' : 's'}, all ${comp.length} panels kept` : `${label}: it overlapped; found a single overlap-free net (${plan.tried} layouts tried in ${plan.ms} ms), all ${comp.length} panels kept`, state: 'changed', how: plan.how, cuts: plan.cuts || 0, pieces: plan.pieces || 1 });
   }
   rows.sort((a, b) => a.k - b.k);
-  const label = mode === 'single' ? 'Single net' : 'Multiple nets';
+  const label = mode === 'single' ? 'Single net' : mode === 'multiple' ? 'Multiple nets' : 'Unfold';
   const nNone = rows.filter((r) => r.state === 'none').length;
   const nDone = rows.filter((r) => r.state === 'changed' || r.state === 'kept').length;
   const nCh = rows.filter((r) => r.state === 'changed').length;
   const comps = this.shell.pieces().filter((c) => c.some((p) => !this.lyingFlat(p)) && flatten.some((o) => o.ids.includes(c[0].id)));
   const anyMove = comps.length > 0 || changed;
   const first = rows.find((r) => r.state === 'none');
-  const tail = nNone ? ` ${nNone === 1 ? `${first.label} stays as it is: ${first.why}.` : `${nNone} assemblies stay as they are (details in Info).`}${mode === 'single' ? ' Multiple nets may split it.' : ''}` : '';
+  const tail = nNone ? ` ${nNone} left as ${nNone === 1 ? 'it was' : 'they were'}` : '';
+  const nSingle = rows.filter((r) => r.state === 'changed' && !r.cuts).length, nSplit = rows.filter((r) => r.state === 'changed' && r.cuts).length, nKept = rows.filter((r) => r.state === 'kept').length;
+  const bits = [nKept && `${nKept} kept`, nSingle && `${nSingle} new single net${nSingle === 1 ? '' : 's'}`, nSplit && `${nSplit} split`].filter(Boolean).join(', ');
   let msg;
-  if (!anyMove) msg = `${label}: nothing to unfold.${tail || ' Every net is already flat and fine.'}`;
+  if (mode === 'auto') msg = !anyMove ? `Unfold: nothing to change.${tail}${tail ? ' ·' : ''} details in Info` : `Unfolded ${nDone} of ${eligible.length} assembl${eligible.length === 1 ? 'y' : 'ies'}${bits ? `: ${bits}` : ''}.${tail ? `${tail} ·` : ''} details in Info`;
+  else if (!anyMove) msg = `${label}: nothing to unfold.${tail || ' Every net is already flat and fine.'}`;
   else msg = `${label}: ${nDone} of ${eligible.length} assembl${eligible.length === 1 ? 'y' : 'ies'} unfolded${nCh ? `, ${nCh} with a different net` : ''}.${tail}`;
   this.setUnfoldReport(msg, rows);
   if (!anyMove) { this.app.toast(msg, 6500); this.app.notify?.(); return; }

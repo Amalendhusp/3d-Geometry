@@ -59,19 +59,8 @@ export class WorkspaceUI {
     // Net tools (top)
     // Pressed while the model is still moving: the motion hurries to its end
     // and the new action starts from there (no jump to the end pose).
-    // Unfold asks which kind of net: one connected net per assembly, or several where needed.
-    const um = $('#wsUnfoldMenu');
-    const closeUnfold = () => { um.hidden = true; $('#wsUnfold').setAttribute('aria-expanded', 'false'); };
-    on('#wsUnfold', () => {
-      if (!um.hidden) { closeUnfold(); return; }
-      const r = $('#wsUnfold').getBoundingClientRect();
-      um.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - 308, r.left - 40)))}px`;
-      um.style.top = `${Math.round(r.bottom + 8)}px`;
-      um.hidden = false;
-      $('#wsUnfold').setAttribute('aria-expanded', 'true');
-    });
-    $$('[data-unfold]').forEach((b) => b.addEventListener('click', () => { const m = b.dataset.unfold; closeUnfold(); app.toast(m === 'single' ? 'Looking for one overlap-free net for each assembly…' : 'Looking for nets, splitting only where needed…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets(m)), 60); }));
-    document.addEventListener('pointerdown', (e) => { if (!um.hidden && !um.contains(e.target) && e.target.closest('#wsUnfold') === null) closeUnfold(); }, true);
+    // Unfold is one tap: each assembly keeps a layout that already works, else gets a single net, else a split with the fewest extra cuts (details in Info → Last Unfold).
+    on('#wsUnfold', () => { app.toast('Unfolding: looking for a net that does not overlap…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets('auto')), 60); });
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
     on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
     on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
@@ -278,6 +267,10 @@ export class WorkspaceUI {
         uh.textContent = 'Last Unfold';
         uh.style.marginTop = '10px';
         ub.appendChild(uh);
+        const us = document.createElement('div');
+        us.style.cssText = 'font-size:12px;line-height:1.5;opacity:.85;margin-bottom:2px';
+        us.textContent = lu.summary;
+        ub.appendChild(us);
         lu.objects.forEach((x, i) => {
           const row = document.createElement('button');
           row.type = 'button';
