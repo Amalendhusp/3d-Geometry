@@ -59,7 +59,19 @@ export class WorkspaceUI {
     // Net tools (top)
     // Pressed while the model is still moving: the motion hurries to its end
     // and the new action starts from there (no jump to the end pose).
-    on('#wsUnfold', () => ws.later(() => ws.topUnfold()));
+    // Unfold asks which kind of net: one connected net per assembly, or several where needed.
+    const um = $('#wsUnfoldMenu');
+    const closeUnfold = () => { um.hidden = true; $('#wsUnfold').setAttribute('aria-expanded', 'false'); };
+    on('#wsUnfold', () => {
+      if (!um.hidden) { closeUnfold(); return; }
+      const r = $('#wsUnfold').getBoundingClientRect();
+      um.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - 308, r.left - 40)))}px`;
+      um.style.top = `${Math.round(r.bottom + 8)}px`;
+      um.hidden = false;
+      $('#wsUnfold').setAttribute('aria-expanded', 'true');
+    });
+    $$('[data-unfold]').forEach((b) => b.addEventListener('click', () => { const m = b.dataset.unfold; closeUnfold(); app.toast(m === 'single' ? 'Looking for one overlap-free net for each assembly…' : 'Looking for nets, splitting only where needed…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets(m)), 60); }));
+    document.addEventListener('pointerdown', (e) => { if (!um.hidden && !um.contains(e.target) && e.target.closest('#wsUnfold') === null) closeUnfold(); }, true);
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
     on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
     on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
@@ -257,6 +269,24 @@ export class WorkspaceUI {
         lt.innerHTML = ll.rows.map((t) => `<div style="margin-top:3px">${t}</div>`).join('');
         lb.append(lh, lt);
         ip.appendChild(lb);
+      }
+      // Last Unfold: one row per assembly (tap a row to look at it).
+      const lu = ws.lastUnfold;
+      if (lu && lu.objects && lu.objects.length) {
+        const ub = document.createElement('div');
+        const uh = document.createElement('h3');
+        uh.textContent = 'Last Unfold';
+        uh.style.marginTop = '10px';
+        ub.appendChild(uh);
+        lu.objects.forEach((x, i) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.textContent = lu.rows[i];
+          row.style.cssText = 'display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;font-size:12px;line-height:1.5;padding:3px 0;cursor:pointer';
+          row.addEventListener('click', () => ws.focusObject && ws.focusObject(x.ids));
+          ub.appendChild(row);
+        });
+        ip.appendChild(ub);
       }
       // Last Alternate: one row per object, whether its net changed (tap a row to look at it).
       const la = ws.lastAlternate;

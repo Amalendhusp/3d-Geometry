@@ -2086,7 +2086,8 @@ export class SolidsWorkspace {
       state = bits.join(', ');
     }
     const problems = [];
-    if (within) problems.push(`${plural(within, 'overlapping pair')} inside a piece (red)`);
+    const names = ov.filter((i) => i.severity === 'error').slice(0, 3).map((i) => `P${i.panels[0].no}/P${i.panels[1].no}`).join(', ');
+    if (within) problems.push(`${plural(within, 'overlapping pair')} inside a piece (${names}${within > 3 ? ', …' : ''}, red) · Unfold → Single net or Multiple nets fixes it`);
     if (between) problems.push(`${plural(between, 'pair')} overlapping between pieces`);
     const ok = !problems.length && !folded;
     const short = `${prefix ? `${prefix} ` : ''}${head} · ${state}${problems.length ? ` · ${problems.join(' · ')}` : ok ? ' · no overlaps' : ''}${problems.length || check.errors || check.warnings ? ' · details in Info' : ''}`;
@@ -2094,7 +2095,7 @@ export class SolidsWorkspace {
     const rows = [];
     if (check.allOnTable) rows.push(`Every panel lies in the surface plane (checked to 0.01 mm and 0.01°).`);
     else rows.push(`Pieces: ${state}.`);
-    if (within) rows.push(`${plural(within, 'panel pair')} overlap inside a piece (red), so that piece is not a valid net. Resolve overlaps finds the fewest additional cuts and keeps the rest of your layout; Alternate searches a different hinge layout instead.`);
+    if (within) rows.push(`${plural(within, 'panel pair')} overlap inside a piece (${ov.filter((i) => i.severity === 'error').map((i) => `P${i.panels[0].no} and P${i.panels[1].no}`).join('; ')}; red), so that piece is not a valid net. Unfold → Single net looks for one overlap-free net of the whole assembly (and says so if there is none); Unfold → Multiple nets splits it with the fewest additional cuts and keeps every panel.`);
     if (between) rows.push(`${plural(between, 'pair')} overlap between pieces: drag them apart or press Arrange.`);
     if (ok) rows.push('No overlaps within or between pieces.');
     if (check.errors || check.warnings) rows.push('The issue list (e) names each one; tapping an issue shows the faces.');

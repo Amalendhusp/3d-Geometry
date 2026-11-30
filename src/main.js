@@ -12,6 +12,7 @@ import './solids/preview.js';
 import './solids/perf.js';
 import './solids/art.js';
 import './solids/draw.js';
+import './solids/arrange.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

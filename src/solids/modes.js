@@ -353,6 +353,23 @@ W.flatPlan = function (comps) {
       for (let k = 0; k < 80 && clash(); k++) { targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(dir.x, 0, dir.z)); apply(); }
     }
   }
+  // A whole object whose flat net would lie over another object (or a piece of
+  // it) slides sideways, away from the rest, until it is clear.
+  for (const comp of comps) {
+    const mineAll = new Set(comp);
+    const clashAll = () => sh.overlaps().pairs.some(([a, b]) => mineAll.has(a) !== mineAll.has(b));
+    if (!clashAll()) continue;
+    const others = sh.panels.filter((p) => !mineAll.has(p));
+    const dir = centre(comp).sub(others.length ? centre(others) : new THREE.Vector3());
+    dir.y = 0;
+    if (dir.length() < 1e-9) dir.set(1, 0, 0);
+    dir.normalize().multiplyScalar(this.edgeLen * 0.25);
+    const myRoots = [...new Set(comp.map((p) => rootOf.get(p)))];
+    for (let k = 0; k < 160 && clashAll(); k++) {
+      for (const r of myRoots) targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(dir.x, 0, dir.z));
+      apply();
+    }
+  }
   const self = sh.overlaps().pairs.filter(([a, b]) => set.has(a) && rootOf.get(a) === rootOf.get(b));
   sh.panels.forEach((p, i) => p.M.copy(saved[i]));
   const roots = new Map([...targets].map(([r, M]) => [r, { from: r.M.clone(), to: M }]));
