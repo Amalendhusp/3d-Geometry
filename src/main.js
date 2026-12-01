@@ -709,7 +709,19 @@ class App {
   fitBox(box, { fill = 0.88, dur = 0.45 } = {}) {
     if (this.renderer.xr.isPresenting || box.isEmpty()) return false;
     this.updateViewOffset();
-    const f = this.viewRect || this.freeRect();
+    let f = this.viewRect || this.freeRect();
+    // Keep what is fitted clear of the side toolbars too when there is room
+    // (on a phone the free area otherwise runs behind them).
+    {
+      const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+      const L = vis('wsLeft'), R = vis('wsRight');
+      const left = Math.max(f.left, L ? L.right + 6 : 0), right = Math.min(f.right, R ? R.left - 6 : f.W);
+      if (right - left >= f.W * 0.5 && (left > f.left || right < f.right)) {
+        // the same centre as the view offset uses, so the box is narrowed symmetrically about it
+        const half = Math.min(f.cx - left, right - f.cx);
+        if (half > f.W * 0.25) f = { ...f, left: f.cx - half, right: f.cx + half, width: 2 * half };
+      }
+    }
     const c = box.getCenter(new THREE.Vector3());
     const dir = this.camera.position.clone().sub(this.controls.target);
     if (dir.lengthSq() < 1e-8) dir.set(0, 1, 1);

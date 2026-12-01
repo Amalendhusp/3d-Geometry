@@ -76,7 +76,18 @@ const layout0 = W.previewLayout;
 W.previewLayout = function () {
   const L = layout0.call(this);
   const off = this.pvOffsetFor();
-  if (off.lengthSq() > 0) for (const it of L.items) for (const w of it.polys) for (const v of w) v.add(off);
+  if (off.lengthSq() > 0 && L.items.length) {
+    // A preview that was moved sits at the same place relative to the model
+    // (not to the table, whose size itself follows the preview): its corner
+    // at the model's right-hand far corner, plus the offset given by the drag.
+    const mb = new THREE.Box3();
+    for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
+    const ib = new THREE.Box3();
+    for (const it of L.items) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
+    const anchor = mb.isEmpty() ? new THREE.Vector3() : new THREE.Vector3(mb.max.x + this.edgeLen * 0.5, 0, mb.min.z);
+    const d = anchor.add(off).sub(new THREE.Vector3(ib.min.x, 0, ib.min.z));
+    for (const it of L.items) for (const w of it.polys) for (const v of w) { v.x += d.x; v.z += d.z; }
+  }
   return L;
 };
 
@@ -223,6 +234,15 @@ T.beginPreviewDrag = function (ptr, pv) {
   const ws = this.ws;
   const kind = ws.previewKindNow();
   const off = ws.pvOffsetFor(kind);
+  // In the model-relative terms used above: where the preview is now.
+  if (off.lengthSq() === 0) {
+    const mb = new THREE.Box3();
+    for (const p of ws.shell.panels) for (const v of ws.shell.worldPoly(p)) mb.expandByPoint(v);
+    const ib = new THREE.Box3();
+    for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
+    if (!mb.isEmpty() && !ib.isEmpty()) off.set(ib.min.x - (mb.max.x + ws.edgeLen * 0.5), 0, ib.min.z - mb.min.z);
+    if (off.lengthSq() === 0) off.set(1e-6, 0, 0);
+  }
   const off0 = off.clone();
   const ref = { dist: 0, stick: true, y: 0 };
   const p0 = this.surfacePoint(ptr, ref);
@@ -233,7 +253,7 @@ T.beginPreviewDrag = function (ptr, pv) {
   const T0 = ws.previewTableRect();
   const box = new THREE.Box3();
   for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
-  const c0 = box.getCenter(new THREE.Vector3()).sub(off0);
+  const c0 = box.getCenter(new THREE.Vector3()).sub(off0);   // the centre is (model anchor + offset + half size)
   const apply = () => { ws.pvSig = ''; ws.previewRefresh(); };
   return {
     move: (p) => {
@@ -255,6 +275,7 @@ T.beginPreviewDrag = function (ptr, pv) {
       ws.app.notify?.();
     },
     cancel: () => { ws.hideTag(); off.copy(off0); apply(); },
+    // (an offset set at the start but never moved stays: it reproduces the same place)
   };
 };
 
@@ -483,7 +504,8 @@ W.pvAltUse = function () {
 W.pvAltPlace = function (force = false) {
   const bar = $('#pvAltBar');
   if (!bar) return;
-  const show = this.previewIsOn() && this.pvItems && this.pvItems.length && !this.app.renderer?.xr?.isPresenting && this.app.space === 'solids';
+  // Not while reshaping (the preview is there to follow the edit), never in VR.
+  const show = this.previewIsOn() && this.pvItems && this.pvItems.length && !this.app.renderer?.xr?.isPresenting && this.app.space === 'solids' && this.state.tool !== 'modify2d' && !this.placing;
   if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAlt = null; return; }
   const objs = this.shell.pieces();
   const k = Math.min(this.pvAltK || 0, Math.max(0, objs.length - 1));
@@ -530,7 +552,8 @@ W.pvAltPlace = function (force = false) {
   const hits = (y, r) => r && left < r.x1 && left + w > r.x0 && y < r.y1 && y + h > r.y0;
   // under the preview, else above it, else at the bottom of the free area, else the top
   const cands = [clampY(pr.y1 + 8), clampY(pr.y0 - h - 8), clampY(f.bottom - h - 4), clampY(f.top + 4)];
-  const top = cands.find((y) => !hits(y, mr) && !hits(y, pr)) ?? cands.find((y) => !hits(y, mr)) ?? cands[0];
+  const area = (y, r) => (r ? Math.max(0, Math.min(left + w, r.x1) - Math.max(left, r.x0)) * Math.max(0, Math.min(y + h, r.y1) - Math.max(y, r.y0)) : 0);
+  const top = cands.find((y) => !hits(y, mr) && !hits(y, pr)) ?? cands.find((y) => !hits(y, mr)) ?? cands.slice().sort((a, b) => area(a, mr) - area(b, mr))[0];
   bar.style.left = `${Math.round(left)}px`;
   bar.style.top = `${Math.round(top)}px`;
 };
