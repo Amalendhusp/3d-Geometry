@@ -204,7 +204,8 @@ const down0 = T.down;
 T.down = function (ptr, override) {
   const ws = this.ws;
   if (!this.active.has(ptr.id) && ptr.kind === 'screen' && ptr.ray && ws.previewIsOn() && ws.pvItems && ws.pvItems.length && !ws.placing && !(ws.drawIsOn && ws.drawIsOn())) {
-    const pv = ws.pvPick(ptr.ray);
+    // A corner or edge within reach in Modify / Edit comes first.
+    const pv = ws.state.tool === 'modify2d' && ws.modifyPickAt(ptr) ? null : ws.pvPick(ptr.ray);
     if (pv) {
       const hit = ptr.pick();
       if (!hit || !hit.panel || hit.distance > pv.dist + 1e-6) {
