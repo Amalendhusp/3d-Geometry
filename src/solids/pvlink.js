@@ -184,8 +184,10 @@ W.tap = function (ptr) {
     const hit = ptr.pick ? ptr.pick() : null;
     if (pv && (!hit || !hit.panel || hit.distance > pv.dist)) { this.pvTapped(pv); return; }
   }
+  // A tap that places, removes or changes something is not a face link.
+  const placing = !!this.placing, hist = this.history ? this.history.length : 0;
   const r = tap0.call(this, ptr);
-  if (pvOn && ptr && ptr.pick) {
+  if (pvOn && ptr && ptr.pick && !placing && !this.placing && (this.history ? this.history.length : 0) === hist) {
     const hit = ptr.pick();
     if (hit && hit.panel) this.linkFace(hit.panel.id, 'model');
     else if (this.linkFaceId) this.linkFace(null);
