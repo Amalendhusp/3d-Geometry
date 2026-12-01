@@ -443,6 +443,10 @@
   .ws-left { left: var(--gap); }
   .ws-right { right: var(--gap); }
   .ws-col { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+  /* Lift: a round toggle under the left toolbar (Solid, Move and Cut & Join). */
+  .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
+  .ws-lift[hidden] { display: none; }
+  .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
   .ws-col button { min-width: 44px; min-height: 44px; padding: 0; position: relative; }
   .ws-col button svg.i { width: 22px; height: 22px; }
   .ws-col button.later, .ws-col button[aria-disabled="true"] { opacity: 0.42; }
@@ -465,6 +469,13 @@
   .ws-drawpanel .dr-sw { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); }
   .ws-drawpanel .dr-sw[aria-pressed="true"] { border-color: var(--saffron); box-shadow: 0 0 0 2px var(--saffron); background-clip: padding-box; }
   .ws-drawpanel .dr-done { margin-left: auto; }
+  .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
+  .pv-alt[hidden] { display: none; }
+  .mirror-bar { left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h, 74px) + 64px); max-width: calc(100vw - 150px); }
+  .pv-alt button { min-width: 34px; min-height: 36px; padding: 0 6px; border-radius: 10px; font-size: 16px; flex: none; }
+  .pv-alt .pv-alt-use { font-size: 13px; font-weight: 700; }
+  .pv-alt .pv-alt-use:not(:disabled) { background: var(--saffron); color: var(--ink); }
+  .pv-alt .pv-alt-label { padding: 0 4px; white-space: nowrap; color: var(--washi); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
   .ws-pickerpanel { position: fixed; z-index: 30; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; }
   .ws-pickerpanel button { min-height: 48px; min-width: 120px; justify-content: flex-start; gap: 8px; padding: 0 10px; font-size: 13px; }
   .ws-pop { position: fixed; z-index: 20; right: calc(var(--gap) + 62px); width: min(330px, calc(100vw - 2 * var(--gap) - 62px)); max-height: 46vh; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
@@ -540,6 +551,8 @@
   <symbol id="p-cube" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
   <symbol id="p-tetra" viewBox="0 0 24 24"><path d="M12 3 21 19H3Z"/><path d="M12 3 13.5 14 21 19M13.5 14 3 19"/></symbol>
   <symbol id="p-octa" viewBox="0 0 24 24"><path d="M12 2.5 20.5 12 12 21.5 3.5 12Z"/><path d="M3.5 12 10 14.5 20.5 12M10 14.5 12 2.5M10 14.5 12 21.5"/></symbol>
+  <symbol id="p-icosa" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7.5v9L12 21.5 3.5 16.5v-9Z"/><path d="M12 2.5 7.5 9.5h9Zm-4.5 7L12 17l4.5-7.5M3.5 7.5l4 2m13-2-4 2M3.5 16.5 7.5 9.5m13 7-4-7M12 17v4.5M3.5 16.5 12 17l8.5-.5"/></symbol>
+  <symbol id="p-dodeca" viewBox="0 0 24 24"><path d="M12 2.5 20.5 8.7 17.3 18.6H6.7L3.5 8.7Z"/><path d="M12 6.8 16.1 9.8 14.5 14.6h-5L7.9 9.8ZM12 2.5v4.3m8.5 1.9-4.4 1.1m1.2 8.8-2.8-4m-7.8 4 2.8-4M3.5 8.7l4.4 1.1"/></symbol>
   <symbol id="p-cubocta" viewBox="0 0 24 24"><path d="M8 3.5h8l4.5 8.5-4.5 8.5H8L3.5 12Z"/><path d="M8 3.5 12 8l4-4.5M3.5 12H20.5M8 20.5 12 16l4 4.5M12 8v8"/></symbol>
   <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.4 4.4a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.6 6.2l3.2 3.2"/></symbol>
   <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
@@ -671,7 +684,7 @@
   <div class="glass ws-col ws-pickcol">
     <button type="button" id="wsPicker" class="ws-pick" title="Shapes: tap to place a square" aria-haspopup="true"><svg class="i"><use href="#s-square"/></svg><span class="sr" id="wsPickerName">Square</span></button>
     <button type="button" id="wsPickerMore" class="glass ws-more" title="Choose another shape" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another</span></button>
-    <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model (next stage)" aria-disabled="true" class="later"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
+    <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model beside yours"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
   </div>
   <div class="glass ws-col">
     <button type="button" id="wsDraw" aria-pressed="false" aria-controls="wsDrawPanel" title="Draw: Pen and Fill on faces"><svg class="i"><use href="#i-draw"/></svg><span class="sr">Draw</span></button>
@@ -680,8 +693,22 @@
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
   </div>
+  <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
+  <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a part up or down (tap again to slide it at that height)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
+<div class="glass pv-alt mirror-bar" id="mirrorBar" hidden role="group" aria-label="Mirror">
+  <span id="mirrorText" class="pv-alt-label">Mirror?</span>
+  <button type="button" id="mirrorOk" class="pv-alt-use" title="Add the mirror image (one Undo step)">✓</button>
+  <button type="button" id="mirrorCancel" aria-label="Drop the mirror preview" title="Drop the preview">✕</button>
+</div>
+<div class="glass pv-alt" id="pvAltBar" hidden role="group" aria-label="Browse other nets in the preview">
+  <button type="button" id="pvAltPrev" aria-label="Previous net" title="Previous net (preview only)">‹</button>
+  <span id="pvAltLabel" class="pv-alt-label">Alternate</span>
+  <button type="button" id="pvAltNext" aria-label="Next net" title="Next net (preview only)">›</button>
+  <button type="button" id="pvAltUse" class="pv-alt-use" disabled title="Use the net shown (one Undo step)">Use</button>
+  <button type="button" id="pvAltClose" aria-label="Stop browsing" title="Back to the current net">✕</button>
+</div>
 <div class="glass ws-drawpanel pop" id="wsDrawPanel" hidden role="group" aria-label="Draw">
   <div class="dr-row">
     <button type="button" data-draw-kind="pen" aria-pressed="true">Pen</button>
@@ -824,6 +851,8 @@
           <button type="button" data-addtype="tetra" aria-pressed="false">Tetrahedron</button>
           <button type="button" data-addtype="octa" aria-pressed="false">Octahedron</button>
           <button type="button" data-addtype="cubocta" aria-pressed="false">Cuboctahedron</button>
+          <button type="button" data-addtype="icosa" aria-pressed="false">Icosahedron</button>
+          <button type="button" data-addtype="dodeca" aria-pressed="false">Dodecahedron</button>
           <button type="button" data-addtype="cyl12" aria-pressed="false" title="A 12-sided prism: its square sides join cubes, its 12-sided ends join other cylinders">Cylinder</button>
         </span>
         <select id="addTypeSel" aria-label="Module to add" hidden>
@@ -831,6 +860,8 @@
           <option value="tetra">Tetrahedron</option>
           <option value="octa">Octahedron</option>
           <option value="cubocta">Cuboctahedron</option>
+          <option value="icosa">Icosahedron</option>
+          <option value="dodeca">Dodecahedron</option>
           <option value="cyl12">Cylinder (12-sided prism)</option>
         </select>
         <button type="button" id="addCubeBtn" class="primary" title="Add the chosen module on the selected face">Add on face</button>
@@ -1065,6 +1096,12 @@
     <dl>
       <dt>Phone or desktop</dt>
       <dd>Paint: drag on the sheet. Crease: drag a line; its ends snap to corners, midpoints and crossings. Fold: drag the paper next to a crease and it swings toward you; or tap a flap, then press Valley or Mountain. Drag empty space to orbit.</dd>
+      <dt>Workspace on a phone</dt>
+      <dd>One finger on empty space turns the view; two fingers turn it as they move together, and a pinch zooms. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. In Solid, with Move or Cut &amp; Join, the round ↕ Lift button under the left toolbar raises or lowers a part: drag it up or down (it keeps its place and turn, stops on the table or on anything in its way, and shows a matching face it would join, the underside of a raised group included, before you release). Tap ↕ again to slide it at that height. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
+      <dt>Previews and reshaping</dt>
+      <dd>The 3D toggle (Shape) and 2D toggle (Solid) show the other form beside your model; drag a preview with one finger to put it elsewhere on the table (each keeps its own place). Tap a face on the model or on a preview and it lights up on both. Solid Modify shows the net by itself and updates it as you drag. In Modify / Edit, edges that can move now are drawn green; a tap on another edge says what holds it. Under a preview, ‹ › page through other nets in the preview only, Use puts the one shown in place (one Undo step) and ✕ goes back.</dd>
+      <dt>More tools</dt>
+      <dd>⊕ under the left toolbar (Modify / Edit) selects several corners and edges: tap to add or remove, drag one to move them all. Rotate near an edge of a loose single panel swings it about that edge. Mirror: in Shape tap a free edge of a flat net, in Solid tap a face; the mirror image is previewed (green fits, red names the face in the way) and ✓ adds it. In Solid an opening (a ring of free edges) is outlined and, when it is flat and convex, the exact panel that would close it is shown in green; adding it waits on the rule for its hinges and seams. From Gallery (left toolbar) adds a copy of a saved model beside yours. Import reads .json saved models, and .obj / .glb files as editable faces (an .svg net is checked but not turned into faces yet). The SVG net and the PNG view include your artwork.</dd>
       <dt>VR placement</dt>
       <dd>Grab the yellow bar at the table's front edge to slide, raise or lower it, and the round knobs to turn it. The bar under the control panel moves the panel. The panel's Place &amp; view page has Place in front of me, Seated, Standing, fine steps, a lock, the surface style and the view.</dd>
       <dt>VR tools</dt>

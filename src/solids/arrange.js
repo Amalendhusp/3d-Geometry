@@ -24,7 +24,7 @@ import { matchClosure } from './pieces.js';
 const W = SolidsWorkspace.prototype;
 const pairKey = (e) => e.uses.map((u) => `${u.panel.id}#${u.i}`).sort().join('|');
 const isId = (m) => m.elements.every((x, i) => Math.abs(x - (i % 5 === 0 ? 1 : 0)) < 1e-9);
-const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta'];
+const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta', 'icosa', 'dodeca'];
 
 // ------------------------------------------------------ the motion (shift)
 

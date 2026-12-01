@@ -200,6 +200,35 @@ export function netSVG(shell, opts = {}) {
   out.push(`<title>${escapeXml(title)}</title>`);
   out.push(`<desc>Full size, units mm. Seen from the outside (printed side). ${edgeText}. ${polys.size} of ${shell.panels.length} panels, ${check.exportable.length} piece(s)${check.excluded.length ? `; not exported: ${check.excluded.map((pc) => `piece ${pc.index} (${pc.valid ? 'not flat' : 'invalid panels'})`).join(', ')}` : ''}.</desc>`);
   out.push('<style>.cut{stroke:#000;stroke-width:0.3}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}path{fill:none;stroke-linecap:round}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.edge{fill:#b3261e;font-weight:700}.id{fill:#555}.legend{fill:#333;text-anchor:start}</style>');
+  // Draw artwork (fills and pen strokes), under the fold and cut lines, each
+  // face's clipped to the face.
+  if (opts.art) {
+    const artOut = [];
+    let n = 0;
+    for (const p of shell.panels) {
+      if (!drawn(p)) continue;
+      const a = opts.art(p);
+      if (!a || (!a.fill && !(a.strokes && a.strokes.length))) continue;
+      const poly = polys.get(p);
+      // Rest coordinates of the face -> drawing (an affine map of its plane).
+      const r0 = p.verts[0], e1 = p.verts[1].clone().sub(r0), e2 = p.verts[2].clone().sub(r0);
+      const g11 = e1.dot(e1), g12 = e1.dot(e2), g22 = e2.dot(e2), det = g11 * g22 - g12 * g12;
+      const s0 = poly[0], s1 = poly[1], s2 = poly[2];
+      const map = (v) => { const d = v.clone().sub(r0); const b1 = d.dot(e1), b2 = d.dot(e2); const x = (g22 * b1 - g12 * b2) / det, y = (g11 * b2 - g12 * b1) / det; return [s0[0] + x * (s1[0] - s0[0]) + y * (s2[0] - s0[0]), s0[1] + x * (s1[1] - s0[1]) + y * (s2[1] - s0[1])]; };
+      const id = `art${n++}`;
+      const pts = poly.map((q) => `${X(q)},${Y(q)}`).join(' ');
+      artOut.push(`<clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})">`);
+      if (a.fill) artOut.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"/>`);
+      for (const st of a.strokes || []) {
+        const q = st.pts.map(map);
+        const w = fmt(Math.max(0.1, st.w * MM));
+        if (q.length === 1) artOut.push(`<circle cx="${X(q[0])}" cy="${Y(q[0])}" r="${fmt(Math.max(0.05, st.w * MM / 2))}" fill="${st.c}"/>`);
+        else artOut.push(`<polyline points="${q.map((x) => `${X(x)},${Y(x)}`).join(' ')}" fill="none" stroke="${st.c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      }
+      artOut.push('</g>');
+    }
+    if (artOut.length) out.push(`<g id="artwork">${artOut.join('')}</g>`);
+  }
   for (const kind of ['flat', 'valley', 'mountain', 'cut']) {
     if (lines[kind].length) out.push(`<path id="${kind}" class="${kind}" d="${path(lines[kind])}"/>`);
   }
@@ -242,7 +271,7 @@ export function viewPNG(app, { transparent = false, scale = 2 } = {}) {
   hide(app.hoverCursor);
   hide(ws.ghost);
   if (app.panel?.mesh) hide(app.panel.mesh);
-  scene.traverse((o) => { if (o.userData && (o.userData.ui || o.userData.label)) hide(o); });
+  scene.traverse((o) => { if (o.userData && (o.userData.ui || o.userData.label) && !o.userData.art) hide(o); });
   if (transparent) {
     // Keep only the branch that holds the solids, and the lights.
     const keep = ws.root;

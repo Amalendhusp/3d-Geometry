@@ -1,0 +1,535 @@
+// Linked previews, part two.
+//  - The 2D net (Solid) and 3D form (Shape) previews can each be dragged to
+//    another place on the table (one finger on the preview); each keeps its
+//    own place.
+//  - Their labels sit beside them (behind their far edge), off the faces.
+//  - A face tapped on the model lights up on its preview, and a face tapped
+//    on a preview lights up on the model (both stay lit until another tap).
+//  - Solid Modify shows the net by itself and keeps it up to date while you
+//    drag.
+//  - Modify / Edit draws the edges that can move now in green; the others
+//    can still be picked, and a tap on one says what holds it.
+//  - An Alternate bar beside the preview pages through other nets of an
+//    object in the preview only; Use puts the one shown in place (one Undo
+//    step). The model is not touched while browsing.
+
+import * as THREE from 'three';
+import { SolidsWorkspace, SolidsTools } from './workspace.js';
+import { solvePlanar, checkForm } from './vertexedit.js';
+
+const W = SolidsWorkspace.prototype;
+const T = SolidsTools.prototype;
+const rnd = (x) => Math.round(x * 1e6);
+const $ = (s) => document.querySelector(s);
+
+// ------------------------------------------------------------ placement
+
+W.pvOffsetFor = function (kind = this.previewKindNow()) {
+  if (!this.pvOffset) this.pvOffset = { '2d': new THREE.Vector3(), '3d': new THREE.Vector3() };
+  return this.pvOffset[kind];
+};
+
+// While Alternate is browsing an object, its preview is that net.
+const key0 = W.previewKey;
+W.previewKey = function (comp, kind) {
+  const k = key0.call(this, comp, kind);
+  const a = this.pvAlt;
+  if (a && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return `${k}|alt${a.index}`;
+  return k;
+};
+const net0 = W.previewNet;
+W.previewNet = function (comp) {
+  const a = this.pvAlt;
+  if (a && a.index >= 0 && a.r && a.objKey === comp.map((p) => p.id).sort().join(',')) {
+    const g = this.pvAltPolys(a.r, a.index);
+    if (g) return { ok: true, groups: [g], badIds: new Set(), pairs: 0, reason: null, alt: true };
+  }
+  return net0.call(this, comp);
+};
+const folded0 = W.previewFolded;
+W.previewFolded = function (comp) {
+  const a = this.pvAlt;
+  if (a && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return this.previewNet(comp);
+  return folded0.call(this, comp);
+};
+
+// The faces of option `i` of an Alternate search, flat, face down.
+W.pvAltPolys = function (r, i) {
+  const o = r.options[i];
+  if (!o) return null;
+  const sub = r.sub;
+  if (o.Ms) { for (const p of sub.panels) { const m = o.Ms.get(p.id); if (m) p.M.copy(m); } } else {
+    sub.setLayout(o.hinges);
+    for (const p of sub.panels) p.M.identity();
+    const F = sub.forest();
+    sub.applyForest(F, sub.flatAngles(F));
+  }
+  const P0 = sub.panels[0];
+  const n = sub.worldNormal(P0).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0, -1, 0));
+  return sub.panels.map((p) => ({ id: p.id, verts: sub.worldPoly(p).map((v) => v.applyQuaternion(q)) }));
+};
+
+// The user's offset applies to every preview item (and so to everything
+// derived from them: bounds, linked highlights, artwork).
+const layout0 = W.previewLayout;
+W.previewLayout = function () {
+  const L = layout0.call(this);
+  const off = this.pvOffsetFor();
+  if (off.lengthSq() > 0) for (const it of L.items) for (const w of it.polys) for (const v of w) v.add(off);
+  return L;
+};
+
+// Labels beside the preview (behind its far edge), never over its faces.
+const build0 = W.previewBuild;
+W.previewBuild = function (items) {
+  build0.call(this, items);
+  const g = this.pvGroup;
+  if (!g) return;
+  const order = [];
+  for (const it of items) if (!order.includes(it.k)) order.push(it.k);
+  const sprites = g.children.filter((o) => o.isSprite);
+  sprites.forEach((spr, i) => {
+    const k = order[i];
+    const bb = new THREE.Box3();
+    for (const it of items) if (it.k === k) for (const w of it.polys) for (const v of w) bb.expandByPoint(v);
+    if (bb.isEmpty()) return;
+    spr.position.set((bb.min.x + bb.max.x) / 2, this.edgeLen * 0.02, bb.min.z - this.edgeLen * 0.32);
+    spr.scale.set(this.edgeLen * 1.3, this.edgeLen * 0.325, 1);
+    spr.userData.k = k;
+  });
+  this.pvLabelSprites = sprites;
+  this.pvDrawFaceLink();
+};
+
+// ---------------------------------------------------------------- picking
+
+// The preview face under a screen ray: { item, j, id, k, point (shell frame), dist (world) }.
+W.pvPick = function (ray) {
+  if (!this.pvItems || !this.pvGroup || !ray) return null;
+  const o = this.toLocal(ray.origin);
+  const d = this.toLocal(ray.origin.clone().add(ray.direction)).sub(o).normalize();
+  const R = new THREE.Ray(o, d);
+  let best = null;
+  const hit = new THREE.Vector3();
+  for (const it of this.pvItems) {
+    it.polys.forEach((w, j) => {
+      for (let i = 1; i < w.length - 1; i++) {
+        if (!R.intersectTriangle(w[0], w[i], w[i + 1], false, hit)) continue;
+        const t = hit.distanceTo(o);
+        if (!best || t < best.t) best = { item: it, j, id: it.ids && it.ids[j], k: it.k, point: hit.clone(), t };
+      }
+    });
+  }
+  if (!best) return null;
+  this.shellGroup.updateWorldMatrix(true, false);
+  best.dist = this.shellGroup.localToWorld(best.point.clone()).distanceTo(ray.origin);
+  return best;
+};
+
+// --------------------------------------------------------- face link
+
+W.linkFace = function (id, from) {
+  this.linkFaceId = id || null;
+  this.linkFaceFrom = from || null;
+  this.pvDrawFaceLink();
+  this.refreshStyles();
+  if (id) {
+    const P = this.shell.panelById.get(id);
+    if (P) {
+      const onPv = !!(this.pvItems && this.pvItems.some((it) => it.ids && it.ids.includes(id)));
+      this.app.toast(from === 'preview' ? `Face P${P.no}: lit on the model too.` : onPv ? `Face P${P.no}: lit on the ${this.previewKindNow() === '2d' ? 'net' : 'form'} preview too.` : `Face P${P.no}.`, 2500);
+    }
+  }
+};
+
+const state0 = W.panelState;
+W.panelState = function (p) {
+  if (this.linkFaceId && p.id === this.linkFaceId && !this.clean) return 'face';
+  return state0.call(this, p);
+};
+
+W.pvDrawFaceLink = function () {
+  if (this.pvFaceMesh) {
+    if (this.pvFaceMesh.parent) this.pvFaceMesh.parent.remove(this.pvFaceMesh);
+    this.pvFaceMesh.geometry.dispose();
+    this.pvFaceMesh = null;
+  }
+  const id = this.linkFaceId;
+  if (!id || !this.pvGroup || !this.pvItems) return;
+  const pos = [], idx = [];
+  let n = 0;
+  for (const it of this.pvItems) it.polys.forEach((w, j) => {
+    if (!it.ids || it.ids[j] !== id) return;
+    for (const v of w) pos.push(v.x, v.y + this.edgeLen * 0.004, v.z);
+    for (let i = 1; i < w.length - 1; i++) idx.push(n, n + i, n + i + 1);
+    n += w.length;
+  });
+  if (!n) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#f28c28', transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthTest: false }));
+  m.renderOrder = 11; m.raycast = () => {}; m.userData.ui = true;
+  this.pvGroup.add(m);
+  this.pvFaceMesh = m;
+};
+
+// A tap on a face of the model, with a preview showing: light it on both.
+const tap0 = W.tap;
+W.tap = function (ptr) {
+  const pvOn = this.previewIsOn() && this.pvItems && this.pvItems.length;
+  if (pvOn && ptr && ptr.ray) {
+    const pv = this.pvPick(ptr.ray);
+    const hit = ptr.pick ? ptr.pick() : null;
+    if (pv && (!hit || !hit.panel || hit.distance > pv.dist)) { this.pvTapped(pv); return; }
+  }
+  const r = tap0.call(this, ptr);
+  if (pvOn && ptr && ptr.pick) {
+    const hit = ptr.pick();
+    if (hit && hit.panel) this.linkFace(hit.panel.id, 'model');
+    else if (this.linkFaceId) this.linkFace(null);
+  }
+  return r;
+};
+
+W.pvTapped = function (pv) {
+  if (pv.id) this.linkFace(pv.id, 'preview');
+  this.pvAltFocus(pv.k);
+};
+
+// ----------------------------------------------------- dragging a preview
+
+const down0 = T.down;
+T.down = function (ptr, override) {
+  const ws = this.ws;
+  if (!this.active.has(ptr.id) && ptr.kind === 'screen' && ptr.ray && ws.previewIsOn() && ws.pvItems && ws.pvItems.length && !ws.placing && !(ws.drawIsOn && ws.drawIsOn())) {
+    const pv = ws.pvPick(ptr.ray);
+    if (pv) {
+      const hit = ptr.pick();
+      if (!hit || !hit.panel || hit.distance > pv.dist + 1e-6) {
+        const g = this.beginPreviewDrag(ptr, pv);
+        if (g) { this.active.set(ptr.id, g); return true; }
+      }
+    }
+  }
+  return down0.call(this, ptr, override);
+};
+
+T.beginPreviewDrag = function (ptr, pv) {
+  const ws = this.ws;
+  const kind = ws.previewKindNow();
+  const off = ws.pvOffsetFor(kind);
+  const off0 = off.clone();
+  const ref = { dist: 0, stick: true, y: 0 };
+  const p0 = this.surfacePoint(ptr, ref);
+  if (!p0) return null;
+  let moved = false;
+  const limit = Math.max(0.004, ws.edgeLen * 0.06);
+  // The preview may go anywhere on the table (its centre kept on it).
+  const T0 = ws.previewTableRect();
+  const box = new THREE.Box3();
+  for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+  const c0 = box.getCenter(new THREE.Vector3()).sub(off0);
+  const apply = () => { ws.pvSig = ''; ws.previewRefresh(); };
+  return {
+    move: (p) => {
+      const q = this.surfacePoint(p, ref);
+      if (!q) return;
+      const d = q.clone().sub(p0); d.y = 0;
+      if (!moved && d.length() < limit) return;
+      moved = true;
+      const next = off0.clone().add(d);
+      if (T0) { const c = c0.clone().add(next); next.x += THREE.MathUtils.clamp(c.x, T0.minX, T0.maxX) - c.x; next.z += THREE.MathUtils.clamp(c.z, T0.minZ, T0.maxZ) - c.z; }
+      off.copy(next);
+      apply();
+      ws.setTag(`${kind === '2d' ? 'Net' : 'Form'} preview · moving`, ws.shellGroup.localToWorld(c0.clone().add(off).add(new THREE.Vector3(0, ws.edgeLen * 0.4, 0))));
+    },
+    end: () => {
+      ws.hideTag();
+      if (!moved) { ws.pvTapped(pv); return; }
+      ws.app.toast(`${kind === '2d' ? 'Net' : 'Form'} preview moved; it stays there while you work (it is read-only).`, 2500);
+      ws.app.notify?.();
+    },
+    cancel: () => { ws.hideTag(); off.copy(off0); apply(); },
+  };
+};
+
+// ------------------------------------------------- Solid Modify: live net
+
+const setTool0 = W.setModeTool;
+W.setModeTool = function (key) {
+  const was = this.state.mtool;
+  const r = setTool0.call(this, key);
+  const now = this.state.mtool;
+  if (this.state.mode === 'solid' && now === 'modify' && was !== 'modify' && !this.previewIsOn()) {
+    this.previewOn = this.previewOn || { shape: false, solid: false };
+    this.previewOn.solid = true; this.pvAuto = true; this.pvSig = '';
+    this.previewRefresh();
+    this.app.notify?.();
+  } else if (was === 'modify' && now !== 'modify' && this.pvAuto) {
+    this.pvAuto = false;
+    if (this.previewOn) this.previewOn.solid = false;
+    this.previewHide();
+    this.app.notify?.();
+  }
+  this.edgeMobility = null;
+  this.edgeMobilityKey = '';
+  return r;
+};
+const toggle0 = W.togglePreview;
+W.togglePreview = function () { this.pvAuto = false; return toggle0.call(this); };
+
+const update0 = W.update;
+W.update = function (dt) {
+  update0.call(this, dt);
+  // While a corner or edge is being dragged, the preview follows every other frame.
+  if (this.previewIsOn() && !this.anim && this.tools && this.tools.active && this.tools.active.size && this.state.tool === 'modify2d') {
+    this.pvLive = (this.pvLive || 0) + 1;
+    if (this.pvLive % 2 === 0) this.previewRefresh();
+  }
+  this.pvAltPlace();
+  this.edgeMobilityTick();
+};
+
+// ----------------------------------------------- edges that can move now
+
+// For each edge of an object: can it move at all just now (within its face
+// plane, either way), with every face staying flat and the form valid?
+// Worked out from the corner model the reshape uses; cached until the
+// geometry changes. Objects with many faces are skipped (the check would
+// cost too much to redo after every edit).
+W.edgeMobilityFor = function (comp) {
+  const sh = this.shell;
+  const pcs = this.objectPieces(comp);
+  if (pcs.length > 40) return null;
+  const tol = this.edgeLen * 1e-5;
+  const pts = [];
+  const keyOf = (v) => { for (let k = 0; k < pts.length; k++) if (pts[k].distanceTo(v) < tol) return k; pts.push(v.clone()); return pts.length - 1; };
+  const faces = [], edges = new Map(), byPc = new Map();
+  for (const pc of pcs) {
+    const ks = pc.verts.map(keyOf);
+    byPc.set(pc.id, ks);
+    const panel = sh.panelById.get(`${pc.id}:0`);
+    faces.push({ id: panel ? `P${panel.no}` : 'inside', keys: ks, planar: ks.length > 3, hidden: !panel });
+    if (panel) ks.forEach((a, i) => { const b = ks[(i + 1) % ks.length]; const k = a < b ? `${a}|${b}` : `${b}|${a}`; if (!edges.has(k)) edges.set(k, [a, b]); });
+  }
+  const start = new Map(pts.map((v, k) => [k, v]));
+  const model = { pos: start, faces, edges: [...edges.values()], open: !this.restClosed(comp) };
+  const step = this.edgeLen * 0.04;
+  const out = new Map();
+  for (const pc of pcs) {
+    const ks = byPc.get(pc.id);
+    const panel = sh.panelById.get(`${pc.id}:0`);
+    if (!panel) continue;
+    const n = ks.length;
+    const c = pc.verts.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(n);
+    const nrm = new THREE.Vector3().subVectors(pc.verts[1], pc.verts[0]).cross(new THREE.Vector3().subVectors(pc.verts[2], pc.verts[0])).normalize();
+    for (let i = 0; i < n; i++) {
+      const a = ks[i], b = ks[(i + 1) % n];
+      const ek = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (out.get(ek) && out.get(ek).ok) continue;
+      const pins = new Set(ks.filter((k) => k !== a && k !== b));
+      const va = pc.verts[i], vb = pc.verts[(i + 1) % n];
+      const across = new THREE.Vector3().crossVectors(nrm, vb.clone().sub(va)).normalize();
+      if (across.dot(va.clone().add(vb).multiplyScalar(0.5).sub(c)) < 0) across.negate();
+      let ok = false, why = null;
+      for (const s of [1, -1]) {
+        const targets = new Map([[a, start.get(a).clone().addScaledVector(across, s * step)], [b, start.get(b).clone().addScaledVector(across, s * step)]]);
+        const r = solvePlanar(model, start, pins, targets);
+        if (r.dev > 1e-6) { why = why || `face ${r.face || 'next to it'} would bend out of plane`; continue; }
+        const f = checkForm(model, r.P);
+        if (f) { why = why || f; continue; }
+        ok = true; break;
+      }
+      const prev = out.get(ek);
+      out.set(ek, { ok, why: ok ? null : (prev && prev.why) || why, faces: [...(prev ? prev.faces : []), { pid: panel.id, i }] });
+    }
+  }
+  // Per panel edge: { ok, why }.
+  const res = new Map();
+  for (const v of out.values()) for (const f of v.faces) res.set(`${f.pid}#${f.i}`, { ok: v.ok, why: v.why });
+  return res;
+};
+
+W.edgeMobilityTick = function () {
+  const want = this.state.tool === 'modify2d' && !this.anim && !(this.tools && this.tools.active && this.tools.active.size);
+  if (!want) { if (this.mobLines) this.showMobility(null); return; }
+  // Recomputed after any edit, undo or redo (and on a change of mode).
+  const key = `${this.shell.panels.length}|${this.history ? this.history.length : 0}|${this.future ? this.future.length : (this.redoStack ? this.redoStack.length : 0)}|${this.state.mode}|${this.shell.panels.length ? this.shell.panels[0].verts.map((v) => rnd(v.x) + rnd(v.y)).join(',') : ''}`;
+  if (key === this.edgeMobilityKey && this.edgeMobility) return;
+  this.edgeMobilityKey = key;
+  const all = new Map();
+  for (const comp of this.shell.pieces()) {
+    const m = this.edgeMobilityFor(comp);
+    if (m) for (const [k, v] of m) all.set(k, v);
+  }
+  this.edgeMobility = all;
+  this.showMobility(all);
+};
+
+W.showMobility = function (mob) {
+  if (this.mobLines) { this.shellGroup.remove(this.mobLines); this.mobLines.geometry.dispose(); this.mobLines.material.dispose(); this.mobLines = null; }
+  if (!mob || !mob.size) return;
+  const sh = this.shell;
+  const pos = [];
+  const seen = new Set();
+  for (const [k, v] of mob) {
+    if (!v.ok) continue;
+    const c = k.lastIndexOf('#');
+    const P = sh.panelById.get(k.slice(0, c));
+    if (!P) continue;
+    const i = +k.slice(c + 1);
+    const e = P.edges[i];
+    if (e && seen.has(e)) continue;
+    if (e) seen.add(e);
+    const w = sh.worldPoly(P);
+    const n = sh.worldNormal(P).normalize().multiplyScalar(this.edgeLen * 0.006);
+    const a = w[i].clone().add(n), b = w[(i + 1) % w.length].clone().add(n);
+    pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  }
+  if (!pos.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2fbf5a', transparent: true, opacity: 0.95 }));
+  l.renderOrder = 6; l.raycast = () => {}; l.userData.ui = true; l.name = 'mobility';
+  this.shellGroup.add(l);
+  this.mobLines = l;
+  this.mobCount = pos.length / 6;
+};
+
+// A tap on an edge that cannot move says what holds it.
+const modify0 = T.beginModify;
+T.beginModify = function (ptr, hit, picked = null) {
+  const g = modify0.call(this, ptr, hit, picked);
+  if (!g) return g;
+  const ws = this.ws;
+  const P = hit.panel;
+  const grab = picked || (ws.modifyGrab && ws.modifyGrab(P, hit.local));
+  let dragged = false;
+  const move1 = g.move, end1 = g.end;
+  g.move = (p) => { move1(p); if (ws.tagText && /^(Stopped|.*\+|.*mm)/.test(ws.tagText)) dragged = true; };
+  g.end = () => {
+    const hist = ws.history ? ws.history.length : 0;
+    end1();
+    const changed = ws.history && ws.history.length !== hist;
+    if (changed || dragged || !grab || grab.kind !== 'edge') return;
+    const m = ws.edgeMobility && ws.edgeMobility.get(`${P.id}#${grab.edges[0]}`);
+    if (m && !m.ok) ws.app.toast(`This edge cannot move just now: ${m.why || 'the faces around it hold it'}. Edges that can move are drawn green.`, 5000);
+  };
+  return g;
+};
+
+// --------------------------------------------------- Alternate, browsing
+
+W.pvAltFocus = function (k) {
+  this.pvAltK = k;
+  this.pvAltPlace(true);
+};
+
+W.pvAltStop = function () {
+  if (!this.pvAlt) return;
+  this.pvAlt = null;
+  this.pvSig = '';
+  if (this.previewIsOn()) this.previewRefresh();
+};
+
+// Browse: d = +1 / -1 (the next / previous other net), shown in the preview only.
+W.pvAltStep = function (d) {
+  const sh = this.shell;
+  const objs = sh.pieces();
+  const k = Math.min(this.pvAltK || 0, objs.length - 1);
+  const comp = objs[k];
+  if (!comp) return;
+  const objKey = comp.map((p) => p.id).sort().join(',');
+  let a = this.pvAlt;
+  if (!a || a.objKey !== objKey) {
+    const saved = this.altState;
+    this.altState = null;
+    let r;
+    try { r = this.findAlternate(comp, { budgetMs: 900 }); } finally { this.altState = saved; }
+    if (r.error) { this.app.toast(`Object ${k + 1}: ${r.short || r.error}.`, 4000); return; }
+    a = this.pvAlt = { objKey, k, r, index: -1 };
+  }
+  const n = a.r.options.length;
+  a.index = a.index < 0 ? (d > 0 ? 0 : n - 1) : (a.index + d + n) % n;
+  this.pvSig = '';
+  this.previewRefresh();
+  this.app.notify?.();
+};
+
+// Use the net being shown: Alternate on that one object, choosing it.
+W.pvAltUse = function () {
+  const a = this.pvAlt;
+  if (!a || a.index < 0) return;
+  const comp = this.shell.pieces()[a.k];
+  if (!comp) { this.pvAltStop(); return; }
+  const want = a.r.options[a.index];
+  // findAlternate shows the first option not yet shown: mark the ones before it.
+  const objKey = comp.map((p) => p.id).sort().join(',');
+  this.altState = { objKey, shown: a.r.options.slice(0, a.index).map((o) => o.sig) };
+  this.pvAlt = null;
+  this.selComp = new Set(comp);
+  this.selTap = this.selComp;
+  this.alternateNet();
+  this.pvSig = '';
+  this.app.toast(`Using net ${a.index + 1} of ${a.r.options.length}${a.r.exhaustive ? '' : '+'} for Object ${a.k + 1}${want && want.cuts ? ` (${want.cuts} extra cut${want.cuts === 1 ? '' : 's'})` : ''}. Undo brings back the one before.`, 4500);
+};
+
+// The bar sits just under the preview on screen (inside the free area).
+W.pvAltPlace = function (force = false) {
+  const bar = $('#pvAltBar');
+  if (!bar) return;
+  const show = this.previewIsOn() && this.pvItems && this.pvItems.length && !this.app.renderer?.xr?.isPresenting && this.app.space === 'solids';
+  if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAlt = null; return; }
+  const objs = this.shell.pieces();
+  const k = Math.min(this.pvAltK || 0, Math.max(0, objs.length - 1));
+  const a = this.pvAlt;
+  const txt = a && a.index >= 0 ? `Obj ${k + 1} · net ${a.index + 1}/${a.r.options.length}${a.r.exhaustive ? '' : '+'}${a.r.options[a.index].cuts ? ` · ${a.r.options[a.index].cuts} cut${a.r.options[a.index].cuts === 1 ? '' : 's'}` : ''}` : `Obj ${k + 1} · Alternate`;
+  const lab = $('#pvAltLabel');
+  if (lab.textContent !== txt) lab.textContent = txt;
+  $('#pvAltUse').disabled = !(a && a.index >= 0);
+  if (bar.hidden) bar.hidden = false;
+  // place under the preview of that object
+  this.pvAltTick = (this.pvAltTick || 0) + 1;
+  if (!force && this.pvAltTick % 3) return;
+  const box = new THREE.Box3();
+  for (const it of this.pvItems) if (it.k === k) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+  if (box.isEmpty()) for (const it of this.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+  const cam = this.app.camera;
+  cam.updateMatrixWorld();
+  let x0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+    const s = this.shellGroup.localToWorld(v).project(cam);
+    const x = (s.x + 1) / 2 * innerWidth, y = (1 - s.y) / 2 * innerHeight;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const f = this.app.freeRect ? this.app.freeRect() : { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+  // Never over a toolbar: between the left and right toolbars (on a phone
+  // the free area runs behind them).
+  const rr = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+  const L = rr('wsLeft'), R = rr('wsRight');
+  const lo = Math.max(f.left, L ? L.right : 0) + 4, hi = Math.min(f.right, R ? R.left : innerWidth) - 4;
+  bar.style.maxWidth = `${Math.max(160, Math.round(hi - lo))}px`;
+  const w = bar.offsetWidth || 260, h = bar.offsetHeight || 44;
+  const left = THREE.MathUtils.clamp((x0 + x1) / 2 - w / 2, lo, Math.max(lo, hi - w));
+  const top = THREE.MathUtils.clamp(y1 + 8, f.top + 4, Math.max(f.top + 4, f.bottom - h - 4));
+  bar.style.left = `${Math.round(left)}px`;
+  bar.style.top = `${Math.round(top)}px`;
+};
+
+// Leaving the preview (or its tab) ends browsing; so does any edit.
+const hide0 = W.previewHide;
+W.previewHide = function () { this.pvAlt = null; this.linkFaceId = null; return hide0.call(this); };
+const push0 = W.pushHistory;
+W.pushHistory = function (before) { if (this.pvAlt) this.pvAlt = null; return push0.call(this, before); };
+
+// The bar's buttons (the page is already parsed when this module runs).
+{
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', (e) => { e.stopPropagation(); const ws = window.app && window.app.solids; if (ws) fn(ws); }); };
+  on('pvAltPrev', (ws) => ws.pvAltStep(-1));
+  on('pvAltNext', (ws) => ws.pvAltStep(1));
+  on('pvAltUse', (ws) => ws.pvAltUse());
+  on('pvAltClose', (ws) => { ws.pvAltStop(); ws.app.toast('Back to the current net.', 2000); });
+}

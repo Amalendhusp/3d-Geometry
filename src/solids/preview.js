@@ -9,7 +9,7 @@ import { matchClosure } from './pieces.js';
 // picking list, the model's pose and history are never touched.
 
 const W = SolidsWorkspace.prototype;
-const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta'];
+const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta', 'icosa', 'dodeca'];
 const rnd = (x) => Math.round(x * 1e6);
 
 W.previewKindNow = function () { return this.state.mode === 'shape' ? '3d' : '2d'; };

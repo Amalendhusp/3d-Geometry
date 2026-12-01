@@ -3100,7 +3100,7 @@ export class SolidsWorkspace {
         ], 6, 64);
         text(`${a.modSel.size} module${a.modSel.size === 1 ? '' : 's'} selected. Point and pull the trigger to pick modules; every edge changes by the same factor.`, 60);
       } else {
-        const short = { cube: 'Cube', tetra: 'Tetra', octa: 'Octa', cubocta: 'Cubocta', cyl12: 'Cylinder' };
+        const short = { cube: 'Cube', tetra: 'Tetra', octa: 'Octa', cubocta: 'Cubocta', icosa: 'Icosa', dodeca: 'Dodeca', cyl12: 'Cylinder' };
         R(SOLID_TYPES.map((t) => ({ label: short[t] || t, action: () => a.setAddType(t), active: a.addType === t })), 6, 60);
         R([
           { label: 'Add on face', w: 1.3, action: () => a.addSolid() },
@@ -3417,7 +3417,8 @@ export class SolidsTools {
     if (p.kind === 'screen') {
       const o = ws.toLocal(p.ray.origin);
       const dir = ws.toLocal(p.ray.origin.clone().add(p.ray.direction)).sub(o).normalize();
-      return new THREE.Ray(o, dir).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      // A part held above the table slides on a level plane at its height.
+      return new THREE.Ray(o, dir).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(ref.y || 0)), new THREE.Vector3());
     }
     if (ref.stick && p.ray) {
       // A ray held from afar: where it meets the surface.

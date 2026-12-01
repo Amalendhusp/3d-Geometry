@@ -76,7 +76,7 @@ export function describe(data) {
   try {
     const counts = new Map();
     for (const s of data.comp.solids) counts.set(s.type, (counts.get(s.type) || 0) + 1);
-    const names = { cube: ['cube', 'cubes'], tetra: ['tetrahedron', 'tetrahedra'], octa: ['octahedron', 'octahedra'], cubocta: ['cuboctahedron', 'cuboctahedra'], cylinder: ['cylinder', 'cylinders'] };
+    const names = { cube: ['cube', 'cubes'], tetra: ['tetrahedron', 'tetrahedra'], octa: ['octahedron', 'octahedra'], cubocta: ['cuboctahedron', 'cuboctahedra'], icosa: ['icosahedron', 'icosahedra'], dodeca: ['dodecahedron', 'dodecahedra'], cylinder: ['cylinder', 'cylinders'] };
     const parts = [...counts].map(([t, n]) => `${n} ${(names[t] || [t, `${t}s`])[n === 1 ? 0 : 1]}`);
     if (data.comp.edits && data.comp.edits.length) parts.push('edited');
     return parts.join(' · ');

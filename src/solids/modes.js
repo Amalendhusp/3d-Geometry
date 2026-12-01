@@ -14,8 +14,8 @@ import { solvePlanar, checkForm } from './vertexedit.js';
 // closed solid into its net, with the existing fold animation.
 
 const EDGE = 0.12; // one workspace unit: the edge of a new shape or solid
-export const POLYHEDRA = ['cube', 'tetra', 'octa', 'cubocta'];
-const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta'];
+export const POLYHEDRA = ['cube', 'tetra', 'octa', 'cubocta', 'icosa', 'dodeca'];
+const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta', 'icosa', 'dodeca'];
 const rad = THREE.MathUtils.degToRad;
 const deg = THREE.MathUtils.radToDeg;
 const pairKey = (e) => e.uses.map((u) => `${u.panel.id}#${u.i}`).sort().join('|');
@@ -790,7 +790,7 @@ W.findAlternate = function (comp, opts = {}) {
   if (this.restFlat(comp)) {
     if (sh.hingeComponent(comp[0]).size !== comp.length) return { error: 'Alternate needs the whole net joined by hinges. Some faces here are only held by cut edges; join them with Edit (tap the edge) first.', short: 'some faces are held only by cut edges' };
     const m = matchClosure(comp, CLOSE_TYPES, (p) => sh.worldPoly(p));
-    if (m.reason) return { error: `Alternate looks for other nets of the solid a net folds into, and this net does not fold into a known solid (cube, tetrahedron, octahedron, cuboctahedron): ${m.reason.charAt(0).toLowerCase() + m.reason.slice(1)} Your layout stays as it is.`, short: 'it does not fold into a known solid' };
+    if (m.reason) return { error: `Alternate looks for other nets of the solid a net folds into, and this net does not fold into a known solid (cube, tetrahedron, octahedron, cuboctahedron, icosahedron, dodecahedron): ${m.reason.charAt(0).toLowerCase() + m.reason.slice(1)} Your layout stays as it is.`, short: 'it does not fold into a known solid' };
     closed = new Map(comp.map((p) => [p.id, m.closed.get(p)]));
     name = TEMPLATES[m.type].name.toLowerCase();
   } else if (!this.restClosed(comp)) {
@@ -801,10 +801,10 @@ W.findAlternate = function (comp, opts = {}) {
     if (kinds.size === 1 && new Set(pcs.map((pc) => pc.origin)).size === 1) name = TEMPLATES[[...kinds][0]].name.toLowerCase();
     else {
       // A form closed from shapes: name it by its faces when it is one of the solids.
-      const t = pcs.filter((pc) => pc.verts.length === 3).length, q = pcs.filter((pc) => pc.verts.length === 4).length;
+      const t = pcs.filter((pc) => pc.verts.length === 3).length, q = pcs.filter((pc) => pc.verts.length === 4).length, f5 = pcs.filter((pc) => pc.verts.length === 5).length;
       const same = pcs.every((pc) => pc.verts.every((v, i) => Math.abs(v.distanceTo(pc.verts[(i + 1) % pc.verts.length]) - pcs[0].verts[0].distanceTo(pcs[0].verts[1])) < 1e-6));
-      const known = { '0,6': 'cube', '4,0': 'tetrahedron', '8,0': 'octahedron', '8,6': 'cuboctahedron' }[`${t},${q}`];
-      name = same && known && t + q === pcs.length ? known : 'form';
+      const known = { '0,6,0': 'cube', '4,0,0': 'tetrahedron', '8,0,0': 'octahedron', '8,6,0': 'cuboctahedron', '20,0,0': 'icosahedron', '0,0,12': 'dodecahedron' }[`${t},${q},${f5}`];
+      name = same && known && t + q + f5 === pcs.length ? known : 'form';
     }
   }
   const tc = new Composition();
@@ -2939,7 +2939,7 @@ T.beginObjectMove = function (ptr, hit) {
   ws.clearDetach(false);
   const comp = ws.componentOf(hit.panel);
   const det = null;
-  const ref = { dist: hit.distance, stick: true };
+  const ref = { dist: hit.distance, stick: true, y: solid && ws.lowestY(comp) > ws.edgeLen * 1e-3 ? ws.toLocal(hit.point).y : 0 };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
   const job = ws.moveStart(comp, ws.toLocal(hit.point), det);
@@ -3241,10 +3241,10 @@ T.beginCutJoinSolid = function (ptr, hit) {
     const whole = ws.componentOf(hit.panel);
     if (!whole.every((p) => isIdentity(p.M))) { ws.foldForCut(whole, det); return null; }
   }
-  const ref = { dist: hit.distance, stick: true };
+  const comp = det ? ws.shell.panels.filter((p) => det.partIds.has(p.id)) : ws.componentOf(hit.panel);
+  const ref = { dist: hit.distance, stick: true, y: ws.lowestY(comp) > ws.edgeLen * 1e-3 ? ws.toLocal(hit.point).y : 0 };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
-  const comp = det ? ws.shell.panels.filter((p) => det.partIds.has(p.id)) : ws.componentOf(hit.panel);
   if (det) { ws.detach = det; ws.refreshStyles(); }
   const job = ws.moveStart(comp, ws.toLocal(hit.point), det);
   const before = ws.snapshot();

@@ -5,7 +5,8 @@ import * as THREE from 'three';
 // counter-clockwise seen from outside (normal pointing away from the
 // centre). Every edge is checked to have length 1, so triangles of the
 // tetrahedron, octahedron and cuboctahedron match each other exactly, and
-// the squares of the cube and cuboctahedron match each other.
+// the squares of the cube and cuboctahedron match each other. The
+// icosahedron's triangles match those too; the dodecahedron has pentagons.
 
 const S2 = Math.SQRT2;
 
@@ -38,6 +39,22 @@ function prism12Verts() {
   return out;
 }
 
+// The regular icosahedron (20 triangles) and dodecahedron (12 pentagons),
+// unit edge: the golden-ratio rectangles and the cube with its roof points.
+const PHI = (1 + Math.sqrt(5)) / 2;
+function icosaVerts() {
+  const out = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { out.push([0, a, b * PHI]); out.push([a, b * PHI, 0]); out.push([b * PHI, 0, a]); }
+  return out.map((v) => v.map((x) => x / 2));
+}
+function dodecaVerts() {
+  const out = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) out.push([a, b, c]);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { out.push([0, a / PHI, b * PHI]); out.push([a / PHI, b * PHI, 0]); out.push([b * PHI, 0, a / PHI]); }
+  // edge 2/PHI -> 1
+  return out.map((v) => v.map((x) => x * PHI / 2));
+}
+
 export const TEMPLATES = {
   cube: {
     name: 'Cube', plural: 'cubes',
@@ -60,6 +77,16 @@ export const TEMPLATES = {
     name: 'Cuboctahedron', plural: 'cuboctahedra',
     vertices: cuboctaVerts(),
     colors: ['#f3dcc8', '#e6c6ad'],
+  },
+  icosa: {
+    name: 'Icosahedron', plural: 'icosahedra',
+    vertices: icosaVerts(),
+    colors: ['#f0e0e6', '#e2c8d2'],
+  },
+  dodeca: {
+    name: 'Dodecahedron', plural: 'dodecahedra',
+    vertices: dodecaVerts(),
+    colors: ['#e2ecd9', '#cddfbf'],
   },
   cyl12: {
     name: 'Cylinder (12-sided prism)', plural: 'cylinders (12-sided prisms)', short: 'Cylinder',

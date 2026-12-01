@@ -11,7 +11,7 @@ import { ART_COLORS } from './solids/art.js';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const TOOL_ICON = { modify: 't-modify', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
-const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta' };
+const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta', icosa: 'p-icosa', dodeca: 'p-dodeca' };
 
 export class WorkspaceUI {
   constructor(app) {
@@ -90,9 +90,11 @@ export class WorkspaceUI {
     pick.addEventListener('contextmenu', (e) => e.preventDefault());
     pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(); });
     on('#wsPickerMore', () => { if ($('#wsPickerPanel').hidden) this.openPicker(); else this.closePicker(); });
-    on('#wsGallery', () => app.toast('From Gallery (adding a copy of a saved model) comes in the next stage. Open… in the menu opens a saved model.', 5000));
+    on('#wsGallery', () => (ws.addFromSaved ? sui.openGallery('add') : app.toast('From Gallery is not available in this build.', 4000)));
     // Draw (left): one button; its strip holds Pen, Fill, Turn art, colour, width, scope
     on('#wsDraw', () => ws.setDraw(!ws.drawIsOn()));
+    on('#wsLift', () => ws.setLift(!ws.liftOn));
+    on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
     on('#wsDrawDone', () => ws.setDraw(false));
     on('#wsDrawClear', () => ws.drawClear());
     $$('[data-draw-kind]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('kind', b.dataset.drawKind === 'turn' ? 'rotate' : b.dataset.drawKind)));
@@ -153,10 +155,19 @@ export class WorkspaceUI {
       ws.importProject(data, f.name);
       return;
     }
-    const r = checkImport(f.name, new Uint8Array(await f.arrayBuffer()));
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const r = checkImport(f.name, bytes);
     this.lastImport = { name: f.name, ...r };
     if (!r.ok) {
       app.toast(`Not imported: ${f.name} is not valid. ${r.errors.join(' ')}`, 9000);
+    } else if (ws.importEditable && /\.(obj|glb)$/i.test(f.name)) {
+      const res = await ws.importEditable(f.name, bytes);
+      this.lastImport.result = res;
+      if (res.ok) app.toast(`Imported ${f.name}: ${res.faces} editable face${res.faces === 1 ? '' : 's'}, ${res.joined} joined edge${res.joined === 1 ? '' : 's'}${res.closed ? ', a closed form' : ''}${res.skipped ? `; ${res.skipped} face${res.skipped === 1 ? ' was' : 's were'} not flat and left out` : ''}. Undo takes it away.`, 7000);
+      else app.toast(`Not imported: ${f.name} is a valid ${r.kind}, but ${res.why}.`, 8000);
+      this.importIssue = res.ok ? null : { text: `${f.name}: ${res.why}`, ids: [] };
+      this.render();
+      return;
     } else {
       app.toast(`Not imported yet: ${f.name} is a valid ${r.kind} (${r.summary}), but it does not say ${r.missing.join('; nor ')}. How such files become a foldable model is still to be decided.`, 11000);
     }
@@ -196,6 +207,8 @@ export class WorkspaceUI {
     pick.setAttribute('aria-pressed', String(!!ws.placing));
     const dr = ws.state.draw;
     $('#wsDraw').setAttribute('aria-pressed', String(!!(dr && dr.on)));
+    { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
+    { const lb = $('#wsLift'); const ok = !!ws.liftApplies?.(); if (!ok && ws.liftOn) ws.liftOn = false; lb.hidden = !ok; lb.setAttribute('aria-pressed', String(!!ws.liftOn)); }
     const dp = $('#wsDrawPanel');
     document.body.classList.toggle('drawing', !!(dr && dr.on));
     if (dr) {

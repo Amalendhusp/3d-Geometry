@@ -128,7 +128,7 @@ export function matchClosure(panels, types, worldPoly) {
       }
     }
   }
-  return { reason: `${panels.length} faces (${describeCounts(panels)}) do not match the net of any solid I know how to close: cube, tetrahedron, octahedron or cuboctahedron.` };
+  return { reason: `${panels.length} faces (${describeCounts(panels)}) do not match the net of any solid I know how to close: cube, tetrahedron, octahedron, cuboctahedron, icosahedron or dodecahedron.` };
 }
 
 function describeCounts(panels) {

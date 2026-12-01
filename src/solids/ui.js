@@ -222,8 +222,11 @@ export class SolidsUI {
 
   importFile() { this.protect(() => $('#importShellFile').click()); }
 
-  openGallery() {
+  openGallery(mode = 'open') {
     const ws = this.ws;
+    const adding = mode === 'add';
+    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open a saved project';
+    { const n = document.querySelector('#galleryDialog .gnote'); if (n) n.textContent = adding ? 'The copy is added beside your model (one Undo step); your project stays open.' : 'Opening replaces the current project. If it has unsaved changes you are asked first.'; }
     const cards = $('#galleryCards');
     cards.replaceChildren();
     const list = ws.projectList();
@@ -243,8 +246,9 @@ export class SolidsUI {
       const b = document.createElement('b'); b.textContent = e.name;
       const sm = document.createElement('small'); sm.textContent = `${new Date(e.savedAt).toLocaleString()}${e.summary ? ` · ${e.summary}` : ''}`;
       const row = document.createElement('div'); row.className = 'row';
-      const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = 'Open';
-      open.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = adding ? 'Add a copy' : 'Open';
+      if (adding) open.addEventListener('click', () => { $('#galleryDialog').hidden = true; ws.addFromSaved && ws.addFromSaved(e.data, e.name); });
+      else open.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
       const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
       del.addEventListener('click', () => { if (window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) { ws.deleteProject(e.id); this.openGallery(); } });
       row.append(open, del);
@@ -367,7 +371,7 @@ export class SolidsUI {
 
   exportSVG() {
     const ws = this.ws;
-    const r = netSVG(ws.shell, { labels: $('#svgLabels').checked, ids: $('#svgIds').checked, tabs: $('#svgTabs').checked, title: `Net: ${ws.solidsText()}` });
+    const r = netSVG(ws.shell, { labels: $('#svgLabels').checked, ids: $('#svgIds').checked, tabs: $('#svgTabs').checked, title: `Net: ${ws.solidsText()}`, art: ws.artForExport ? (p) => ws.artForExport(p) : null });
     if (r.error) { this.note(r.error); this.renderExportCheck(); return; }
     this.lastSVG = r;
     const blob = new Blob([r.svg], { type: 'image/svg+xml' });

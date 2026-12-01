@@ -13,6 +13,8 @@ import './solids/perf.js';
 import './solids/art.js';
 import './solids/draw.js';
 import './solids/arrange.js';
+import './solids/fitview.js';
+import './solids/lift.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -81,6 +83,10 @@ class App {
     this.controls.maxDistance = 6;
     // The wheel (and pinch) zooms toward the point under the pointer.
     this.controls.zoomToCursor = true;
+    // Touch: one finger orbits (on empty space), two fingers orbit as they
+    // move together and zoom as they pinch.
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    this.guardControls();
     // A drag or wheel takes over from a Focus / Fit glide.
     this.controls.addEventListener('start', () => { this.camAnim = null; });
     this.ui = new UI(this);
@@ -691,6 +697,51 @@ class App {
     return true;
   }
 
+  // Glide the screen camera so the whole of `box` (world) fits inside the
+  // part of the screen no panel covers, centred there. The viewing
+  // direction is kept (only lifted when it looks from almost flat or from
+  // straight above), whatever the zoom and position were before.
+  fitBox(box, { fill = 0.88, dur = 0.45 } = {}) {
+    if (this.renderer.xr.isPresenting || box.isEmpty()) return false;
+    this.updateViewOffset();
+    const f = this.viewRect || this.freeRect();
+    const c = box.getCenter(new THREE.Vector3());
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 1, 1);
+    dir.normalize();
+    const el = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+    const lo = THREE.MathUtils.degToRad(18), hi = THREE.MathUtils.degToRad(84);
+    if (el < lo || el > hi) {
+      const h = Math.hypot(dir.x, dir.z) > 1e-6 ? new THREE.Vector2(dir.x, dir.z).normalize() : new THREE.Vector2(0, 1);
+      const e = THREE.MathUtils.clamp(el, lo, hi);
+      dir.set(h.x * Math.cos(e), Math.sin(e), h.y * Math.cos(e));
+    }
+    // Camera axes for that direction.
+    const back = dir.clone(), right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), back);
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(back, right).normalize();
+    const tv = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * (f.height / f.H) * fill;
+    const th = tv * (f.width / f.height);
+    // Each corner must project inside the free area: |x| / (d - z) <= tan.
+    let d = 0;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(c);
+      const x = v.dot(right), y = v.dot(up), z = v.dot(back);
+      d = Math.max(d, z + Math.abs(x) / th, z + Math.abs(y) / tv);
+    }
+    // A large workspace may need more room than the usual zoom-out limit.
+    if (d > this.controls.maxDistance) this.controls.maxDistance = Math.min(60, d * 1.5);
+    d = THREE.MathUtils.clamp(d, Math.max(this.controls.minDistance, this.camera.near * 4), this.controls.maxDistance);
+    this.camAnim = {
+      fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
+      toPos: c.clone().addScaledVector(dir, d), toTarget: c, t: 0, dur,
+    };
+    if (dur <= 0) { this.stepCamera(1); }
+    return true;
+  }
+
   stepCamera(dt) {
     const a = this.camAnim;
     if (!a) return;
@@ -868,6 +919,37 @@ class App {
 
   // ------------------------------------------------------- screen input
 
+  // Keep the view gestures from sticking. A touch whose end never arrives
+  // (an interrupted gesture: a system swipe, a call, switching apps) would
+  // otherwise stay counted as a finger on the screen, so the next pinch
+  // counts three fingers and does nothing, and a single finger pinches
+  // against a ghost. Any finger that starts a new gesture (the browser's
+  // primary pointer) clears fingers that are no longer down.
+  guardControls() {
+    const c = this.controls, el = this.renderer.domElement;
+    this.purgeControlPointers = (keep = null) => {
+      const stale = c._pointers.filter((id) => id !== keep);
+      if (!stale.length) return 0;
+      for (const id of stale) { c._pointers.splice(c._pointers.indexOf(id), 1); delete c._pointerPositions[id]; }
+      if (!c._pointers.length) {
+        el.removeEventListener('pointermove', c._onPointerMove);
+        el.removeEventListener('pointerup', c._onPointerUp);
+        c.state = -1;
+        c.dispatchEvent({ type: 'end' });
+      }
+      this.gestureRepairs = (this.gestureRepairs || 0) + stale.length;
+      return stale.length;
+    };
+    // Three fingers down and one lifted: carry on with the two left.
+    const resume = () => setTimeout(() => {
+      if (c._pointers.length !== 2 || c.state !== -1) return;
+      const id = c._pointers[0], p = c._pointerPositions[id];
+      if (p) c._onTouchStart({ pointerId: id, pageX: p.x, pageY: p.y });
+    }, 0);
+    el.addEventListener('pointerup', resume);
+    el.addEventListener('pointercancel', resume);
+  }
+
   initScreenInput() {
     const el = this.renderer.domElement;
     const ndc = new THREE.Vector2();
@@ -893,8 +975,25 @@ class App {
       ptr.shift = !!e.shiftKey;
       ptr.alt = !!e.altKey;
     };
+    // Forget every finger and any action they started (used when a gesture
+    // may have been interrupted, and by Arrange as a way out).
+    this.resetGestures = () => {
+      if (active !== null) { try { this.activeTools.cancel(ptr); } catch { /* ignore */ } try { el.releasePointerCapture(active); } catch { /* ignore */ } }
+      active = null; downs.clear(); multi = false; tapCand = null;
+      this.purgeControlPointers?.();
+    };
+    const onHide = () => { if (document.hidden) this.resetGestures(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('blur', () => this.resetGestures());
     el.addEventListener('pointerdown', (e) => {
       if (this.renderer.xr.isPresenting || this.forwarding) return;
+      // A new gesture (the first finger, as the browser counts them): any
+      // finger still on record lost its lift event.
+      if (e.isPrimary) {
+        for (const id of [...downs.keys()]) if (id !== e.pointerId) { downs.delete(id); this.gestureRepairs = (this.gestureRepairs || 0) + 1; }
+        if (active !== null && active !== e.pointerId) { try { this.activeTools.cancel(ptr); } catch { /* ignore */ } active = null; }
+        this.purgeControlPointers?.(null);
+      }
       downs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       if (downs.size >= 2) {
         // Two fingers: zoom (or pan). Modeling and selection pause until

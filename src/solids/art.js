@@ -177,6 +177,7 @@ W.artOverlay = function (fr, pos, normal, tex, eps, opacity = 1) {
     m.raycast = () => {};
     m.renderOrder = 3;
     m.userData.ui = true;
+    m.userData.art = true;   // artwork: part of the model in a PNG export
     return m;
   };
   return [mk(1, THREE.FrontSide), mk(-1, THREE.BackSide)];
@@ -298,3 +299,19 @@ W.artClearFace = function (id, all) {
 };
 
 W.artCount = function () { let n = 0; for (const a of this.comp.art.values()) if (!this.artEmpty(a)) n++; return n; };
+
+// A face's artwork for an export: its fill and its pen strokes, as points in
+// the face's own (rest) coordinates.
+W.artForExport = function (P) {
+  const a = this.comp.art.get(P.id);
+  if (this.artEmpty(a)) return null;
+  const f = this.artFace(P.id);
+  if (!f) return null;
+  const fr = f.frame;
+  const strokes = a.s.map((st) => {
+    const pts = [];
+    for (let i = 0; i < st.p.length; i += 2) { const [x, y] = toView(a, fr, st.p[i], st.p[i + 1]); pts.push(fr.O.clone().addScaledVector(fr.ux, x).addScaledVector(fr.vy, y)); }
+    return { c: st.c, w: st.w, pts };
+  });
+  return { fill: a.f || null, strokes };
+};
