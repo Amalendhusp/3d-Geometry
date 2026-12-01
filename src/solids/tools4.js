@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
+import { makeFrame, angleFromRay } from './hinge.js';
 
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
@@ -167,13 +168,15 @@ T.beginPanelHinge = function (ptr, hit, i) {
   const a = P.verts[i].clone().applyMatrix4(P.M), b = P.verts[(i + 1) % n].clone().applyMatrix4(P.M);
   const axis = b.clone().sub(a).normalize();
   const mid = a.clone().add(b).multiplyScalar(0.5);
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axis, mid);
   const job = ws.moveStart(comp, ws.toLocal(hit.point));
-  const at = (p) => { const r = ws.localRay(p); return r ? r.intersectPlane(plane, new THREE.Vector3()) : null; };
-  const q0 = at(ptr);
-  if (!q0) return null;
-  const r0 = q0.clone().sub(mid);
-  if (r0.length() < 1e-6) return null;
+  // The far side of the panel follows the finger round the edge (the way a
+  // flap is folded), measured from where the press started: no jump.
+  const c = P.centroid.clone().applyMatrix4(P.M);
+  const frame = makeFrame(mid, axis, c);
+  if (!frame) return null;
+  const rayAngle = (p, prev) => { const r = ws.localRay(p); return r ? angleFromRay(frame, r.origin, r.direction, prev) : prev; };
+  let raw = rayAngle(ptr, 0);
+  const raw0 = raw;
   const M0 = P.M.clone();
   const moved = this.dragDetector(ptr, hit);
   const before = ws.snapshot();
@@ -185,10 +188,8 @@ T.beginPanelHinge = function (ptr, hit, i) {
     move: (p) => {
       if (!started && !moved(p)) return;
       started = true;
-      const q = at(p);
-      if (!q) return;
-      const r = q.clone().sub(mid);
-      let t = Math.atan2(axis.dot(r0.clone().cross(r)), r0.dot(r));
+      raw = rayAngle(p, raw);
+      let t = raw - raw0;
       for (const s of [90, -90, 180, -180]) if (Math.abs(deg(t) - s) < 4) t = rad(s);
       ang = t;
       bad = ws.snapProblem(job, R(ang));

@@ -8,10 +8,22 @@
 // when it does not; ✓ adds it (one Undo step), ✕ or a tap elsewhere drops it.
 
 import * as THREE from 'three';
-import { SolidsWorkspace } from './workspace.js';
+import { SolidsWorkspace, SolidsTools } from './workspace.js';
 import { MODE_TOOLS } from './modes.js';
 
 const W = SolidsWorkspace.prototype;
+const T = SolidsTools.prototype;
+
+// Mirror acts on taps: on a screen recognised on release (drags still turn
+// the view); a hand or controller taps on release of its trigger or pinch.
+const down5 = T.down;
+T.down = function (ptr, override) {
+  const ws = this.ws;
+  if (ws.state.tool !== 'mirror' || ws.placing) return down5.call(this, ptr, override);
+  if (this.active.has(ptr.id) || ptr.kind === 'screen') return false;
+  this.active.set(ptr.id, { move: () => {}, end: () => ws.tap(ptr), cancel: () => {} });
+  return true;
+};
 const $ = (s) => document.querySelector(s);
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 
@@ -171,9 +183,10 @@ W.mirrorCommit = function () {
           Q.edges.forEach((e, j) => {
             if (e.uses.length !== 2) return;
             const other = e.uses.find((u) => u.panel !== Q).panel;
-            if (other === plan.P || map.some((x) => x.id === other.id)) {
+            const toSource = other.id === plan.P.id;
+            if (toSource || map.some((x) => x.id === other.id)) {
               const srcEdge = m.src.edges[((k - 2 - j) % k + k) % k];
-              e.type = other === plan.P ? 'hinge' : (srcEdge && srcEdge.uses.length === 2 ? srcEdge.type : 'cut');
+              e.type = toSource ? 'hinge' : (srcEdge && srcEdge.uses.length === 2 ? srcEdge.type : 'cut');
             }
           });
         }

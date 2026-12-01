@@ -498,13 +498,22 @@ W.pvAltPlace = function (force = false) {
   if (box.isEmpty()) for (const it of this.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
   const cam = this.app.camera;
   cam.updateMatrixWorld();
-  let x0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < 8; i++) {
-    const v = new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
-    const s = this.shellGroup.localToWorld(v).project(cam);
-    const x = (s.x + 1) / 2 * innerWidth, y = (1 - s.y) / 2 * innerHeight;
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-  }
+  const rectOf = (b) => {
+    const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (let i = 0; i < 8; i++) {
+      const v = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+      const s = this.shellGroup.localToWorld(v).project(cam);
+      const x = (s.x + 1) / 2 * innerWidth, y = (1 - s.y) / 2 * innerHeight;
+      r.x0 = Math.min(r.x0, x); r.x1 = Math.max(r.x1, x); r.y0 = Math.min(r.y0, y); r.y1 = Math.max(r.y1, y);
+    }
+    return r;
+  };
+  const pr = rectOf(box);
+  const x0 = pr.x0, x1 = pr.x1;
+  // The model on screen: the bar must not cover it (nor the preview).
+  const mb = new THREE.Box3();
+  for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
+  const mr = mb.isEmpty() ? null : rectOf(mb);
   const f = this.app.freeRect ? this.app.freeRect() : { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   // Never over a toolbar: between the left and right toolbars (on a phone
   // the free area runs behind them).
@@ -514,7 +523,11 @@ W.pvAltPlace = function (force = false) {
   bar.style.maxWidth = `${Math.max(160, Math.round(hi - lo))}px`;
   const w = bar.offsetWidth || 260, h = bar.offsetHeight || 44;
   const left = THREE.MathUtils.clamp((x0 + x1) / 2 - w / 2, lo, Math.max(lo, hi - w));
-  const top = THREE.MathUtils.clamp(y1 + 8, f.top + 4, Math.max(f.top + 4, f.bottom - h - 4));
+  const clampY = (y) => THREE.MathUtils.clamp(y, f.top + 4, Math.max(f.top + 4, f.bottom - h - 4));
+  const hits = (y, r) => r && left < r.x1 && left + w > r.x0 && y < r.y1 && y + h > r.y0;
+  // under the preview, else above it, else at the bottom of the free area, else the top
+  const cands = [clampY(pr.y1 + 8), clampY(pr.y0 - h - 8), clampY(f.bottom - h - 4), clampY(f.top + 4)];
+  const top = cands.find((y) => !hits(y, mr) && !hits(y, pr)) ?? cands.find((y) => !hits(y, mr)) ?? cands[0];
   bar.style.left = `${Math.round(left)}px`;
   bar.style.top = `${Math.round(top)}px`;
 };
