@@ -26,7 +26,8 @@ W.outlineSeamNear = function (P, local, frac = 0.45) {
     if (!e || e.uses.length !== 2 || e.type === 'hinge') continue;
     const Q = sh.other(e, P), j = e.uses.find((u) => u.panel === Q).i;
     const wp = sh.worldPoly(P), wq = sh.worldPoly(Q);
-    if (wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4) continue; // still meets: not on the outline
+    const meets = wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4;
+    if (meets && !this.restClosed(this.componentOf(P))) continue; // two faces lying together in an open net
     const a = P.verts[i], b = P.verts[(i + 1) % n], ab = b.clone().sub(a);
     const t = THREE.MathUtils.clamp(local.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
     const d = a.clone().addScaledVector(ab, t).distanceTo(local);
@@ -41,7 +42,9 @@ W.freeEdgeNear = function (P, local, frac = 0.45) {
   if (i !== null || this.state.mode !== 'shape' || !this.placing) return i;
   const j = this.outlineSeamNear(P, local, frac);
   if (j === null) return null;
-  this.extendAt = { pid: P.id, i: j };
+  const e = P.edges[j], Q = this.shell.other(e, P), k = e.uses.find((u) => u.panel === Q).i;
+  const wp = this.shell.worldPoly(P), wq = this.shell.worldPoly(Q);
+  this.extendAt = { pid: P.id, i: j, folded: wp[j].distanceTo(wq[(k + 1) % wq.length]) < this.edgeLen * 1e-4, partner: Q.no };
   return j;
 };
 
@@ -51,12 +54,26 @@ W.openForExtend = function (P) {
   const comp = this.componentOf(P);
   const ids = new Set(comp.map((p) => p.id));
   const known = new Map(comp.map((p) => [p.id, p.verts.map((v) => v.clone())]));
+  const sh = this.shell;
+  const world = new Map(comp.map((p) => [p.id, sh.worldPoly(p)]));
+  let flat = world;
+  if (this.extendAt && this.extendAt.folded) {
+    // the net as it would lie flat (its seams apart), kept as what it remembers; the form stays folded on screen
+    const saved = sh.panels.map((p) => p.M.clone());
+    const F = sh.forest();
+    sh.applyForest(F, sh.flatAngles(F));
+    flat = new Map(comp.map((p) => [p.id, sh.worldPoly(p)]));
+    sh.panels.forEach((p, i) => p.M.copy(saved[i]));
+  }
   this.rebuildKeep((st) => {
     for (const p of comp) {
       const pc = this.comp.piece(p.solidId);
-      if (pc) pc.verts = this.shell.worldPoly(p);
-      st.M.set(p.id, new THREE.Matrix4());
+      const f = flat.get(p.id), w = world.get(p.id);
+      if (pc) pc.verts = f.map((v) => v.clone());
+      st.M.set(p.id, flat === world ? new THREE.Matrix4() : rigidFrom(f.slice(0, 3), w.slice(0, 3)));
     }
+    // the seam that opens is no longer glued
+    if (this.extendAt) { const key = `${this.extendAt.pid}#${this.extendAt.i}`; this.comp.seams = this.comp.seams.filter(([a, b]) => a !== key && b !== key); }
   });
   this.knownFold = { ids, known };
   return true;
@@ -81,7 +98,8 @@ W.placeAt = function (ptr) {
     this.placeAsk = { key, blocker };
     this.showPlaceAsk(world, blocker, plan);
     const e = plan.target.P.edges[plan.target.i];
-    this.app.toast(blocker ? `A ${plan.shp.name.toLowerCase()} on edge ${e.no} of P${plan.target.P.no} would overlap face P${blocker.no} (red). Try another edge.` : `${plan.shp.name} on edge ${e.no} of P${plan.target.P.no} (green, the edge in orange)${this.extendAt ? ': this net closes now, so adding here takes the net as it lies; Refold folds it back' : ''}. Tap again to place it.`, 5000);
+    const fold = this.extendAt && this.extendAt.folded;
+    this.app.toast(blocker ? `Not here: in the ${fold ? 'folded form' : 'flat net'} a ${plan.shp.name.toLowerCase()} on edge ${e.no} of P${plan.target.P.no} would ${fold ? 'pass through' : 'overlap'} face P${blocker.no} (red). Try another edge.` : fold ? `Open seam & add: the seam between P${plan.target.P.no} and P${this.extendAt.partner} opens, the ${plan.shp.name.toLowerCase()} hinges on edge ${e.no} of P${plan.target.P.no} (orange) and P${this.extendAt.partner}'s edge comes free. Tap again to do it (one Undo step).` : `${plan.shp.name} on edge ${e.no} of P${plan.target.P.no} (green, the edge in orange)${this.extendAt ? ': this net closes now, so adding here takes the net as it lies; Refold folds it back' : ''}. Tap again to place it.`, 6000);
     return false;
   }
   this.placeAsk = null;

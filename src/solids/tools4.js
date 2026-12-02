@@ -352,3 +352,44 @@ W.update = function (dt) {
     this.openGood = good.length;
   } else if (!list.length) this.openSaid = 0;
 };
+
+// ------------------------------------- reshaping may open a glued seam
+// Pulling apart two edges that were joined while folding opens that seam
+// (the form stays open for further work) instead of refusing the move.
+// Faces passing through or overlapping each other still stop it.
+const posed0 = W.modifyPosedProblem;
+W.modifyPosedProblem = function (job) {
+  const keep = this.comp.seams;
+  const side = (k) => k.slice(0, k.lastIndexOf('#'));
+  const mine = keep.filter(([a, b]) => job.ids.has(side(a)) || job.ids.has(side(b)));
+  if (!mine.length) return posed0.call(this, job);
+  this.comp.seams = keep.filter((x) => !mine.includes(x));
+  let r;
+  try { r = posed0.call(this, job); } finally { this.comp.seams = keep; }
+  return r;
+};
+// the glued seams of the job's object that its current pose pulls apart
+W.seamsPulledApart = function (job) {
+  const tol = this.edgeLen * 1e-5, sh = this.shell;
+  const side = (k) => k.slice(0, k.lastIndexOf('#'));
+  return this.comp.seams.filter(([a, b]) => {
+    if (!job.ids.has(side(a)) && !job.ids.has(side(b))) return false;
+    const A = sh.panelById.get(side(a)), B = sh.panelById.get(side(b));
+    if (!A || !B) return false;
+    const i = +a.slice(a.lastIndexOf('#') + 1), j = +b.slice(b.lastIndexOf('#') + 1);
+    const wa = sh.worldPoly(A), wb = sh.worldPoly(B);
+    return !(wa[i].distanceTo(wb[(j + 1) % wb.length]) < tol && wa[(i + 1) % wa.length].distanceTo(wb[j]) < tol);
+  });
+};
+const finish0 = W.modifyFinish;
+W.modifyFinish = function (job) {
+  job.opens = this.seamsPulledApart(job);
+  const r = finish0.call(this, job);
+  if (job.opens && job.opens.length) {
+    const gone = new Set(job.opens.map((x) => x.join('~')));
+    this.comp.seams = this.comp.seams.filter((x) => !gone.has(x.join('~')));
+    this.lastOpened = job.opens.length;
+    setTimeout(() => this.app.toast(`Reshaped; ${job.opens.length} glued seam${job.opens.length === 1 ? '' : 's'} opened, so the form is open for further changes (Undo closes ${job.opens.length === 1 ? 'it' : 'them'} again).`, 5000), 0);
+  }
+  return r;
+};
