@@ -108,9 +108,16 @@ W.previewTableRect = function () {
   const mb = new THREE.Box3();
   for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
   const sz = mb.isEmpty() ? new THREE.Vector3() : mb.getSize(new THREE.Vector3());
-  const Wm = Math.max(sz.x, sz.z, sz.y) + 2 * this.edgeLen;
-  // room for the previews beside it, from the model's size only
-  const t = { tw: Math.max(1.0, 2 * Wm + 0.45), td: Math.max(0.7, 1.5 * Wm + 0.35) };
+  // The table as it was for the model before the previews grew it, kept
+  // while the model stays the same (so the previews never chase the table).
+  const key = mb.isEmpty() ? '' : [mb.min.x, mb.min.z, mb.max.x, mb.max.z, mb.max.y].map((x) => x.toFixed(4)).join(',');
+  if (this.pvTableKey !== key || !this.pvTableSize) {
+    const Wm = Math.max(sz.x, sz.z, sz.y) + 2 * this.edgeLen;
+    const cur = this.pvItems && this.pvItems.length ? null : this.app.tableSize;
+    this.pvTableSize = cur ? { tw: cur.tw, td: cur.td } : { tw: Math.max(1.0, Wm + 0.45), td: Math.max(0.7, Wm + 0.35) };
+    this.pvTableKey = key;
+  }
+  const t = this.pvTableSize;
   this.shellGroup.updateWorldMatrix(true, false);
   surf.updateWorldMatrix(true, false);
   const m = 0.02;
@@ -321,8 +328,8 @@ W.togglePreview = function () {
     // Showing a preview leaves the camera where it is (Arrange frames everything).
     if (L) {
       this.previewSay(L, true);
-      // ... unless part of it (or the model) would be off screen: then the view is framed once
-      if (L.items.length) this.frameView?.(true);
+      // the view is framed once to show it with the model (one glide; it does not move again while idle)
+      if (L.items.length) this.frameView?.(false);
     }
   }
   this.app.notify?.();
