@@ -232,6 +232,7 @@ W.topRefold = function () {
   if (kf && this.state.mode === 'shape') {
     const comp = this.shell.pieces().find((c) => c.some((p) => kf.ids.has(p.id)));
     const res = comp ? this.extendClosure(comp) : null;
+    if (res && this.closedRestCrowded(res.placed)) return this.refoldPosed(comp, res);
     if (res) {
       // rest := the closed form; poses keep the net where it lies
       const Ms = new Map();
@@ -259,4 +260,128 @@ W.topRefold = function () {
     }
   }
   return refold0.apply(this, arguments);
+};
+
+// ------------------------------------- Refold with a flap on a closing seam
+// A new panel hinged to an edge that closes against another face in the
+// folded form puts three faces on one edge. The closed form cannot be the
+// object's rest shape then (an edge joins two faces), so the net keeps its
+// flat rest shape and folds by pose: the closing edges are glued as seams and
+// the new panel stays hinged to its edge as an open flap. If the flap would
+// collide at every turn about its hinge, nothing moves and the face in the
+// way is named.
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+W.closedRestCrowded = function (placed) {
+  const tol = this.edgeLen * 1e-4, pts = [], key = (v) => { let k = pts.findIndex((q) => q.distanceTo(v) < tol); if (k < 0) { pts.push(v); k = pts.length - 1; } return k; };
+  const count = new Map();
+  for (const c of placed.values()) for (let i = 0; i < c.length; i++) {
+    const a = key(c[i]), b = key(c[(i + 1) % c.length]);
+    const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+    count.set(k, (count.get(k) || 0) + 1);
+  }
+  return [...count.values()].some((n) => n > 2);
+};
+
+W.refoldPosed = function (comp, res) {
+  this.tools.finishAll(); this.stopAnim(); this.placing = null; this.hidePlacePreview(); this.clearDetach(false);
+  const sh = this.shell, kf = this.knownFold, tol = this.edgeLen * 1e-4;
+  const placed = new Map(res.placed);
+  // the remembered bottom face stays where it lies now
+  const known = comp.filter((p) => kf.known.has(p.id));
+  const cy = (p) => placed.get(p.id).reduce((s, v) => s + v.y, 0) / placed.get(p.id).length;
+  const root = known.reduce((b, p) => (cy(p) < cy(b) ? p : b), known[0]);
+  const G = rigidFrom(placed.get(root.id).slice(0, 3), sh.worldPoly(root).slice(0, 3));
+  const targets = () => {
+    const T = new Map();
+    for (const p of comp) T.set(p, G.clone().multiply(rigidFrom(p.verts.slice(0, 3), placed.get(p.id).slice(0, 3))));
+    return T;
+  };
+  const saved = sh.panels.map((p) => p.M.clone());
+  const restore = () => sh.panels.forEach((p, i) => p.M.copy(saved[i]));
+  const ids = new Set(comp.map((p) => p.id));
+  const lift = () => { let low = Infinity; for (const p of comp) for (const v of sh.worldPoly(p)) low = Math.min(low, v.y); return low < -tol ? -low : 0; };
+  // overlaps involving this object, with the lift applied
+  const tryPose = () => {
+    const T = targets();
+    for (const [p, m] of T) p.M.copy(m);
+    const dy = lift();
+    if (dy) { const L = new THREE.Matrix4().makeTranslation(0, dy, 0); for (const [p, m] of T) { m.premultiply(L); p.M.copy(m); } }
+    const bad = sh.overlaps().pairs.filter(([a, b]) => ids.has(a.id) || ids.has(b.id));
+    return { T, bad };
+  };
+  let pose = tryPose();
+  // a flap that collides: other turns about its hinge (outward first)
+  const loose = [...res.report.open, ...res.report.ambiguous].map((p) => comp.find((q) => q.id === p.id)).filter(Boolean);
+  for (const N of loose) {
+    if (!pose.bad.some(([a, b]) => a === N || b === N)) continue;
+    const link = N.edges.map((e, i) => ({ e, i })).find(({ e }) => e.uses.length === 2 && e.type === 'hinge' && placed.has(sh.other(e, N).id));
+    if (!link) continue;
+    const c0 = placed.get(N.id), a = c0[link.i], b = c0[(link.i + 1) % c0.length], axis = b.clone().sub(a).normalize();
+    const turn = (t) => { const R = new THREE.Matrix4().makeTranslation(a.x, a.y, a.z).multiply(new THREE.Matrix4().makeRotationAxis(axis, t)).multiply(new THREE.Matrix4().makeTranslation(-a.x, -a.y, -a.z)); return c0.map((v) => v.clone().applyMatrix4(R)); };
+    let ok = false;
+    for (const d of [90, -90, 180, 45, -45, 135, -135, 30, -30, 60, -60]) {
+      placed.set(N.id, turn(d * Math.PI / 180));
+      pose = tryPose();
+      if (!pose.bad.some(([x, y]) => x === N || y === N)) { ok = true; break; }
+    }
+    if (!ok) placed.set(N.id, c0);
+  }
+  if (!pose.bad.length) pose = tryPose();
+  restore();
+  if (pose.bad.length) {
+    const [x, y] = pose.bad[0];
+    this.blockPanels = new Set([x, y]); this.refreshStyles();
+    setTimeout(() => { this.blockPanels = null; this.refreshStyles(); }, 6000);
+    this.app.toast(`Not refolded: P${x.no} and P${y.no} would collide in the folded form at every turn tried${loose.length ? ` for ${loose.map((p) => `P${p.no}`).join(', ')} about ${loose.length === 1 ? 'its hinge' : 'their hinges'}` : ''} (red). The net stays as it is, connected.`, 7000);
+    this.app.notify?.();
+    return;
+  }
+  // edges that meet in the folded form: glued as seams once it has folded
+  const tmp = pose.T;
+  for (const [p, m] of tmp) p.M.copy(m);
+  const free = [];
+  for (const p of comp) { const w = sh.worldPoly(p); p.edges.forEach((e, i) => { if (e.uses.length === 1 || (e.uses.length === 2 && e.type === 'hinge')) free.push({ p, i, a: w[i], b: w[(i + 1) % w.length], hinged: e.uses.length === 2 }); }); }
+  const pairs = [];
+  for (let x = 0; x < free.length; x++) for (let y = x + 1; y < free.length; y++) {
+    const m = free[x], f = free[y];
+    if (m.hinged && f.hinged) continue;
+    if (m.p === f.p || (m.hinged && f.hinged)) continue;
+    if (m.p.edges[m.i] === f.p.edges[f.i]) continue;
+    if (m.a.distanceTo(f.b) < tol && m.b.distanceTo(f.a) < tol) pairs.push([{ p: m.p, i: m.i }, { p: f.p, i: f.i }]);
+  }
+  restore();
+  const before = this.snapshot();
+  const F = sh.forest();
+  const from = sh.forestAngles(F);
+  for (const [p, m] of pose.T) p.M.copy(m);
+  const ta = sh.forestAngles(F);
+  restore();
+  const to = new Map(from);
+  for (const p of comp) if (F.parent.has(p)) to.set(p, from.get(p) + wrap(ta.get(p) - from.get(p)));
+  const roots = new Map();
+  for (const r of F.roots) if (ids.has(r.id)) roots.set(r, { from: r.M.clone(), to: pose.T.get(r).clone() });
+  this.pushHistory(before);
+  const r = res.report;
+  this.lastExtend = r;
+  const flaps = loose;
+  const msg = `Refolded · ${pairs.length} seam${pairs.length === 1 ? '' : 's'} glued${flaps.length ? ` · ${flaps.map((p) => `P${p.no}`).join(', ')} stay${flaps.length === 1 ? 's' : ''} hinged as an open flap (no closing seam for ${flaps.length === 1 ? 'it' : 'them'} yet; outlined)` : ''}.`;
+  this.anim = { kind: 'forest', F, from, to, roots, t: 0, dur: 1.2, label: 'extend-fold', final: pose.T, pairs, flaps, msg };
+  this.app.notify?.();
+};
+
+const finishAnimX = W.finishAnim;
+W.finishAnim = function (a) {
+  if (!a || a.label !== 'extend-fold') return finishAnimX.call(this, a);
+  for (const [p, m] of a.final) p.M.copy(m);
+  this.updateMatrices();
+  this.afterMotion(false);
+  this.recordSeams(a.pairs);
+  const bad = a.flaps.map((p) => this.shell.panelById.get(p.id)).filter(Boolean);
+  this.flashPanels = bad.length ? new Set(bad) : null;
+  this.refreshStyles();
+  if (bad.length) { clearTimeout(this.flashPanelsTimer); this.flashPanelsTimer = setTimeout(() => { this.flashPanels = null; this.refreshStyles(); }, 6000); }
+  this.app.toast(a.msg, 7000);
+  this.app.notify?.();
+  if (typeof a.onDone === 'function') { const f = a.onDone; a.onDone = null; f(); }
 };
