@@ -52,7 +52,7 @@ W.previewFolded = function (comp) {
   const ang = sh.forestAngles(F);
   for (const [p, v] of z.x) ang.set(p, v);
   const root = comp.find((p) => !F.parent.has(p));
-  sh.applyForest(F, ang, new Map([[root, z.rootTo]]));
+  sh.applyForest(F, ang, z.rootTo instanceof Map ? z.rootTo : new Map([[root, z.rootTo || root.M.clone()]]));
   const polys = comp.map((p) => ({ id: p.id, verts: sh.worldPoly(p) }));
   const inside = sh.overlaps((a, b) => comp.includes(a) && comp.includes(b)).pairs[0];
   sh.panels.forEach((p, i) => p.M.copy(saved[i]));
