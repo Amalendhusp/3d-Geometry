@@ -319,7 +319,11 @@ W.togglePreview = function () {
     this.pvSig = '';
     const L = this.previewRefresh();
     // Showing a preview leaves the camera where it is (Arrange frames everything).
-    if (L) this.previewSay(L, true);
+    if (L) {
+      this.previewSay(L, true);
+      // ... unless part of it (or the model) would be off screen: then the view is framed once
+      if (L.items.length) this.frameView?.(true);
+    }
   }
   this.app.notify?.();
 };

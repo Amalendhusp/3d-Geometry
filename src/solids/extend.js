@@ -75,7 +75,9 @@ W.placeAt = function (ptr) {
   const key = `${plan.target.P.id}#${plan.target.i}`;
   const world = plan.verts.map((v) => v.clone().applyMatrix4(plan.M));
   const blocker = this.shell.meets([{ verts: world, normal: new THREE.Vector3(0, -1, 0) }], (p) => p === plan.target.P);
-  if (!this.placeAsk || this.placeAsk.key !== key) {
+  // An ordinary free edge with room: placed at once, as before.
+  if (!this.extendAt && !blocker) { this.placeAsk = null; this.showPlaceAsk(null); return placeAt0.call(this, ptr); }
+  if (!this.placeAsk || this.placeAsk.key !== key || blocker) {
     this.placeAsk = { key, blocker };
     this.showPlaceAsk(world, blocker, plan);
     const e = plan.target.P.edges[plan.target.i];
@@ -84,7 +86,6 @@ W.placeAt = function (ptr) {
   }
   this.placeAsk = null;
   this.showPlaceAsk(null);
-  if (blocker) { this.app.toast(`Not placed: it would overlap face P${blocker.no}.`, 4000); return false; }
   if (this.extendAt) {
     const before = this.snapshot();
     const P = this.shell.panelById.get(this.extendAt.pid);
