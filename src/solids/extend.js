@@ -27,7 +27,8 @@ W.outlineSeamNear = function (P, local, frac = 0.45) {
     const Q = sh.other(e, P), j = e.uses.find((u) => u.panel === Q).i;
     const wp = sh.worldPoly(P), wq = sh.worldPoly(Q);
     const meets = wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4;
-    if (meets && !this.restClosed(this.componentOf(P))) continue; // two faces lying together in an open net
+    // two faces lying together (side by side in a flat net, or in an open net) share the edge: occupied
+    if (meets && (sh.worldNormal(P).dot(sh.worldNormal(Q)) > 0.999 || !this.restClosed(this.componentOf(P)))) continue;
     const a = P.verts[i], b = P.verts[(i + 1) % n], ab = b.clone().sub(a);
     const t = THREE.MathUtils.clamp(local.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
     const d = a.clone().addScaledVector(ab, t).distanceTo(local);
