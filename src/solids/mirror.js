@@ -101,10 +101,14 @@ W.mirrorPlanSolid = function (hit) {
   const faces = copies.map((c) => { const v = c.verts; return { verts: v, normal: new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0])).normalize() }; });
   let low = Infinity;
   for (const f of faces) for (const v of f.verts) low = Math.min(low, v.y);
-  const below = low < -this.edgeLen * 1e-4;
+  // Reaching below the table is not a reason to refuse: the whole group (the
+  // solid and its mirror image) is lifted just enough to clear it, as it is.
+  const lift = low < -this.edgeLen * 1e-4 ? -low : 0;
   const blocker = sh.meets(faces.filter((f) => !(f.verts.length === w.length && f.verts.every((v) => w.some((u) => u.distanceTo(v) < this.edgeLen * 1e-5)))), () => false);
-  const bad = below ? 'it would reach below the table' : blocker ? `it would pass through face P${blocker.no}` : null;
-  return { kind: 'solid', P, comp, copies, faces, bad, blocker, plane: { n, c: w[0] } };
+  const bad = blocker ? `the mirror image would pass through face P${blocker.no} (red)` : null;
+  // (the preview shows it lifted; the copy itself is built where it reflects, then the whole group rises)
+  const shown = lift ? faces.map((f) => ({ verts: f.verts.map((v) => v.clone().setY(v.y + lift)), normal: f.normal })) : faces;
+  return { kind: 'solid', P, comp, copies, faces: shown, bad, blocker, lift, plane: { n, c: w[0] } };
 };
 
 // ------------------------------------------------------------- preview
@@ -151,9 +155,9 @@ W.mirrorShow = function (plan) {
   if (bar) {
     bar.hidden = false;
     $('#mirrorOk').disabled = !!plan.bad;
-    $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across edge ${plan.P.edges[plan.i].no}?` : `Mirror this solid across face P${plan.P.no}?`;
+    $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}.` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across edge ${plan.P.edges[plan.i].no}?` : `Mirror across face P${plan.P.no}?${plan.lift ? ` The group rises ${Math.round(plan.lift * 1000)} mm to clear the table.` : ''}`;
   }
-  this.app.toast(plan.bad ? `The mirror image does not fit: ${plan.bad} (red). Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}.` : `Mirror preview (green). ✓ adds it; ✕ or a tap on empty space drops it.`, 4500);
+  this.app.toast(plan.bad ? `The mirror image does not fit: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}.` : `Mirror preview (green)${plan.lift ? `, shown where it will be: the solid and its mirror image are lifted ${Math.round(plan.lift * 1000)} mm together so nothing goes below the table` : ''}. ✓ adds it; ✕ or a tap on empty space drops it.`, 5500);
 };
 
 // ---------------------------------------------------------------- commit
@@ -206,7 +210,12 @@ W.mirrorCommit = function () {
       origin = [...origins.values()][0];
     }, { defaultNet: true });
   }
-  const mine = new Set(sh.panels.filter((p) => newIds.includes(p.id)));
+  let mine = new Set(sh.panels.filter((p) => newIds.includes(p.id)));
+  if (plan.lift && mine.size) {
+    // lift the whole group (the solid and its mirror image) together
+    this.transformComponent(this.componentOf([...mine][0]), new THREE.Matrix4().makeTranslation(0, plan.lift, 0));
+    mine = new Set(sh.panels.filter((p) => newIds.includes(p.id)));
+  }
   const bad = mine.size ? this.overlapsWith(mine) : null;
   if (!mine.size || bad) {
     this.restoreSnapshot(before);

@@ -502,11 +502,16 @@ W.pvAltUse = function () {
 
 // The bar sits just under the preview on screen (inside the free area).
 W.pvAltPlace = function (force = false) {
-  const bar = $('#pvAltBar');
-  if (!bar) return;
+  // A small Alternate button beside the preview; the browsing bar only once it is tapped.
+  const full = $('#pvAltBar'), btn = $('#pvAltBtn');
+  if (!full || !btn) return;
+  const open = !!this.pvAltOpen;
+  const bar = open ? full : btn;
+  const spare = open ? btn : full;
+  if (!spare.hidden) spare.hidden = true;
   // Not while reshaping (the preview is there to follow the edit), never in VR.
   const show = this.previewIsOn() && this.pvItems && this.pvItems.length && !this.app.renderer?.xr?.isPresenting && this.app.space === 'solids' && this.state.tool !== 'modify2d' && !this.placing;
-  if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAlt = null; return; }
+  if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAlt = null; this.pvAltOpen = false; return; }
   const objs = this.shell.pieces();
   const k = Math.min(this.pvAltK || 0, Math.max(0, objs.length - 1));
   const a = this.pvAlt;
@@ -570,5 +575,6 @@ W.pushHistory = function (before) { if (this.pvAlt) this.pvAlt = null; return pu
   on('pvAltPrev', (ws) => ws.pvAltStep(-1));
   on('pvAltNext', (ws) => ws.pvAltStep(1));
   on('pvAltUse', (ws) => ws.pvAltUse());
-  on('pvAltClose', (ws) => { ws.pvAltStop(); ws.app.toast('Back to the current net.', 2000); });
+  on('pvAltClose', (ws) => { ws.pvAltStop(); ws.pvAltOpen = false; ws.pvAltPlace(true); ws.app.toast('Back to the current net.', 2000); });
+  on('pvAltBtn', (ws) => { ws.pvAltOpen = true; ws.pvAltPlace(true); ws.app.toast('Alternate: ‹ › show other nets in the preview only; Use puts the one shown in place; ✕ closes.', 4000); });
 }

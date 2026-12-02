@@ -77,6 +77,20 @@ W.artSiblings = function (id) {
       }
       if (ok) { out.push({ id: k, theta: th }); break; }
     }
+    if (out.length && out[out.length - 1].id === k) continue;
+    // A mirror image (the same shape and size, seen from outside the other
+    // way round, as the two sides of a symmetric form): reflected, then turned.
+    for (let s = 0; s < n; s++) {
+      const th = Math.atan2(B[s][1], B[s][0]) - Math.atan2(-A[0][1], A[0][0]);
+      const c = Math.cos(th), sn = Math.sin(th);
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) {
+        const x = A[i][0] * c + A[i][1] * sn, y = A[i][0] * sn - A[i][1] * c;
+        const t = B[((s - i) % n + n) % n];
+        if (Math.hypot(x - t[0], y - t[1]) > tol) ok = false;
+      }
+      if (ok) { out.push({ id: k, theta: th, flip: true }); break; }
+    }
   }
   return out;
 };
@@ -221,7 +235,7 @@ W.artDrawGhost = function (group, items) {
       const tex = this.artTextureFor(id, a);
       if (!tex) return;
       const nrm = polyNormal(w);
-      for (const o of this.artOverlay(f.frame, w, nrm, tex, this.edgeLen * 0.0016 * (it.scale || 1), 0.92)) { o.renderOrder = 6; group.add(o); }
+      for (const o of this.artOverlay(f.frame, w, nrm, tex, this.edgeLen * 0.0016 * (it.scale || 1), 1)) { o.renderOrder = 6; group.add(o); }
     });
   }
 };
@@ -258,14 +272,14 @@ W.artInside = function (fr, u, v) {
 // Add a stroke (points in the face's view frame, as drawn) to `id`, and, when
 // `all`, to every face of the same shape and size.
 W.artAddStroke = function (id, viewPts, colour, width, all) {
-  const apply = (fid, theta) => {
+  const apply = (fid, theta, flip = false) => {
     const f = this.artFace(fid);
     if (!f) return;
     const a = this.artEnsure(fid);
     const c = Math.cos(theta), s = Math.sin(theta);
     // stored coordinates of the selected face (un-turned, at its size), carried onto this face
     const p = [];
-    for (const [x, y] of src) { const q = [x * c - y * s, x * s + y * c]; p.push(q[0], q[1]); }
+    for (const [x, y0] of src) { const y = flip ? -y0 : y0; const q = [x * c - y * s, x * s + y * c]; p.push(q[0], q[1]); }
     a.s.push({ c: colour, w: width, p });
   };
   const fr0 = this.artFace(id).frame;
@@ -273,7 +287,7 @@ W.artAddStroke = function (id, viewPts, colour, width, all) {
   const src = viewPts.map(([x, y]) => fromView(a0, fr0, x, y));
   const touched = [id];
   apply(id, 0);
-  if (all) for (const sb of this.artSiblings(id)) { apply(sb.id, sb.theta); touched.push(sb.id); }
+  if (all) for (const sb of this.artSiblings(id)) { apply(sb.id, sb.theta, sb.flip); touched.push(sb.id); }
   this.artTouch(touched);
   return touched.length;
 };

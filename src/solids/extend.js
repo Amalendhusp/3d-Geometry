@@ -1,0 +1,242 @@
+// Extending a net that can already close (Shape), and folding it back.
+//  - The outline of such a net is made of seams (edges that meet when it is
+//    folded). A new panel can be attached to one: the folded form is
+//    remembered, the net's own shape is taken as it lies, and the panel is
+//    added there (first tap previews it, second tap places it; see below).
+//  - Refold folds the remembered faces back as they were, and gives each new
+//    panel the turn about its hinge at which its other edges meet edges of
+//    the form (a seam). Where two different turns would both close something
+//    it is ambiguous, and where none does it stays open: either way the panel
+//    is turned outward (never into the form), outlined, and named.
+
+import * as THREE from 'three';
+import { SolidsWorkspace } from './workspace.js';
+import { rigidFrom } from './pieces.js';
+
+const W = SolidsWorkspace.prototype;
+const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
+
+// An outline seam of panel P near `local` (rest frame): cut, shared at rest,
+// but its two faces lie apart now (an unfolded net).
+W.outlineSeamNear = function (P, local, frac = 0.45) {
+  const sh = this.shell, n = P.verts.length;
+  let best = null, bd = this.edgeLen * frac;
+  for (let i = 0; i < n; i++) {
+    const e = P.edges[i];
+    if (!e || e.uses.length !== 2 || e.type === 'hinge') continue;
+    const Q = sh.other(e, P), j = e.uses.find((u) => u.panel === Q).i;
+    const wp = sh.worldPoly(P), wq = sh.worldPoly(Q);
+    if (wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4) continue; // still meets: not on the outline
+    const a = P.verts[i], b = P.verts[(i + 1) % n], ab = b.clone().sub(a);
+    const t = THREE.MathUtils.clamp(local.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
+    const d = a.clone().addScaledVector(ab, t).distanceTo(local);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+};
+
+const free0 = W.freeEdgeNear;
+W.freeEdgeNear = function (P, local, frac = 0.45) {
+  const i = free0.call(this, P, local, frac);
+  if (i !== null || this.state.mode !== 'shape' || !this.placing) return i;
+  const j = this.outlineSeamNear(P, local, frac);
+  if (j === null) return null;
+  this.extendAt = { pid: P.id, i: j };
+  return j;
+};
+
+// Take the object's net shape as it lies (rest = flat, poses = identity),
+// remembering its folded form for Refold.
+W.openForExtend = function (P) {
+  const comp = this.componentOf(P);
+  const ids = new Set(comp.map((p) => p.id));
+  const known = new Map(comp.map((p) => [p.id, p.verts.map((v) => v.clone())]));
+  this.rebuildKeep((st) => {
+    for (const p of comp) {
+      const pc = this.comp.piece(p.solidId);
+      if (pc) pc.verts = this.shell.worldPoly(p);
+      st.M.set(p.id, new THREE.Matrix4());
+    }
+  });
+  this.knownFold = { ids, known };
+  return true;
+};
+
+// Placement: a tap near an edge previews the panel (green, or red with the
+// face in the way outlined) and which edge it goes on; a second tap on the
+// same edge places it.
+const placeAt0 = W.placeAt;
+W.placeAt = function (ptr) {
+  if (this.state.mode !== 'shape' || !this.placing || this.placing.kind !== 'shape' || ptr.kind !== 'screen') return placeAt0.call(this, ptr);
+  const hit = ptr.pick();
+  this.extendAt = null;
+  const plan = this.planPlacement(ptr, hit);
+  if (!plan || plan.error || !plan.target) { this.placeAsk = null; this.showPlaceAsk(null); return placeAt0.call(this, ptr); }
+  const key = `${plan.target.P.id}#${plan.target.i}`;
+  const world = plan.verts.map((v) => v.clone().applyMatrix4(plan.M));
+  const blocker = this.shell.meets([{ verts: world, normal: new THREE.Vector3(0, -1, 0) }], (p) => p === plan.target.P);
+  if (!this.placeAsk || this.placeAsk.key !== key) {
+    this.placeAsk = { key, blocker };
+    this.showPlaceAsk(world, blocker, plan);
+    const e = plan.target.P.edges[plan.target.i];
+    this.app.toast(blocker ? `A ${plan.shp.name.toLowerCase()} on edge ${e.no} of P${plan.target.P.no} would overlap face P${blocker.no} (red). Try another edge.` : `${plan.shp.name} on edge ${e.no} of P${plan.target.P.no} (green, the edge in orange)${this.extendAt ? ': this net closes now, so adding here takes the net as it lies; Refold folds it back' : ''}. Tap again to place it.`, 5000);
+    return false;
+  }
+  this.placeAsk = null;
+  this.showPlaceAsk(null);
+  if (blocker) { this.app.toast(`Not placed: it would overlap face P${blocker.no}.`, 4000); return false; }
+  if (this.extendAt) {
+    const before = this.snapshot();
+    const P = this.shell.panelById.get(this.extendAt.pid);
+    this.openForExtend(P);
+    const ok = placeAt0.call(this, ptr);
+    if (!ok) { this.restoreSnapshot(before); this.knownFold = null; return false; }
+    // one Undo step for both
+    this.history.splice(this.history.length - 1, 1);
+    this.history[this.history.length - 1] = before;
+    return true;
+  }
+  return placeAt0.call(this, ptr);
+};
+
+W.showPlaceAsk = function (world, blocker, plan) {
+  if (this.placeAskMesh) { this.shellGroup.remove(this.placeAskMesh); this.placeAskMesh.traverse((o) => o.geometry && o.geometry.dispose()); this.placeAskMesh = null; }
+  this.blockPanels = blocker ? new Set([blocker]) : null;
+  this.refreshStyles?.();
+  if (!world) return;
+  const g = new THREE.Group(); g.userData.ui = true;
+  const pos = [];
+  for (let i = 1; i < world.length - 1; i++) for (const v of [world[0], world[i], world[i + 1]]) pos.push(v.x, v.y + this.edgeLen * 0.004, v.z);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: blocker ? '#ff5a4a' : '#36d98a', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
+  m.renderOrder = 10; m.raycast = () => {}; g.add(m);
+  const P = plan.target.P, w = this.shell.worldPoly(P), i = plan.target.i;
+  const edge = new THREE.Line(new THREE.BufferGeometry().setFromPoints([w[i], w[(i + 1) % w.length]].map((v) => v.clone().add(new THREE.Vector3(0, this.edgeLen * 0.01, 0)))), new THREE.LineBasicMaterial({ color: '#f28c28', depthTest: false }));
+  edge.renderOrder = 12; edge.raycast = () => {}; g.add(edge);
+  g.raycast = () => {};
+  this.shellGroup.add(g);
+  this.placeAskMesh = g;
+};
+const hide0 = W.hidePlacePreview;
+W.hidePlacePreview = function () { if (!this.placing) { this.placeAsk = null; this.showPlaceAsk && this.placeAskMesh && this.showPlaceAsk(null); } return hide0.call(this); };
+
+// ------------------------------------------------------------------ Refold
+
+// Closed-frame corners for every panel of the object: the remembered ones as
+// they were, each new one turned about its hinge to where its edges meet the form.
+W.extendClosure = function (comp) {
+  const kf = this.knownFold, sh = this.shell;
+  const tol = this.edgeLen * 1e-4;
+  const placed = new Map();        // id -> closed corners
+  const F = new Map();             // id -> rigid map flat rest -> closed
+  for (const p of comp) if (kf.known.has(p.id)) { const c = kf.known.get(p.id); placed.set(p.id, c); F.set(p.id, rigidFrom(p.verts.slice(0, 3), c.slice(0, 3))); }
+  if (!placed.size) return null;
+  const centre = new THREE.Vector3(); let cnt = 0;
+  for (const c of placed.values()) for (const v of c) { centre.add(v); cnt++; }
+  centre.divideScalar(cnt);
+  const report = { joined: 0, ambiguous: [], open: [] };
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const N of comp) {
+      if (placed.has(N.id)) continue;
+      const link = N.edges.map((e, i) => ({ e, i })).find(({ e }) => e.uses.length === 2 && e.type === 'hinge' && placed.has(sh.other(e, N).id));
+      if (!link) continue;
+      const Q = sh.other(link.e, N);
+      const T = F.get(Q.id);
+      const flat = N.verts.map((v) => v.clone().applyMatrix4(T));            // coplanar with Q in the closed frame
+      const n = flat.length, a = flat[link.i], b = flat[(link.i + 1) % n];
+      const axis = b.clone().sub(a).normalize();
+      const rot = (t) => new THREE.Matrix4().makeTranslation(a.x, a.y, a.z).multiply(new THREE.Matrix4().makeRotationAxis(axis, t)).multiply(new THREE.Matrix4().makeTranslation(-a.x, -a.y, -a.z));
+      // candidate turns: a corner of N landing on a corner of the form
+      const corners = []; for (const c of placed.values()) for (const v of c) corners.push(v);
+      const cands = [];
+      const radial = (v) => { const d = v.clone().sub(a); const ax = d.dot(axis); return { ax, r: d.addScaledVector(axis, -ax) }; };
+      for (let k = 0; k < n; k++) {
+        if (k === link.i || k === (link.i + 1) % n) continue;
+        const pk = radial(flat[k]);
+        if (pk.r.length() < tol) continue;
+        for (const q of corners) {
+          const qk = radial(q);
+          if (Math.abs(pk.ax - qk.ax) > tol || Math.abs(pk.r.length() - qk.r.length()) > tol) continue;
+          const t = Math.atan2(axis.dot(pk.r.clone().cross(qk.r)), pk.r.dot(qk.r));
+          if (Math.abs(t) < 1e-6) continue;
+          if (!cands.some((x) => Math.abs(x - t) < 1e-5)) cands.push(t);
+        }
+      }
+      // score: edges of N (other than the hinge) lying on edges of the form
+      const edgesOf = []; for (const c of placed.values()) for (let i = 0; i < c.length; i++) edgesOf.push([c[i], c[(i + 1) % c.length]]);
+      const score = (t) => {
+        const R = rot(t), w = flat.map((v) => v.clone().applyMatrix4(R));
+        let s = 0;
+        for (let k = 0; k < n; k++) {
+          if (k === link.i) continue;
+          const u = w[k], v = w[(k + 1) % n];
+          if (edgesOf.some(([x, y]) => (x.distanceTo(u) < tol && y.distanceTo(v) < tol) || (x.distanceTo(v) < tol && y.distanceTo(u) < tol))) s++;
+        }
+        return s;
+      };
+      // never onto a face of the form or into it: the panel's middle must not
+      // lie on another face, nor inside the remembered (convex) form
+      const kfaces = [...kf.known.values()].map((c) => { const m = c.reduce((s, v) => s.add(v), new THREE.Vector3()).divideScalar(c.length); const nn = new THREE.Vector3().subVectors(c[1], c[0]).cross(new THREE.Vector3().subVectors(c[2], c[0])).normalize(); if (nn.dot(m.clone().sub(centre)) < 0) nn.negate(); return { c, m, nn }; });
+      const valid = (t) => {
+        const R = rot(t); const mid = flat.reduce((s2, v) => s2.add(v.clone().applyMatrix4(R)), new THREE.Vector3()).divideScalar(n);
+        if (kfaces.every((f) => mid.clone().sub(f.m).dot(f.nn) < -tol)) return false;                         // inside
+        for (const f of kfaces) if (Math.abs(mid.clone().sub(f.m).dot(f.nn)) < tol && mid.distanceTo(f.m) < this.edgeLen * 0.5) return false;   // lying on a face
+        return true;
+      };
+      const scored = cands.filter(valid).map((t) => ({ t, s: score(t) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s);
+      let t;
+      const best = scored[0];
+      const ties = best ? scored.filter((x) => x.s === best.s && Math.abs(x.t - best.t) > 1e-4) : [];
+      const outward = () => {
+        // never into the form: of a quarter turn either way (or flat), the one whose middle is farthest out
+        let bt = 0, bd = -1;
+        for (const c of [Math.PI / 2, -Math.PI / 2, 0]) { const R = rot(c); const m = flat.reduce((s, v) => s.add(v.clone().applyMatrix4(R)), new THREE.Vector3()).divideScalar(n); const d = m.distanceTo(centre); if (d > bd + 1e-9) { bd = d; bt = c; } }
+        return bt;
+      };
+      if (best && !ties.length) { t = best.t; report.joined += best.s; } else if (best) { t = outward(); report.ambiguous.push(N); } else { t = outward(); report.open.push(N); }
+      const closed = flat.map((v) => v.clone().applyMatrix4(rot(t)));
+      placed.set(N.id, closed);
+      F.set(N.id, rigidFrom(N.verts.slice(0, 3), closed.slice(0, 3)));
+      progress = true;
+    }
+  }
+  if (placed.size !== comp.length) return null;
+  return { placed, report };
+};
+
+const refold0 = W.topRefold;
+W.topRefold = function () {
+  const kf = this.knownFold;
+  if (kf && this.state.mode === 'shape') {
+    const comp = this.shell.pieces().find((c) => c.some((p) => kf.ids.has(p.id)));
+    const res = comp ? this.extendClosure(comp) : null;
+    if (res) {
+      // rest := the closed form; poses keep the net where it lies
+      const Ms = new Map();
+      for (const p of comp) {
+        const c = res.placed.get(p.id);
+        const T = rigidFrom(c.slice(0, 3), p.verts.slice(0, 3));      // closed -> flat rest
+        Ms.set(p.id, p.M.clone().multiply(T));
+      }
+      this.rebuildKeep((st) => {
+        for (const p of comp) { const pc = this.comp.piece(p.solidId); if (pc) pc.verts = res.placed.get(p.id).map((v) => v.clone()); const m = Ms.get(p.id); st.M.set(p.id, isIdentity(m) ? new THREE.Matrix4() : m); }
+      });
+      this.knownFold = null;
+      const r = res.report;
+      this.lastExtend = r;
+      const out = refold0.apply(this, arguments);
+      const bad = [...r.ambiguous, ...r.open].map((p) => this.shell.panelById.get(p.id)).filter(Boolean);
+      const say = () => {
+        this.flashPanels = new Set(bad); this.refreshStyles();
+        clearTimeout(this.flashPanelsTimer); this.flashPanelsTimer = setTimeout(() => { this.flashPanels = null; this.refreshStyles(); }, 6000);
+        this.app.toast(`Refolded. ${r.ambiguous.length ? `Ambiguous: ${r.ambiguous.map((p) => `P${p.no}`).join(', ')} could close more than one way` : ''}${r.ambiguous.length && r.open.length ? '; ' : ''}${r.open.length ? `open: the edges of ${r.open.map((p) => `P${p.no}`).join(', ')} meet no seam yet` : ''} (outlined; turned outward, never into the form).`, 7000);
+      };
+      // said once the fold has finished (its own message comes then too)
+      if (bad.length) { if (this.anim) { const prev = this.anim.onDone; this.anim.onDone = () => { if (typeof prev === 'function') prev(); say(); }; } else say(); }
+      return out;
+    }
+  }
+  return refold0.apply(this, arguments);
+};

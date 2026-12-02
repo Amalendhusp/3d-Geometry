@@ -101,8 +101,16 @@ W.previewCache = new Map();
 
 // The table top, as a box in the shell's frame (x and z).
 W.previewTableRect = function () {
-  const surf = this.app.surface, t = this.app.tableSize;
-  if (!surf || !t) return null;
+  const surf = this.app.surface;
+  if (!surf || !this.app.tableSize) return null;
+  // The table the model alone needs (the real table also grows to hold the
+  // previews; using that here would move the previews every time it grows).
+  const mb = new THREE.Box3();
+  for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
+  const sz = mb.isEmpty() ? new THREE.Vector3() : mb.getSize(new THREE.Vector3());
+  const Wm = Math.max(sz.x, sz.z, sz.y) + 2 * this.edgeLen;
+  // room for the previews beside it, from the model's size only
+  const t = { tw: Math.max(1.0, 2 * Wm + 0.45), td: Math.max(0.7, 1.5 * Wm + 0.35) };
   this.shellGroup.updateWorldMatrix(true, false);
   surf.updateWorldMatrix(true, false);
   const m = 0.02;
@@ -310,7 +318,8 @@ W.togglePreview = function () {
   } else {
     this.pvSig = '';
     const L = this.previewRefresh();
-    if (L) { this.previewSay(L, true); if (L.items.length) this.frameView?.(false); }
+    // Showing a preview leaves the camera where it is (Arrange frames everything).
+    if (L) this.previewSay(L, true);
   }
   this.app.notify?.();
 };
