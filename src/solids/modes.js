@@ -28,7 +28,7 @@ export const MODE_TOOLS = {
     { key: 'remove', name: 'Remove', tip: 'Tap a face to remove it, or the edge between two faces to merge them' },
     { key: 'move', name: 'Move', tip: 'Drag a shape or net to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge' },
     { key: 'rotate', name: 'Rotate', tip: 'Drag a piece to turn it as a whole; its connections and folds stay' },
-    { key: 'fold', name: 'Fold', tip: 'Drag a panel to swing it about its hinge; free edges coming together light up, and close enough they snap together (a neighbouring panel turns to meet it if needed)' },
+    { key: 'fold', name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },
     { key: 'cut', name: 'Cut & Join', tip: 'Pull a face away from a hinge to cut it (the hinge on the side you pull from; one hinge per drag, and pulling it back onto its edge keeps it); drag a loose piece, or a part you pull off, to a matching free edge to join it with a hinge. A tap on a hinge cuts it' },
     { key: 'mirror', name: 'Mirror', tip: 'Not yet available: reflect a shape or group across a tapped edge, with a preview first (a later stage)', later: true },
     { key: 'preview', name: '3D', tip: 'Show or hide a translucent preview of the net’s folded form beside it (read-only; it follows your edits)' },
@@ -1367,173 +1367,7 @@ W.previewPlacement = function (ptr, hit) {
 
 W.isSeamed = function (P, i) { const k = `${P.id}#${i}`; return this.comp.seams.some(([a, b]) => a === k || b === k); };
 
-// Free edges of the moving side that can meet free edges of the rest of
-// the object by turning the hinge: the turn that makes them meet, if it is
-// close to the current one.
-W.findFoldSnap = function (plan) {
-  const sh = this.shell;
-  const moving = new Set(plan.moving);
-  const comp = this.componentOf(plan.P);
-  const mov = [], fix = [];
-  for (const p of comp) {
-    p.edges.forEach((e, i) => {
-      if (e.uses.length !== 1 || this.isSeamed(p, i)) return;
-      (moving.has(p) ? mov : fix).push({ p, i });
-    });
-  }
-  if (!mov.length || !fix.length) return null;
-  const { a, u } = sh.axis(plan.e, plan.P);
-  const A = a.clone().applyMatrix4(plan.Q.M), U = u.clone().transformDirection(plan.Q.M).normalize();
-  const L = this.edgeLen, tol = L * 1e-5;
-  const ends = (x) => { const w = sh.worldPoly(x.p); return [w[x.i], w[(x.i + 1) % w.length]]; };
-  const turn = (X, Y) => {
-    const rx = X.clone().sub(A), ry = Y.clone().sub(A);
-    const hx = rx.dot(U), hy = ry.dot(U);
-    if (Math.abs(hx - hy) > tol) return null;
-    rx.addScaledVector(U, -hx); ry.addScaledVector(U, -hy);
-    const lx = rx.length(), ly = ry.length();
-    if (Math.abs(lx - ly) > tol) return null;
-    if (lx < tol) return 'any';
-    return Math.atan2(new THREE.Vector3().crossVectors(rx, ry).dot(U), rx.dot(ry));
-  };
-  let best = null;
-  for (const m of mov) {
-    const [m0, m1] = ends(m);
-    for (const f of fix) {
-      const [f0, f1] = ends(f);
-      if (Math.abs(m0.distanceTo(m1) - f0.distanceTo(f1)) > tol) continue;
-      const d1 = turn(m0, f1), d2 = turn(m1, f0);
-      if (d1 === null || d2 === null || (d1 === 'any' && d2 === 'any')) continue;
-      const d = d1 === 'any' ? d2 : d1;
-      if (d1 !== 'any' && d2 !== 'any' && Math.abs(wrapAngle(d1 - d2)) > 1e-6) continue;
-      if (Math.abs(d) > rad(15)) continue;
-      if (!best || Math.abs(d) < Math.abs(best.delta)) best = { delta: d };
-    }
-  }
-  return best;
-};
-
-// Free edges of the moving side lying exactly on free edges of the rest.
-W.meetingEdges = function (plan) {
-  const sh = this.shell;
-  const moving = new Set(plan.moving);
-  const comp = this.componentOf(plan.P);
-  const mov = [], fix = [];
-  for (const p of comp) p.edges.forEach((e, i) => { if (e.uses.length === 1 && !this.isSeamed(p, i)) (moving.has(p) ? mov : fix).push({ p, i }); });
-  const tol = this.edgeLen * 1e-6;
-  const out = [];
-  for (const m of mov) {
-    const wm = sh.worldPoly(m.p), m0 = wm[m.i], m1 = wm[(m.i + 1) % wm.length];
-    for (const f of fix) {
-      const wf = sh.worldPoly(f.p), f0 = wf[f.i], f1 = wf[(f.i + 1) % wf.length];
-      if (m0.distanceTo(f1) < tol && m1.distanceTo(f0) < tol) out.push([m, f]);
-    }
-  }
-  return out;
-};
-
-// Free edges of the moving side and of the rest of the object that are the
-// same length, with their ends `reach` or closer (the pairs that could
-// meet), nearest first.
-W.approachingEdges = function (plan, reach) {
-  const sh = this.shell;
-  const moving = new Set(plan.moving);
-  const comp = this.componentOf(plan.P);
-  const mov = [], fix = [];
-  for (const p of comp) p.edges.forEach((e, i) => { if (e.uses.length === 1 && !this.isSeamed(p, i)) (moving.has(p) ? mov : fix).push({ p, i }); });
-  const L = this.edgeLen;
-  const out = [];
-  for (const m of mov) {
-    const wm = sh.worldPoly(m.p), m0 = wm[m.i], m1 = wm[(m.i + 1) % wm.length];
-    for (const f of fix) {
-      const wf = sh.worldPoly(f.p), f0 = wf[f.i], f1 = wf[(f.i + 1) % wf.length];
-      if (Math.abs(m0.distanceTo(m1) - f0.distanceTo(f1)) > L * 1e-4) continue;
-      const d = Math.max(m0.distanceTo(f1), m1.distanceTo(f0));
-      if (d <= reach) out.push({ m, f, d });
-    }
-  }
-  return out.sort((a, b) => a.d - b.d);
-};
-
-// The neighbouring panel's own hinge, if turning it moves only that panel's
-// side (not the panel being folded, not what it hangs from, nothing glued).
-W.partnerPlan = function (B, plan) {
-  const sh = this.shell;
-  const moving = new Set(plan.moving);
-  let best = null;
-  for (const e of B.edges) {
-    if (e.type !== 'hinge' || !e.shared) continue;
-    const pl = sh.plan(B, e, 'group');
-    if (pl.error || pl.moving.some((p) => moving.has(p) || p === plan.Q)) continue;
-    const ids = new Set(pl.moving.map((p) => p.id));
-    if (this.comp.seams.some(([a, b]) => ids.has(a.split('#')[0]) !== ids.has(b.split('#')[0]))) continue;
-    if (!best || pl.moving.length < best.moving.length) best = pl;
-  }
-  return best;
-};
-
-// Two panels closing on each other (two roof panels, say): turn the
-// folded panel and its neighbour's hinge together so their edges meet.
-W.findPairSnap = function (plan) {
-  const sh = this.shell;
-  const L = this.edgeLen;
-  const cands = this.approachingEdges(plan, L * 0.75);
-  const a0 = sh.angle(plan.e, plan.P, plan.Q);
-  for (const { m, f } of cands.slice(0, 4)) {
-    const pB = this.partnerPlan(f.p, plan);
-    if (!pB) continue;
-    const b0 = sh.angle(pB.e, pB.P, pB.Q);
-    const pose = (x) => { sh.setAngle(plan, x[0]); sh.setAngle(pB, x[1]); };
-    const resid = () => {
-      const wm = sh.worldPoly(m.p), wf = sh.worldPoly(f.p);
-      const d0 = wm[m.i].clone().sub(wf[(f.i + 1) % wf.length]).divideScalar(L), d1 = wm[(m.i + 1) % wm.length].clone().sub(wf[f.i]).divideScalar(L);
-      return [d0.x, d0.y, d0.z, d1.x, d1.y, d1.z];
-    };
-    const jac = () => {
-      const r0 = resid(), x = [sh.angle(plan.e, plan.P, plan.Q), sh.angle(pB.e, pB.P, pB.Q)], J = [];
-      for (let k = 0; k < 2; k++) { const xk = x.slice(); xk[k] += 1e-7; pose(xk); J.push(resid().map((v, i) => (v - r0[i]) / 1e-7)); pose(x); }
-      return J;
-    };
-    const r = solveAngles([a0, b0], pose, resid, jac, { iters: 40, tol: 1e-11 });
-    // Close enough: this fold is within 12° of where the edges meet (the
-    // neighbour may turn further to meet it).
-    const ok = r.err < 1e-8 && Math.abs(wrapAngle(r.x[0] - a0)) < rad(12) && Math.abs(wrapAngle(r.x[1] - b0)) < rad(60);
-    if (ok) {
-      const group = new Set(this.componentOf(plan.P));
-      if (!sh.overlaps((x, y) => group.has(x) && group.has(y)).pairs.length) return { plan: pB, orig: b0, a: r.x[0], b: r.x[1] };
-    }
-    pose([a0, b0]);
-  }
-  return null;
-};
-
-// Called after each step of a fold drag (Fold tool): edges that come close
-// light up; close enough, they snap together (turning this hinge alone,
-// or with the neighbour's hinge when two panels close on each other).
-W.foldSnapStep = function (s) {
-  if (!s || !s.plan) return;
-  const sh = this.shell;
-  // The neighbour turned in the last step goes back first.
-  if (this.partner) { if (this.partner.of === s.plan) sh.setAngle(this.partner.plan, this.partner.orig); this.partner = null; this.updateMatrices(); }
-  let snap = this.findFoldSnap(s.plan);
-  if (snap) sh.setAngle(s.plan, sh.angle(s.plan.e, s.plan.P, s.plan.Q) + snap.delta);
-  else {
-    const two = this.findPairSnap(s.plan);
-    if (two) { this.partner = { of: s.plan, plan: two.plan, orig: two.orig }; snap = two; }
-  }
-  if (snap) { this.updateMatrices(); this.checkOverlaps(); }
-  const meet = snap ? this.meetingEdges(s.plan) : [];
-  if (!meet.length && this.partner) { sh.setAngle(this.partner.plan, this.partner.orig); this.partner = null; this.updateMatrices(); this.checkOverlaps(); }
-  this.foldSnap = meet.length ? { plan: s.plan, pairs: meet, partner: this.partner } : null;
-  this.snapEdges = new Set(meet.flatMap(([m, f]) => [m.p.edges[m.i], f.p.edges[f.i]]));
-  this.nearEdges = meet.length ? null : new Set(this.approachingEdges(s.plan, this.edgeLen * 0.75).flatMap(({ m, f }) => [m.p.edges[m.i], f.p.edges[f.i]]));
-  if (this.nearEdges && !this.nearEdges.size) this.nearEdges = null;
-  this.refreshStyles();
-  if (meet.length) {
-    const at = s.plan.P.centroid.clone().applyMatrix4(s.plan.P.M);
-    this.setTag(`${meet.length} edge${meet.length === 1 ? ' meets' : 's meet'}${this.partner ? ` (P${this.partner.plan.P.no} turns to meet it)` : ''} · release to join`, this.shellGroup.localToWorld(at));
-  } else if (this.nearEdges) this.setTag('Edges coming together: keep folding to meet');
-};
+// Closing seams while folding by hand (Fold tool): see foldclose.js.
 
 // Pairs of "panel id#edge" that were glued, kept (once each) as partners.
 W.rememberPartners = function (pairs) {
@@ -1596,7 +1430,7 @@ W.checkClosure = function (P) {
 
 // Least squares over hinge angles (Levenberg-Marquardt). `pose(x)` poses
 // the panels; `resid()` gives the residual vector at the current pose.
-function solveAngles(x0, pose, resid, jac, { iters = 80, tol = 1e-10, maxStep = Infinity } = {}) {
+export function solveAngles(x0, pose, resid, jac, { iters = 80, tol = 1e-10, maxStep = Infinity } = {}) {
   const n = x0.length;
   let x = x0.slice();
   pose(x);
@@ -3536,28 +3370,6 @@ T.beginCutJoinShape = function (ptr, hit) {
   };
 };
 
-// Fold tool: snapping during the swing, seams on release, closure check.
-const swingTo0 = T.swingTo;
-T.swingTo = function (s, p) {
-  swingTo0.call(this, s, p);
-  if (this.ws.state.mode === 'shape') this.ws.foldSnapStep(s);
-};
-
-const endTurn0 = W.endTurn;
-W.endTurn = function (plan, snap = true) {
-  const fs = this.foldSnap && this.foldSnap.plan === plan ? this.foldSnap : null;
-  this.foldSnap = null;
-  this.snapEdges = null;
-  this.nearEdges = null;
-  this.partner = null;
-  if (!fs) { endTurn0.call(this, plan, snap); return; }
-  this.recordSeams(fs.pairs);
-  endTurn0.call(this, plan, false);
-  this.hideTag();
-  const P = plan.P;
-  if (!this.checkClosure(P)) this.app.toast(`${fs.pairs.length} edge${fs.pairs.length === 1 ? '' : 's'} joined. ${this.componentOf(P).some((p) => p.edges.some((e, i) => e.uses.length === 1 && !this.isSeamed(p, i))) ? 'Keep folding to close the form.' : ''}`.trim());
-};
-
 // A glued (seamed) panel only moves together with what it is glued to.
 const beginTurn0 = W.beginTurn;
 W.beginTurn = function () {
@@ -3597,8 +3409,6 @@ W.toggleEdge = function (e) {
 const edgeStyle0 = W.edgeStyle;
 W.edgeStyle = function (p, e, okEdges) {
   if (this.snapEdges && this.snapEdges.has(e)) return { color: this.snapBad ? '#e0452b' : '#36d98a', w: this.edgeLen * 0.022 * 2.6 };
-  // Fold: free edges coming together.
-  if (this.nearEdges && this.nearEdges.has(e)) return { color: '#f0b44c', w: this.edgeLen * 0.022 * 2.2 };
   // Info → Last Refold: the edges a row names.
   if (this.refoldEdges && this.refoldEdges.has(e)) return { color: '#ff8a1f', w: this.edgeLen * 0.022 * 3 };
   // Move: the join where the chosen part comes away.

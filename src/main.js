@@ -22,6 +22,7 @@ import './solids/gallery.js';
 import './solids/import3d.js';
 import './solids/extend.js';
 import './solids/altcustom.js';
+import './solids/foldclose.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
