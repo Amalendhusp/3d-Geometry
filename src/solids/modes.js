@@ -499,6 +499,8 @@ W.unfoldComps = function (comps) {
   }
   const n = comps.length;
   const flatIds = new Set(comps.flat().map((p) => p.id));
+  // glued seams come apart; they are remembered as partners for Refold
+  this.rememberPartners(this.comp.seams.filter(([a, b]) => flatIds.has(a.split('#')[0]) || flatIds.has(b.split('#')[0])));
   this.comp.seams = this.comp.seams.filter(([a, b]) => !flatIds.has(a.split('#')[0]) && !flatIds.has(b.split('#')[0]));
   const self = plan.self.length ? ` ${plan.self.length} face pair${plan.self.length === 1 ? ' overlaps' : 's overlap'} in the flat layout (red): see Error.` : '';
   this.runPlan(plan, `Laid ${n} object${n === 1 ? '' : 's'} flat (${plan.pieces} piece${plan.pieces === 1 ? '' : 's'}, every face face down on the surface).${self}`, { kind: 'flat', ids: new Set(comps.flat().map((p) => p.id)) });
@@ -927,6 +929,7 @@ W.applyAlternate = function (comp, r, opts = {}) {
     if (r.closed) {
       for (const p of comp) { const pc = this.comp.piece(p.solidId); if (pc && r.closed.get(p.id)) pc.verts = r.closed.get(p.id).map((v) => v.clone()); }
       this.comp.seams = this.comp.seams.filter(([a, b]) => !ids.has(a.slice(0, a.lastIndexOf('#'))) && !ids.has(b.slice(0, b.lastIndexOf('#'))));
+      this.comp.partners = this.comp.partners.filter(([a, b]) => !ids.has(a.slice(0, a.lastIndexOf('#'))) && !ids.has(b.slice(0, b.lastIndexOf('#'))));
     }
     for (const k of [...st.edges.keys()]) if (k.split('|').some((u) => ids.has(u.slice(0, u.lastIndexOf('#'))))) st.edges.delete(k);
     for (const [id, m] of Ms) st.M.set(id, isIdentity(m) ? new THREE.Matrix4() : m);
@@ -1532,6 +1535,13 @@ W.foldSnapStep = function (s) {
   } else if (this.nearEdges) this.setTag('Edges coming together: keep folding to meet');
 };
 
+// Pairs of "panel id#edge" that were glued, kept (once each) as partners.
+W.rememberPartners = function (pairs) {
+  const k = ([a, b]) => [a, b].sort().join('~');
+  const have = new Set(this.comp.partners.map(k));
+  for (const x of pairs) if (!have.has(k(x))) { this.comp.partners.push(x.slice()); have.add(k(x)); }
+};
+
 W.recordSeams = function (pairs) {
   for (const [m, f] of pairs) {
     const a = `${m.p.id}#${m.i}`, b = `${f.p.id}#${f.i}`;
@@ -1549,7 +1559,7 @@ W.checkClosure = function (P) {
   for (const p of comp) {
     for (let i = 0; i < p.edges.length; i++) {
       const e = p.edges[i];
-      if (e.uses.length >= 2) { if (!sh.intact(e)) return false; } else if (!this.isSeamed(p, i)) return false;
+      if (e.uses.length >= 2) { if (!sh.intact(e) && !this.isSeamed(p, i)) return false; } else if (!this.isSeamed(p, i)) return false;
     }
   }
   const group = new Set(comp);
@@ -1566,6 +1576,7 @@ W.checkClosure = function (P) {
   this.rebuildKeep(() => {
     for (const p of comp) this.comp.piece(p.solidId).verts = world.get(p.id);
     this.comp.seams = this.comp.seams.filter(([a, b]) => !ids.has(a.split('#')[0]) && !ids.has(b.split('#')[0]));
+    this.comp.partners = this.comp.partners.filter(([a, b]) => !ids.has(a.split('#')[0]) && !ids.has(b.split('#')[0]));
   }, { after: () => { for (const p of sh.panels) if (ids.has(p.id)) p.M.identity(); } });
   this.app.toast(`Closed: ${comp.length} faces fold into a closed form (${(vol * 1e6).toFixed(0)} cm³ inside). Solid (3D) works with it as a solid; Unfold opens it again.`, 7000);
   return true;
@@ -1736,7 +1747,10 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
     return { ok: false, ...last };
   };
   const pid = (h1, h2) => [`${h1.p.id}#${h1.i}`, `${h2.p.id}#${h2.i}`].sort().join('|');
-  const run = (largestFirst, forbid = new Set()) => {
+  // Remembered partners (edges glued before the object was unfolded or opened)
+  const partnerOf = new Map();
+  for (const [a, b] of this.comp.partners || []) { partnerOf.set(a, b); partnerOf.set(b, a); }
+  const run = (largestFirst, forbid = new Set(), saddleFirst = false) => {
     // corner classes
     const par = new Map();
     const key = (p, j) => `${p.id}:${(j + p.verts.length) % p.verts.length}`;
@@ -1759,16 +1773,42 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
       for (const p of comp) for (let j = 0; j < p.verts.length; j++) { const c = at(key(p, j)); c.sum += this.cornerAngle(p, j); c.count++; c.panels.add(p.id); }
       for (const h of half) if (!h.done) { at(key(h.p, h.i + 1)).ins.push(h); at(key(h.p, h.i)).outs.push(h); }
       let best = null;
-      // Two sides of a cut edge: they belong together.
+      // Edges remembered as partners (they were glued before) come first:
+      // they win over two edges that only happen to lie side by side in the flat net.
+      if (partnerOf.size) {
+        for (const h of half) {
+          if (h.done) continue;
+          const want = partnerOf.get(`${h.p.id}#${h.i}`);
+          const o = want && half.find((x) => x !== h && !x.done && `${x.p.id}#${x.i}` === want);
+          if (!o || tried.has(pid(h, o))) continue;
+          if (forbid.has(pid(h, o))) { tried.set(pid(h, o), { h1: h, h2: o, why: 'blocks' }); continue; }
+          if (Math.abs(h.len - o.len) > L * 1e-4) { tried.set(pid(h, o), { h1: h, h2: o, why: 'length', a: h.len, b: o.len }); continue; }
+          best = { h1: h, h2: o, partner: true }; break;
+        }
+      }
+      // Two sides of a cut edge: they belong together, where the cut is an
+      // edge of the 3D form the object remembers. In a net that remembers
+      // only its flat shape, two edges lying side by side there (a square
+      // put where a removed face was, or beside the next face) are not
+      // joined: they meet only if a corner brings them together.
       for (const h of half) {
+        if (best || !rest) break;
         if (h.done || !h.cut) continue;
+        // an edge with a remembered partner elsewhere only lies beside this one in the flat net
+        if (partnerOf.has(`${h.p.id}#${h.i}`)) continue;
         const o = half.find((x) => x !== h && !x.done && x.cut === h.cut);
+        if (o && partnerOf.has(`${o.p.id}#${o.i}`)) continue;
         if (o && !tried.has(pid(h, o))) {
           if (forbid.has(pid(h, o))) { tried.set(pid(h, o), { h1: h, h2: o, why: 'blocks' }); continue; }
           best = { h1: h, h2: o, cut: true }; break;
         }
       }
       if (!best) {
+        // A corner whose faces already add up to more than a full turn can
+        // still close (a saddle, at a concave edge): tried only when no
+        // ordinary corner is left, and kept only if the faces really meet
+        // without passing through each other.
+        let saddle = null;
         for (const c of info.values()) {
           if (c.ins.length !== 1 || c.outs.length !== 1) continue;
           const h1 = c.ins[0], h2 = c.outs[0];
@@ -1776,16 +1816,19 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
           if (forbid.has(pid(h1, h2))) { tried.set(pid(h1, h2), { h1, h2, why: 'blocks' }); continue; }
           if (Math.abs(h1.len - h2.len) > L * 1e-4) { tried.set(pid(h1, h2), { h1, h2, why: 'length', a: h1.len, b: h2.len }); continue; }
           if (c.count < 3) continue;
-          if (c.sum > 2 * Math.PI + 1e-4) { tried.set(pid(h1, h2), { h1, h2, why: 'full', sum: c.sum, count: c.count, corner: [...c.panels] }); continue; }
-          const better = !best || (largestFirst ? c.sum > best.sum + 1e-9 : c.sum < best.sum - 1e-9) || (Math.abs(c.sum - best.sum) <= 1e-9 && c.count > best.count);
-          if (better) best = { h1, h2, sum: c.sum, count: c.count };
+          const cand = { h1, h2, sum: c.sum, count: c.count, corner: [...c.panels] };
+          const over = c.sum > 2 * Math.PI + 1e-4;
+          const cur = over ? saddle : best;
+          const better = !cur || (largestFirst ? c.sum > cur.sum + 1e-9 : c.sum < cur.sum - 1e-9) || (Math.abs(c.sum - cur.sum) <= 1e-9 && c.count > cur.count);
+          if (better) { if (over) saddle = cand; else best = cand; }
         }
+        if (saddle && (!best || saddleFirst)) best = { ...saddle, saddle: true };
       }
       if (!best) break;
       const { h1, h2 } = best;
       const test = best.cut ? [...cons, ...vmatch(h1.p, h1.i, h2.p, h2.i)] : [...cons, ...glueCons(h1, h2)];
       const r = attempt(test, acc);
-      if (!r.ok) { tried.set(pid(h1, h2), { h1, h2, why: r.why, gap: r.gap, o: r.o, fp: r.fp, sum: best.sum, path: [h1.p.id, ...[...pathVars(h1.p, h2.p)].map((q) => q.id), h2.p.id] }); continue; }
+      if (!r.ok) { tried.set(pid(h1, h2), { h1, h2, why: best.saddle && r.why === 'far' ? 'full' : r.why, count: best.count, corner: best.corner, gap: r.gap, o: r.o, fp: r.fp, sum: best.sum, path: [h1.p.id, ...[...pathVars(h1.p, h2.p)].map((q) => q.id), h2.p.id], partner: !!best.partner }); continue; }
       acc = r.ang;
       cons.length = 0; cons.push(...test);
       h1.done = h2.done = true;
@@ -1793,7 +1836,7 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
       if (best.cut) for (const [A, a, B, b] of vmatch(h1.p, h1.i, h2.p, h2.i)) union(key(A, a), key(B, b));
       else for (const [A, a, B, b] of glueCons(h1, h2)) union(key(A, a), key(B, b));
     }
-    return { pairs, ang: acc, open: half.filter((h) => !h.done), tried, forbid, largestFirst };
+    return { pairs, ang: acc, open: half.filter((h) => !h.done), tried, forbid, largestFirst, saddleFirst };
   };
   // Greedy zipping can join a pair early that keeps more edges from
   // meeting later. Try both orders, then (briefly) leaving out each joined
@@ -1802,19 +1845,44 @@ W.zipFold = function (comp, F, { rest = false } = {}) {
   const a = run(false);
   const b = a.open.length ? run(true) : null;
   let best = b && b.pairs.length > a.pairs.length ? b : a;
+  // A concave form (a T or L of boxes) closes at saddle corners: there, an
+  // ordinary corner can tempt a panel into the wrong opening first. Try the
+  // saddle corners first too.
+  const sad = best.open.length ? run(false, new Set(), true) : null;
+  if (sad && sad.pairs.length > best.pairs.length) best = sad;
   for (let round = 0; round < 4 && best.open.length; round++) {
     let better = null;
     for (const [h1, h2] of best.pairs) {
       if (performance.now() - t0 > 900) break;
-      const r = run(best.largestFirst, new Set([...best.forbid, pid(h1, h2)]));
+      const r = run(best.largestFirst, new Set([...best.forbid, pid(h1, h2)]), best.saddleFirst);
       if (r.pairs.length > (better || best).pairs.length) better = r;
       if (better && !better.open.length) break;
     }
     if (!better) break;
     best = better;
   }
+  // A face that took the wrong opening (a square folded into the hole a
+  // removed face left, instead of closing the new part) is held there by
+  // several joins at once: leave out every join of a face that still has an
+  // open edge, one face at a time.
+  for (let round = 0; round < 3 && best.open.length; round++) {
+    let better = null;
+    for (const P of [...new Set(best.open.map((h) => h.p))]) {
+      if (performance.now() - t0 > 1400) break;
+      const own = best.pairs.filter(([h1, h2]) => h1.p === P || h2.p === P).map(([h1, h2]) => pid(h1, h2));
+      if (!own.length) continue;
+      for (const so of [best.saddleFirst, !best.saddleFirst]) {
+        const r = run(best.largestFirst, new Set([...best.forbid, ...own]), so);
+        if (r.pairs.length > (better || best).pairs.length) better = r;
+      }
+      if (better && !better.open.length) break;
+    }
+    if (!better) break;
+    best = better;
+  }
   const txt = (r) => r && r.pairs.map(([h1, h2]) => `P${h1.p.no}#${h1.i}-P${h2.p.no}#${h2.i}`).join(' ');
-  this.zipDebug = { small: txt(a), large: txt(b), best: txt(best), ms: Math.round(performance.now() - t0) };
+  const trd = (r) => r && [...r.tried.values()].map((t) => `P${t.h1.p.no}#${t.h1.i}-P${t.h2.p.no}#${t.h2.i}:${t.why}${t.gap ? `@${(t.gap * 1000).toFixed(0)}mm` : ''}${t.o ? `(P${t.o[0].no}/P${t.o[1].no})` : ''}`).join(' ');
+  this.zipDebug = { small: txt(a), large: txt(b), saddle: txt(sad), saddleTried: trd(sad), best: txt(best), ms: Math.round(performance.now() - t0) };
   // Hinges no joined edge depends on keep their angle.
   const used = new Set(varsFor(best.pairs.flatMap(([h1, h2]) => (h1.cut ? vmatch(h1.p, h1.i, h2.p, h2.i) : glueCons(h1, h2))).concat(baseCons)));
   const x = new Map();
@@ -1838,7 +1906,7 @@ W.zipRows = function (z) {
     const pair = `P${t.h1.p.no} and P${t.h2.p.no}`;
     let text, blockers = [];
     if (t.why === 'length') text = `${pair}: the edges that would meet are different lengths (${mm(t.a)} and ${mm(t.b)})`;
-    else if (t.why === 'full') { text = `${pair}: the faces around that corner already add up to more than a full turn (${t.count} faces, ${Math.round(deg(t.sum))}°)`; blockers = t.corner || []; }
+    else if (t.why === 'full') { text = `${pair}: a concave corner (${t.count} faces adding up to ${Math.round(deg(t.sum))}°, more than a full turn); no fold of the hinges brings these edges together there`; blockers = t.corner || []; }
     else if (t.why === 'overlap') { text = `${pair}: to meet, faces P${t.o[0].no} and P${t.o[1].no} would pass through each other`; blockers = [t.o[0].id, t.o[1].id]; }
     else if (t.why === 'flat') { text = `${pair}: to meet, a face would have to fold flat onto its neighbour`; blockers = t.fp || []; }
     else if (t.why === 'blocks') text = `${pair}: left open because joining them stops more edges meeting elsewhere`;
@@ -2484,6 +2552,7 @@ W.mergePieces = function (e) {
     st.M.delete(Q.id);
     st.bases = st.bases.map((id) => (id === Q.id ? P.id : id));
     this.comp.seams = this.comp.seams.map(([a, b]) => [re(a), re(b)]);
+    this.comp.partners = this.comp.partners.map(([a, b]) => [re(a), re(b)]);
     pcP.verts = loop;
     pcP.n = loop.length;
     this.comp.removePiece(pcQ.id);
@@ -3644,7 +3713,9 @@ W.finishAnim = function (a) {
   let msg = a.msg;
   if (a.check && a.check.kind === 'zip') {
     // Join the edges that came together; close the form if nothing is left open.
-    for (const z of a.check.zips) this.recordSeams(z.pairs.filter(([m, f]) => m.p.edges[m.i].uses.length === 1 && f.p.edges[f.i].uses.length === 1));
+    // every pair joined that is not already one shared edge (two edges that
+    // only lay side by side in the flat net are glued to their own partners)
+    for (const z of a.check.zips) this.recordSeams(z.pairs.filter(([m, f]) => m.p.edges[m.i] !== f.p.edges[f.i]));
     let joined = 0, open = 0, notClosed = 0;
     const sections = [];
     for (const z of a.check.zips) {

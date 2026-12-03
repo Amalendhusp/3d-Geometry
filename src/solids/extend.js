@@ -66,6 +66,17 @@ W.openForExtend = function (P) {
     flat = new Map(comp.map((p) => [p.id, sh.worldPoly(p)]));
     sh.panels.forEach((p, i) => p.M.copy(saved[i]));
   }
+  // Edges joined in the closed form (cut edges shared at rest): once the
+  // net takes its flat shape they are apart, so they are kept: glued while
+  // the form stays folded, else remembered as partners for Refold.
+  const opened = this.extendAt ? `${this.extendAt.pid}#${this.extendAt.i}` : null;
+  const joined = [];
+  for (const p of comp) p.edges.forEach((e, i) => {
+    if (e.uses.length !== 2 || e.type === 'hinge' || e.uses[0].panel !== p) return;
+    const u = e.uses[1], a = `${p.id}#${i}`, b = `${u.panel.id}#${u.i}`;
+    if (a === opened || b === opened) return;
+    joined.push([a, b]);
+  });
   this.rebuildKeep((st) => {
     for (const p of comp) {
       const pc = this.comp.piece(p.solidId);
@@ -74,8 +85,12 @@ W.openForExtend = function (P) {
       st.M.set(p.id, flat === world ? new THREE.Matrix4() : rigidFrom(f.slice(0, 3), w.slice(0, 3)));
     }
     // the seam that opens is no longer glued
-    if (this.extendAt) { const key = `${this.extendAt.pid}#${this.extendAt.i}`; this.comp.seams = this.comp.seams.filter(([a, b]) => a !== key && b !== key); }
+    if (opened) this.comp.seams = this.comp.seams.filter(([a, b]) => a !== opened && b !== opened);
   });
+  const free = (k) => { const h = k.lastIndexOf('#'); const P = sh.panelById.get(k.slice(0, h)); return P && P.edges[+k.slice(h + 1)] && P.edges[+k.slice(h + 1)].uses.length === 1; };
+  const apart = joined.filter(([a, b]) => free(a) && free(b));
+  if (this.extendAt && this.extendAt.folded) this.recordSeams(apart.map((x) => x.map((k) => { const h = k.lastIndexOf('#'); return { p: { id: k.slice(0, h) }, i: +k.slice(h + 1) }; })));
+  else this.rememberPartners(apart);
   this.knownFold = { ids, known };
   return true;
 };
@@ -93,8 +108,30 @@ W.placeAt = function (ptr) {
   const key = `${plan.target.P.id}#${plan.target.i}`;
   const world = plan.verts.map((v) => v.clone().applyMatrix4(plan.M));
   const blocker = this.shell.meets([{ verts: world, normal: new THREE.Vector3(0, -1, 0) }], (p) => p === plan.target.P);
-  // An ordinary free edge with room: placed at once, as before.
-  if (!this.extendAt && !blocker) { this.placeAsk = null; this.showPlaceAsk(null); return placeAt0.call(this, ptr); }
+  // An ordinary free edge with room: placed at once, as before. On a form
+  // that remembers its folded shape (an opened solid), a new panel lies in
+  // that shape too, so one of its edges can land on an edge already there
+  // (a side square along the hinge of the face beside it). That would make
+  // three faces share one edge, which locks the hinge and leaves the new
+  // edge out of Refold: the net takes its flat shape first (seams kept
+  // glued, the form stays as it is on screen), as Open seam & add does.
+  if (!this.extendAt && !blocker) {
+    this.placeAsk = null; this.showPlaceAsk(null);
+    const comp = this.componentOf(plan.target.P);
+    if (!this.restFlat(comp) && this.restEdgeClash(plan)) {
+      const before = this.snapshot();
+      this.extendAt = { pid: plan.target.P.id, i: -1, folded: true, partner: null };
+      this.openForExtend(plan.target.P);
+      this.extendAt = null;
+      this.knownFold = null;
+      const ok = placeAt0.call(this, ptr);
+      if (!ok) { this.restoreSnapshot(before); return false; }
+      this.history.splice(this.history.length - 1, 1);
+      this.history[this.history.length - 1] = before;
+      return true;
+    }
+    return placeAt0.call(this, ptr);
+  }
   if (!this.placeAsk || this.placeAsk.key !== key || blocker) {
     this.placeAsk = { key, blocker };
     this.showPlaceAsk(world, blocker, plan);
@@ -117,6 +154,23 @@ W.placeAt = function (ptr) {
     return true;
   }
   return placeAt0.call(this, ptr);
+};
+
+// Does a planned panel have an edge (other than the one it hinges on) that
+// lies on an edge of the form's rest shape?
+W.restEdgeClash = function (plan) {
+  const sh = this.shell, tol = this.edgeLen * 1e-4;
+  const tgt = plan.target.P.edges[plan.target.i];
+  const n = plan.verts.length;
+  const same = (p, q) => p.distanceTo(q) < tol;
+  for (let i = 0; i < n; i++) {
+    const a = plan.verts[i], b = plan.verts[(i + 1) % n];
+    for (const e of sh.edges) {
+      if (e === tgt) continue;
+      if ((same(a, e.a) && same(b, e.b)) || (same(a, e.b) && same(b, e.a))) return e;
+    }
+  }
+  return null;
 };
 
 W.showPlaceAsk = function (world, blocker, plan) {
@@ -232,6 +286,18 @@ W.topRefold = function () {
   if (kf && this.state.mode === 'shape') {
     const comp = this.shell.pieces().find((c) => c.some((p) => kf.ids.has(p.id)));
     const res = comp ? this.extendClosure(comp) : null;
+    // New panels that the remembered form alone cannot place (they meet only
+    // each other, or could close more than one way): when joining edges as
+    // they meet closes the whole object, that is the fold (Refold as usual).
+    if (res && (res.report.ambiguous.length || res.report.open.length) && this.restFlat(comp) && this.shell.hingeComponent(comp[0]).size === comp.length) {
+      const z = this.zipFold(comp, this.shell.forest(), { rest: false });
+      // It closes the whole object; or it joins every edge but those of the
+      // new panels the remembered form cannot place either: then the net
+      // keeps its flat shape (not a guess at where those panels go), so a
+      // panel added later can still close it.
+      const unplaced = new Set([...res.report.ambiguous, ...res.report.open].map((p) => p.id));
+      if (!z.reason && z.pairs.length && z.open.every((h) => unplaced.has(h.p.id))) { this.knownFold = null; return refold0.apply(this, arguments); }
+    }
     if (res && this.closedRestCrowded(res.placed)) return this.refoldPosed(comp, res);
     if (res) {
       // rest := the closed form; poses keep the net where it lies
