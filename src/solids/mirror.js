@@ -82,15 +82,16 @@ W.mirrorPlanFor = function (hit) {
 W.mirrorFormWhyNot = function (comp) {
   let open = 0;
   for (const p of comp) p.edges.forEach((e, i) => { if (e.uses.length === 1 && !this.isSeamed(p, i)) open++; });
-  const tail = 'Mirror across a face needs a closed form, because the mirror image is joined to it face to face; this one is left as it is.';
+  const tail = 'Mirror across a face needs a closed form (the image is joined to it face to face), so it is left as it is.';
+  const flat = 'unfold it to mirror the flat net across a free edge.';
   if (this.restClosed(comp)) {
     if (comp.every((p) => isIdentity(p.M))) return null;
     const out = comp.filter((p) => !isIdentity(p.M)).length;
-    return `This form is opened part way (${out} face${out === 1 ? ' is' : 's are'} out of the closed position). ${tail} Refold closes it again; or Unfold lays it flat, and then a free edge mirrors the net.`;
+    return `Not mirrored: this form is opened part way (${out} face${out === 1 ? '' : 's'} out of place). ${tail} Refold closes it, or ${flat}`;
   }
-  const edges = `${open} edge${open === 1 ? ' is' : 's are'} still open`;
-  if (this.restFlat(comp)) return `This net is folded part way: ${edges}. ${tail} Close it first (Refold, or Fold by hand); or Unfold lays it flat, and then a free edge mirrors the net.`;
-  return `This form has an opening: ${edges}. ${tail} Unfold lays it flat, and then a free edge mirrors the net.`;
+  const edges = `${open} edge${open === 1 ? '' : 's'} still open`;
+  if (this.restFlat(comp)) return `Not mirrored: this net is folded part way (${edges}). ${tail} Close it (Refold, or Fold by hand), or ${flat}`;
+  return `Not mirrored: this form has an opening (${edges}). ${tail} U${flat.slice(1)}`;
 };
 
 W.mirrorPlanShape = function (hit) {
@@ -147,6 +148,7 @@ W.mirrorClear = function () {
   this.mirrorPlan = null;
   const bar = $('#mirrorBar');
   if (bar) bar.hidden = true;
+  document.body.classList.remove('mirroring');
   if (this.blockPanels && this.mirrorBlock) { this.blockPanels = null; this.mirrorBlock = false; this.refreshStyles?.(); }
 };
 
@@ -206,6 +208,7 @@ W.mirrorShow = function (plan) {
   const bar = $('#mirrorBar');
   if (bar) {
     bar.hidden = false;
+    document.body.classList.add('mirroring');
     $('#mirrorOk').disabled = !!plan.bad;
     $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}.` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across the orange edge of P${plan.P.no}?` : `Mirror across face P${plan.P.no}?${plan.lift ? ` The group rises ${Math.round(plan.lift * 1000)} mm to clear the table.` : ''}`;
   }
