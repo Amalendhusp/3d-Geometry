@@ -23,6 +23,7 @@ import './solids/import3d.js';
 import './solids/extend.js';
 import './solids/altcustom.js';
 import './solids/foldclose.js';
+import './solids/workspace1.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -72,7 +73,7 @@ class App {
     this.panel.mesh.visible = false;
     this.surface.add(this.panel.mesh);
     this.initPreviews();
-    // One workspace with Shape (2D) and Solid (3D) modes. The older paper
+    // One workspace: flat nets, folded forms and 3D objects together. The older paper
     // sheet is no longer offered (it opens only with #paper).
     this.space = location.hash === '#paper' ? 'paper' : 'solids';
     this.solids = new SolidsWorkspace(this);
@@ -103,12 +104,12 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsTop', 'wsTabs', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsTop', 'wsPlaceBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');
     this.environments.align(new THREE.Vector3(0, 0, 0.5), 0);
-    if (this.space === 'solids') this.statusText = 'Shape (2D): tap the picker on the left to place a square, then attach more squares to its edges.';
+    if (this.space === 'solids') this.statusText = 'Tap Shapes on the left, then the table, to place a square; press near its edges to attach more.';
     this.layoutTable();
     this.resetPosition();
     this.fitCamera();
@@ -461,12 +462,14 @@ class App {
     const vis = (el) => el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const r = (sel) => { const el = document.querySelector(sel); return vis(el) ? el.getBoundingClientRect() : null; };
     for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsSession', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
-    { const b = r('#wsTabs'); if (b) bottom = Math.min(bottom, b.top - 8); }
+    // The bar at the bottom while adding (kept free all the time, so the view does not jump when it shows).
+    if (document.body.classList.contains('ws')) bottom = Math.min(bottom, H - 76);
     { const b = r('#wsDrawPanel'); if (b) bottom = Math.min(bottom, b.top - 8); }
     // The side toolbars are narrow; on a phone the geometry may pass
     // behind them rather than shrink to the strip between them.
     if (W > 640) {
-      { const b = r('#wsLeft'); if (b) left = Math.max(left, b.right + 8); }
+      // (the picker arrows stick out to the right of the left toolbar)
+      { const b = r('#wsLeft'); if (b) left = Math.max(left, b.right + 8, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right + 8)); }
       { const b = r('#wsRight'); if (b) right = Math.min(right, b.left - 8); }
     }
     for (const sel of this.space === 'solids' ? ['#solidsDock'] : ['#paperDock']) { const b = r(sel); if (b) bottom = Math.min(bottom, b.top - 8); }
@@ -718,7 +721,8 @@ class App {
     {
       const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
       const L = vis('wsLeft'), R = vis('wsRight');
-      const left = Math.max(f.left, L ? L.right + 6 : 0), right = Math.min(f.right, R ? R.left - 6 : f.W);
+      const Lr = L ? Math.max(L.right, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right)) : 0;
+      const left = Math.max(f.left, L ? Lr + 6 : 0), right = Math.min(f.right, R ? R.left - 6 : f.W);
       if (right - left >= f.W * 0.5 && (left > f.left || right < f.right)) {
         // the same centre as the view offset uses, so the box is narrowed symmetrically about it
         const half = Math.min(f.cx - left, right - f.cx);
@@ -1103,8 +1107,8 @@ class App {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (this.space === 'solids') {
         if (k === 'escape') { if (!this.solids.cancelPlacing() && this.solids.state.mtool) this.solids.setModeTool(this.solids.state.mtool); return; }
-        if (k === '1') { this.solids.setMode('shape'); return; }
-        if (k === '2') { this.solids.setMode('solid'); return; }
+        if (k === '1') { this.solids.startPlacing('shape'); return; }
+        if (k === '2') { this.solids.startPlacing('solid'); return; }
         if (k === 'f') this.solids.fitAll();
         else if (k === '.') this.solids.focusSelected();
         else if (k === '0' || k === 'home') this.solids.resetView();

@@ -26,7 +26,8 @@ W.outlineSeamNear = function (P, local, frac = 0.45) {
     if (!e || e.uses.length !== 2 || e.type === 'hinge') continue;
     const Q = sh.other(e, P), j = e.uses.find((u) => u.panel === Q).i;
     const wp = sh.worldPoly(P), wq = sh.worldPoly(Q);
-    const meets = wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4;
+    // both ends: two faces of a flat net can share just one corner (a notch), and then the edge is free
+    const meets = wp[i].distanceTo(wq[(j + 1) % wq.length]) < this.edgeLen * 1e-4 && wp[(i + 1) % n].distanceTo(wq[j]) < this.edgeLen * 1e-4;
     // two faces lying together (side by side in a flat net, or in an open net) share the edge: occupied
     if (meets && (sh.worldNormal(P).dot(sh.worldNormal(Q)) > 0.999 || !this.restClosed(this.componentOf(P)))) continue;
     const a = P.verts[i], b = P.verts[(i + 1) % n], ab = b.clone().sub(a);

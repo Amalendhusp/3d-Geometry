@@ -485,10 +485,29 @@
   .ws-pop ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
   .ws-pop li button { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; min-height: 36px; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); line-height: 1.3; }
   .ws-hint { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 66px); max-width: min(560px, calc(100vw - 2 * var(--gap))); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; background: var(--glass-strong); color: var(--washi); border: 1px solid var(--glass-edge); }
-  .ws-tabs { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); display: flex; gap: 4px; padding: 4px; }
-  .ws-tabs button { min-height: 48px; min-width: 150px; gap: 8px; font-size: 14px; font-weight: 600; }
-  .ws-tabs .dim2 { opacity: 0.65; font-weight: 500; }
+  /* While adding: what is being added, Attach or Loose, the proposal in words, a confirmation when a seam must open, and Done. */
+  .ws-placebar { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
+  .ws-placebar[hidden] { display: none; }
+  .ws-placebar .pb-msg { font-size: 13px; line-height: 1.3; color: var(--washi); padding: 2px 4px; min-height: 17px; }
+  .ws-placebar .pb-msg[data-tone="ok"] { color: #8ff0b8; }
+  .ws-placebar .pb-msg[data-tone="bad"] { color: #ff9a8c; }
+  .ws-placebar .pb-msg[data-tone="miss"] { color: #ffd27a; }
+  .ws-placebar .pb-msg[data-tone="ask"] { color: #ffd27a; font-weight: 600; }
+  .ws-placebar .pb-row { display: flex; align-items: center; gap: 6px; }
+  .ws-placebar .pb-what { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--washi); padding: 0 4px; white-space: nowrap; }
+  .ws-placebar .pb-what svg.i { width: 20px; height: 20px; }
+  .ws-placebar .pb-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+  .ws-placebar .pb-seg[hidden] { display: none; }
+  .ws-placebar .pb-seg button { min-height: 40px; min-width: 64px; padding: 0 10px; font-size: 13px; }
+  .ws-placebar .pb-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-placebar .pb-row > button { min-height: 44px; padding: 0 14px; font-size: 13.5px; font-weight: 600; border-radius: 12px; }
+  .ws-placebar .pb-row > button[hidden] { display: none; }
+  .ws-placebar .pb-ok { background: var(--saffron); color: var(--ink); }
+  .ws-placebar .pb-done { margin-left: auto; }
+  .ws-pick { position: relative; }
+  .ws-pick .ws-pick-tag { position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.7; line-height: 1; }
   body.ws #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); }
+  body.ws.placing #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); }
   @media (max-width: 640px) {
     .ws-top .lbl, .ws-session .lbl { display: none; }
     .ws-top { left: calc(var(--gap) + 54px); transform: none; }
@@ -496,8 +515,10 @@
     .ws-name { max-width: 80px; font-size: 12px; }
     .ws-menubar { max-width: none; }
     .ws-name { display: none; }
-    .ws-tabs button { min-width: 0; flex: 1; padding: 0 14px; }
-    .ws-tabs { left: 12px; right: 12px; transform: none; }
+    .ws-placebar { left: 8px; right: 8px; width: auto; transform: none; }
+    .ws-placebar .pb-msg { font-size: 12.5px; }
+    .ws-placebar .pb-seg button { min-width: 0; padding: 0 9px; }
+    .ws-placebar .pb-row > button { padding: 0 11px; }
     .ws-col button { min-width: 42px; min-height: 42px; }
     .ws-pickerpanel button { min-width: 0; }
     .ws-pop { right: calc(var(--gap) + 58px); }
@@ -641,7 +662,7 @@
 </div>
 
 
-<!-- One workspace: Shape (2D) and Solid (3D) -->
+<!-- One workspace: flat nets, folded forms and 3D objects together -->
 <div class="glass ws-menubar" id="wsMenuBar">
   <button type="button" class="iconbtn" id="wsMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsMenu" title="Menu"><svg class="i"><use href="#i-menu"/></svg><span class="sr">Menu</span></button>
   <span class="ws-name" id="wsName">Untitled</span>
@@ -684,11 +705,15 @@
 
 <aside class="ws-left" id="wsLeft" aria-label="Add">
   <div class="glass ws-col ws-pickcol">
-    <button type="button" id="wsPicker" class="ws-pick" title="Shapes: tap to place a square" aria-haspopup="true"><svg class="i"><use href="#s-square"/></svg><span class="sr" id="wsPickerName">Square</span></button>
-    <button type="button" id="wsPickerMore" class="glass ws-more" title="Choose another shape" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another</span></button>
-    <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model beside yours"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
+    <button type="button" id="wsPicker" class="ws-pick" data-kind="shape" title="Shapes: add a square (press near an edge to attach it)" aria-haspopup="true"><svg class="i"><use href="#s-square"/></svg><span class="sr" id="wsPickerName">Square</span><span class="ws-pick-tag" aria-hidden="true">2D</span></button>
+    <button type="button" id="wsPickerMore" class="glass ws-more" title="Choose another shape" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another shape</span></button>
+  </div>
+  <div class="glass ws-col ws-pickcol">
+    <button type="button" id="wsPicker3d" class="ws-pick" data-kind="solid" title="3D Objects: add a cube" aria-haspopup="true"><svg class="i"><use href="#p-cube"/></svg><span class="sr" id="wsPicker3dName">Cube</span><span class="ws-pick-tag" aria-hidden="true">3D</span></button>
+    <button type="button" id="wsPicker3dMore" class="glass ws-more" title="Choose another 3D object" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another 3D object</span></button>
   </div>
   <div class="glass ws-col">
+    <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model beside yours"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
     <button type="button" id="wsDraw" aria-pressed="false" aria-controls="wsDrawPanel" title="Draw: Pen and Fill on faces"><svg class="i"><use href="#i-draw"/></svg><span class="sr">Draw</span></button>
   </div>
   <div class="glass ws-col">
@@ -737,10 +762,19 @@
 <div class="glass ws-pop pop" id="wsInfo" hidden></div>
 <div class="glass ws-pop pop" id="wsErrors" hidden></div>
 
-<nav class="glass ws-tabs" id="wsTabs" aria-label="Modeling mode">
-  <button type="button" data-mode="shape" aria-pressed="true"><svg class="i"><use href="#s-square"/></svg>Shape <span class="dim2">(2D)</span></button>
-  <button type="button" data-mode="solid" aria-pressed="false"><svg class="i"><use href="#p-cube"/></svg>Solid <span class="dim2">(3D)</span></button>
-</nav>
+<div class="glass ws-placebar" id="wsPlaceBar" hidden role="group" aria-label="Adding">
+  <div class="pb-msg" id="wsPlaceMsg" role="status" aria-live="polite"></div>
+  <div class="pb-row">
+    <span class="pb-what"><svg class="i"><use id="wsPlaceIcon" href="#s-square"/></svg><span id="wsPlaceName">Square</span></span>
+    <span class="ws-seg pb-seg" id="wsPlaceMode" role="group" aria-label="Where a new shape goes">
+      <button type="button" data-place-mode="attach" aria-pressed="true" title="Attach: a new shape goes on the edge you press near">Attach</button>
+      <button type="button" data-place-mode="loose" aria-pressed="false" title="Loose: a tap on the table places a shape on its own">Loose</button>
+    </span>
+    <button type="button" id="wsPlaceOk" class="pb-ok" hidden>Open seam &amp; add</button>
+    <button type="button" id="wsPlaceNo" hidden>Cancel</button>
+    <button type="button" id="wsPlaceDone" class="pb-done" title="Stop adding (Esc)">Done</button>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <nav class="glass navbar" id="navBar" aria-label="View">
@@ -1101,8 +1135,12 @@
       <dd>Paint: drag on the sheet. Crease: drag a line; its ends snap to corners, midpoints and crossings. Fold: drag the paper next to a crease and it swings toward you; or tap a flap, then press Valley or Mountain. Drag empty space to orbit.</dd>
       <dt>Workspace on a phone</dt>
       <dd>One finger on empty space turns the view; two fingers turn it as they move together, and a pinch zooms. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. In Solid, with Move or Cut &amp; Join, the round ↕ Lift button under the left toolbar raises or lowers a part: drag it up or down (it keeps its place and turn, stops on the table or on anything in its way, and shows a matching face it would join, the underside of a raised group included, before you release). Tap ↕ again to slide it at that height. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
+      <dt>One workspace</dt>
+      <dd>Flat nets, folded forms and 3D objects share one table; there are no Shape and Solid modes. Shapes (2D) and 3D Objects are the two pickers at the top of the left toolbar (the small arrow, or a long press, chooses which). Fold, Cut &amp; Join and the other tools on the right work on whatever you press, flat or folded. Unfold, Refold, Arrange and Alternate at the top act on everything (or on the object you selected).</dd>
+      <dt>Adding a panel</dt>
+      <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber means the edge is joined now (a seam of a folded form): release, then confirm with Open seam &amp; add (or press the same edge again), one Undo step. Red means it would overlap a face (outlined), so nothing is added. A release away from every edge adds nothing; adding stays on and the last proposal stays shown, so tap it or try again. A shape on its own needs Loose in the bar at the bottom (or an empty table). Done, Esc or the picker again stops adding.</dd>
       <dt>Previews and reshaping</dt>
-      <dd>The 3D toggle (Shape) and 2D toggle (Solid) show the other form beside your model; drag a preview with one finger to put it elsewhere on the table (each keeps its own place). Tap a face on the model or on a preview and it lights up on both. Solid Modify shows the net by itself and updates it as you drag. In Modify / Edit, edges that can move now are drawn green; a tap on another edge says what holds it. Under a preview, ‹ › page through other nets in the preview only, Use puts the one shown in place (one Undo step) and ✕ goes back.</dd>
+      <dd>The 3D toggle shows the folded form of each flat net beside it; drag a preview with one finger to put it elsewhere on the table (each keeps its own place). Tap a face on the model or on a preview and it lights up on both. Solid Modify shows the net by itself and updates it as you drag. In Modify / Edit, edges that can move now are drawn green; a tap on another edge says what holds it. Under a preview, ‹ › page through other nets in the preview only, Use puts the one shown in place (one Undo step) and ✕ goes back.</dd>
       <dt>More tools</dt>
       <dd>⊕ under the left toolbar (Modify / Edit) selects several corners and edges: tap to add or remove, drag one to move them all. Rotate near an edge of a loose single panel swings it about that edge. Mirror: in Shape tap a free edge of a flat net, in Solid tap a face; the mirror image is previewed (green fits, red names the face in the way) and ✓ adds it. In Solid an opening (a ring of free edges) is outlined and, when it is flat and convex, the exact panel that would close it is shown in green; adding it waits on the rule for its hinges and seams. From Gallery (left toolbar) adds a copy of a saved model beside yours. Import reads .json saved models, and .obj / .glb files as editable faces (an .svg net is checked but not turned into faces yet). The SVG net and the PNG view include your artwork.</dd>
       <dt>VR placement</dt>

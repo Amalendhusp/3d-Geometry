@@ -5,8 +5,9 @@ import { checkImport } from './solids/importcheck.js';
 import { ART_COLORS } from './solids/art.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
-// (top right), the add picker with From Gallery and Undo / Redo (left), the
-// mode's tools with Info and Error (right), and the Shape / Solid tabs.
+// (top right), the Shapes and 3D Objects pickers with From Gallery and
+// Undo / Redo (left), the tools with Info and Error (right), and, while
+// adding, the bar at the bottom. One workspace: no Shape / Solid modes.
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -34,12 +35,12 @@ export class WorkspaceUI {
     document.addEventListener('pointerdown', (e) => {
       if (!menu.hidden && !menu.contains(e.target) && !$('#wsMenuBtn').contains(e.target)) setMenu(false);
       const pk = $('#wsPickerPanel');
-      if (!pk.hidden && !pk.contains(e.target) && !$('#wsPicker').contains(e.target) && !$('#wsPickerMore').contains(e.target)) this.closePicker();
+      if (!pk.hidden && !pk.contains(e.target) && !['#wsPicker', '#wsPickerMore', '#wsPicker3d', '#wsPicker3dMore'].some((q) => $(q).contains(e.target))) this.closePicker();
     }, true);
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setMenu(false); this.closePicker(); } });
     const item = (sel, fn) => on(sel, () => { setMenu(false); fn(); });
     const sui = app.solidsUI;
-    item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Shape (2D) is selected; tap the picker on the left to place a square.', 5000); }));
+    item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
     item('#wsSave', () => sui.saveProject());
     item('#wsSaveAs', () => {
@@ -73,23 +74,30 @@ export class WorkspaceUI {
       if (k === 'vr' && !sup.vr) { app.toast('VR needs a WebXR browser on a connected headset, such as the Meta Quest Browser.', 5000); return; }
       app.actions.enterXR(k === 'ar' ? 'immersive-ar' : 'immersive-vr');
     }));
-    // Left: picker. A tap places the current shape or solid; the small arrow
-    // beside it, or a long press on it, opens the catalogue (both modes).
-    // Then gallery, undo / redo.
-    const pick = $('#wsPicker');
-    let timer = null, long = false;
-    pick.addEventListener('pointerdown', () => {
-      long = false;
-      clearTimeout(timer);
-      timer = setTimeout(() => { long = true; this.openPicker(); }, 450);
-    });
-    const stop = () => clearTimeout(timer);
-    pick.addEventListener('pointerup', stop);
-    pick.addEventListener('pointerleave', stop);
-    pick.addEventListener('pointercancel', stop);
-    pick.addEventListener('contextmenu', (e) => e.preventDefault());
-    pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(); });
-    on('#wsPickerMore', () => { if ($('#wsPickerPanel').hidden) this.openPicker(); else this.closePicker(); });
+    // Left: the Shapes and 3D Objects pickers. A tap starts adding that kind
+    // (again: stops); the small arrow beside each, or a long press, opens its
+    // catalogue. Then gallery, undo / redo.
+    for (const [sel, more, kind] of [['#wsPicker', '#wsPickerMore', 'shape'], ['#wsPicker3d', '#wsPicker3dMore', 'solid']]) {
+      const pick = $(sel);
+      let timer = null, long = false;
+      pick.addEventListener('pointerdown', () => {
+        long = false;
+        clearTimeout(timer);
+        timer = setTimeout(() => { long = true; this.openPicker(kind); }, 450);
+      });
+      const stop = () => clearTimeout(timer);
+      pick.addEventListener('pointerup', stop);
+      pick.addEventListener('pointerleave', stop);
+      pick.addEventListener('pointercancel', stop);
+      pick.addEventListener('contextmenu', (e) => e.preventDefault());
+      pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(kind); });
+      on(more, () => { if ($('#wsPickerPanel').hidden || this.pickerKind !== kind) this.openPicker(kind); else this.closePicker(); });
+    }
+    // The bar while adding
+    $$('[data-place-mode]').forEach((b) => b.addEventListener('click', () => ws.setPlaceLoose(b.dataset.placeMode === 'loose')));
+    on('#wsPlaceDone', () => ws.cancelPlacing());
+    on('#wsPlaceOk', () => ws.confirmPlace());
+    on('#wsPlaceNo', () => ws.cancelConfirm());
     on('#wsGallery', () => (ws.addFromSaved ? sui.openGallery('add') : app.toast('From Gallery is not available in this build.', 4000)));
     // Draw (left): one button; its strip holds Pen, Fill, Turn art, colour, width, scope
     on('#wsDraw', () => ws.setDraw(!ws.drawIsOn()));
@@ -112,20 +120,21 @@ export class WorkspaceUI {
     // Right: Info and Error
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
     on('#wsErrBtn', () => { this.drop = this.drop === 'errors' ? null : 'errors'; this.render(); app.layoutChanged?.(); });
-    // Tabs
-    $$('[data-mode]').forEach((b) => b.addEventListener('click', () => { this.closePicker(); if (ws.state.mode !== b.dataset.mode) ws.later(() => ws.setMode(b.dataset.mode)); }));
   }
 
   closePicker() {
     $('#wsPickerPanel').hidden = true;
     $('#wsPickerMore').setAttribute('aria-expanded', 'false');
+    $('#wsPicker3dMore').setAttribute('aria-expanded', 'false');
   }
 
-  openPicker() {
+  openPicker(kind = 'shape') {
     const ws = this.ws;
     const pk = $('#wsPickerPanel');
     pk.replaceChildren();
-    const solid = ws.state.mode === 'solid';
+    this.closePicker();
+    this.pickerKind = kind;
+    const solid = kind === 'solid';
     const items = solid ? POLYHEDRA.map((k) => ({ key: k, name: TEMPLATES[k].name, icon: SOLID_ICON[k] })) : SHAPES.map((s) => ({ key: s.key, name: s.name, icon: `s-${s.key}` }));
     const cur = solid ? ws.state.solidType : ws.state.shapeType;
     for (const it of items) {
@@ -134,14 +143,16 @@ export class WorkspaceUI {
       b.dataset.pick = it.key;
       b.setAttribute('aria-pressed', String(it.key === cur));
       b.innerHTML = `<svg class="i"><use href="#${it.icon}"/></svg>${it.name}`;
-      b.addEventListener('click', () => { this.closePicker(); ws.setPickerType(it.key); });
+      b.addEventListener('click', () => { this.closePicker(); ws.setPickerType(it.key, kind); });
       pk.appendChild(b);
     }
-    const r = $('#wsPickerMore').getBoundingClientRect();
+    const more = solid ? $('#wsPicker3dMore') : $('#wsPickerMore');
+    const r = more.getBoundingClientRect();
     pk.style.left = `${Math.round(r.right + 6)}px`;
-    pk.style.top = `${Math.round(Math.max(60, r.top))}px`;
+    pk.style.top = `${Math.round(Math.max(60, Math.min(r.top, innerHeight - 260)))}px`;
+    pk.setAttribute('aria-label', solid ? '3D Objects' : 'Shapes');
     pk.hidden = false;
-    $('#wsPickerMore').setAttribute('aria-expanded', 'true');
+    more.setAttribute('aria-expanded', 'true');
   }
 
   async importFile(e) {
@@ -178,7 +189,6 @@ export class WorkspaceUI {
   render() {
     const app = this.app, ws = this.ws;
     if (!ws || app.space !== 'solids') return;
-    const mode = ws.state.mode;
     // Name and unsaved state
     const info = ws.projectInfo();
     const dirty = info.dirty && !!ws.changes;
@@ -194,17 +204,42 @@ export class WorkspaceUI {
       b.setAttribute('aria-pressed', String(k === 'web' ? !pres : false));
       b.classList.toggle('unavailable', (k === 'vr' && !app.xrSupport?.vr) || (k === 'ar' && !app.xrSupport?.ar));
     });
-    // Tabs
-    $$('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
-    // Picker
-    const pick = $('#wsPicker');
-    const icon = mode === 'solid' ? SOLID_ICON[ws.state.solidType] : `s-${ws.state.shapeType}`;
-    const name = mode === 'solid' ? TEMPLATES[ws.state.solidType].name : shapeByKey(ws.state.shapeType).name;
-    pick.querySelector('use').setAttribute('href', `#${icon}`);
-    $('#wsPickerName').textContent = name;
-    pick.title = `${mode === 'solid' ? 'Polyhedron' : 'Shapes'}: tap to place a ${name.toLowerCase()}; the arrow or a long press chooses another`;
-    $('#wsPickerMore').title = mode === 'solid' ? 'Choose another polyhedron' : 'Choose another shape';
-    pick.setAttribute('aria-pressed', String(!!ws.placing));
+    // Pickers
+    const placingKind = ws.placing ? ws.placing.kind : null;
+    {
+      const sName = shapeByKey(ws.state.shapeType).name, pName = TEMPLATES[ws.state.solidType].name;
+      const p2 = $('#wsPicker'), p3 = $('#wsPicker3d');
+      p2.querySelector('use').setAttribute('href', `#s-${ws.state.shapeType}`);
+      p3.querySelector('use').setAttribute('href', `#${SOLID_ICON[ws.state.solidType]}`);
+      $('#wsPickerName').textContent = `Shapes: ${sName}`;
+      $('#wsPicker3dName').textContent = `3D Objects: ${pName}`;
+      p2.title = `Shapes (2D): add a ${sName.toLowerCase()} · press near an edge to attach it; the arrow or a long press chooses another shape`;
+      p3.title = `3D Objects: add a ${pName.toLowerCase()} · tap the table or a matching face; the arrow or a long press chooses another`;
+      p2.setAttribute('aria-pressed', String(placingKind === 'shape'));
+      p3.setAttribute('aria-pressed', String(placingKind === 'solid'));
+    }
+    // The bar while adding
+    {
+      const bar = $('#wsPlaceBar');
+      document.body.classList.toggle('placing', !!placingKind);
+      bar.hidden = !placingKind;
+      if (placingKind) {
+        const solid = placingKind === 'solid';
+        const name = solid ? TEMPLATES[ws.state.solidType].name : shapeByKey(ws.state.shapeType).name;
+        $('#wsPlaceIcon').setAttribute('href', `#${solid ? SOLID_ICON[ws.state.solidType] : `s-${ws.state.shapeType}`}`);
+        $('#wsPlaceName').textContent = name;
+        const ask = !!ws.placeConfirm;
+        $('#wsPlaceMode').hidden = solid || ask;
+        $$('[data-place-mode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose)));
+        $('#wsPlaceOk').hidden = !ask;
+        $('#wsPlaceNo').hidden = !ask;
+        $('#wsPlaceDone').hidden = ask;
+        const m = ws.placeMsg || { text: '', tone: 'info' };
+        const msg = $('#wsPlaceMsg');
+        if (msg.textContent !== m.text) msg.textContent = m.text;
+        msg.dataset.tone = m.tone;
+      }
+    }
     const dr = ws.state.draw;
     $('#wsDraw').setAttribute('aria-pressed', String(!!(dr && dr.on)));
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
@@ -224,12 +259,12 @@ export class WorkspaceUI {
     // Tools
     const box = $('#wsTools');
     const pv = box.querySelector('[data-mtool="preview"]');
-    if (pv) pv.setAttribute('aria-pressed', String(!!(ws.previewOn && ws.previewOn[mode])));
-    const sig = `${mode}|${ws.state.mtool}`;
+    if (pv) pv.setAttribute('aria-pressed', String(!!(ws.previewOn && ws.previewOn.shape)));
+    const sig = `one|${ws.state.mtool}`;
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;
       box.replaceChildren();
-      for (const t of MODE_TOOLS[mode]) {
+      for (const t of MODE_TOOLS.shape) {
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.mtool = t.key;
@@ -237,7 +272,7 @@ export class WorkspaceUI {
         b.setAttribute('aria-label', t.name);
         b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
         if (t.later) b.classList.add('later');
-        const ic = t.key === 'preview' ? (mode === 'shape' ? 't-3d' : 't-2d') : TOOL_ICON[t.key];
+        const ic = t.key === 'preview' ? 't-3d' : TOOL_ICON[t.key];
         b.innerHTML = `<svg class="i"><use href="#${ic}"/></svg><span class="sr">${t.name}</span>`;
         b.addEventListener('click', () => ws.setModeTool(t.key));
         box.appendChild(b);
@@ -258,7 +293,7 @@ export class WorkspaceUI {
     if (!ip.hidden) {
       const c = ws.infoCounts();
       const objs = ws.infoObjects();
-      ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} · ${mode === 'shape' ? 'Shape (2D)' : 'Solid (3D)'}</div>`;
+      ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} on the table</div>`;
       // Last layout check (after Arrange, Unfold and the like): the details.
       const ll = ws.lastLayout;
       if (ll) {
@@ -317,7 +352,7 @@ export class WorkspaceUI {
       if (rep && ws.previewIsOn && ws.previewIsOn()) {
         const pb = document.createElement('div');
         const ph = document.createElement('h3');
-        ph.textContent = `${ws.state.mode === 'shape' ? '3D' : '2D'} preview`;
+        ph.textContent = '3D preview';
         ph.style.marginTop = '10px';
         const ul = document.createElement('ul');
         ul.style.marginTop = '4px';

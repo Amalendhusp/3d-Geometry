@@ -1260,7 +1260,11 @@ W.planPlacement = function (ptr, hit) {
 
 W.placeAt = function (ptr) {
   const hit = ptr.pick();
-  const plan = this.planPlacement(ptr, hit);
+  return this.placePlan(this.planPlacement(ptr, hit));
+};
+
+// Carry out a placement plan (from planPlacement, or a stored one).
+W.placePlan = function (plan) {
   if (!plan) return false;
   if (plan.error) { if (plan.blockPanel) this.flashPanel(plan.blockPanel); this.app.toast(plan.error, 4500); return false; }
   if (this.comp.isEdited() || this.comp.isShaped()) { this.app.toast('Reset edits before adding pieces.'); return false; }
@@ -1318,7 +1322,7 @@ W.placeAt = function (ptr) {
   }
   this.pushHistory(before);
   this.hidePlacePreview();
-  this.app.toast(`${label}. Tap again to add another; tap outside the outline, or the picker, to stop.`, 4000);
+  this.app.toast(`${label}. Add another, or Done (in the bar below) to finish.`, 4000);
   this.app.notify?.();
   return true;
 };
@@ -1412,7 +1416,7 @@ W.checkClosure = function (P) {
     this.comp.seams = this.comp.seams.filter(([a, b]) => !ids.has(a.split('#')[0]) && !ids.has(b.split('#')[0]));
     this.comp.partners = this.comp.partners.filter(([a, b]) => !ids.has(a.split('#')[0]) && !ids.has(b.split('#')[0]));
   }, { after: () => { for (const p of sh.panels) if (ids.has(p.id)) p.M.identity(); } });
-  this.app.toast(`Closed: ${comp.length} faces fold into a closed form (${(vol * 1e6).toFixed(0)} cm³ inside). Solid (3D) works with it as a solid; Unfold opens it again.`, 7000);
+  this.app.toast(`Closed: ${comp.length} faces fold into a closed form (${(vol * 1e6).toFixed(0)} cm³ inside). 3D objects can go on its faces; Unfold opens it again.`, 7000);
   return true;
 };
 
