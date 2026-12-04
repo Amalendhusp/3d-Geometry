@@ -25,6 +25,7 @@ import './solids/altcustom.js';
 import './solids/foldclose.js';
 import './solids/workspace1.js';
 import './solids/tapfold.js';
+import './solids/turnlift.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

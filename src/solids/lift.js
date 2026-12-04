@@ -14,6 +14,7 @@ import { SolidsWorkspace, SolidsTools } from './workspace.js';
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
 
+const back = (ws) => (ws.liftBack ? ws.liftBack() : 'tap ↕ again to slide it at that height');
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 
 // Lift applies in Solid with Move or Cut & Join.
@@ -144,7 +145,9 @@ T.beginLift = function (ptr, hit, cut) {
       dy = r.y;
       if (stopBy) floor = false;
       const D = new THREE.Vector3(0, dy, 0);
-      snap = job.canFace ? ws.nearSnap(job, D, snap) : null;
+      // (Face to face joins only in the old Solid mode: in the one workspace
+      // Lift only raises and lowers.)
+      snap = job.canFace && ws.state.mode === 'solid' ? ws.nearSnap(job, D, snap) : null;
       const on = snap && snap.T ? snap : null;
       if (on && !on.bad) good = { snap: on, t: performance.now() };
       ws.showSnap(on);
@@ -153,14 +156,14 @@ T.beginLift = function (ptr, hit, cut) {
       pose(on ? (on.lift && !on.bad ? new THREE.Matrix4().makeTranslation(0, on.lift, 0).multiply(on.T) : on.T) : new THREE.Matrix4().makeTranslation(0, dy, 0));
       const top = ws.shellGroup.localToWorld(ws.objectCentre(comp).clone().add(new THREE.Vector3(0, ws.edgeLen * 0.9 + (on ? 0 : dy), 0)));
       if (on) ws.setTag(on.bad ? `Not here: ${on.bad}` : `${det ? 'Cut off and attach' : 'Attach'} to ${on.away ? 'the underside ' : ''}face P${on.B.no} · release`, top);
-      else ws.setTag(`Lift ${mm(dy)}${floor ? ' · on the table' : ''}${stopBy ? ` · stopped by face P${stopBy.no}` : ''} · release, or tap ↕ to slide`, top);
+      else ws.setTag(`Lift ${mm(dy)}${floor ? ' · on the table' : ''}${stopBy ? ` · stopped by face P${stopBy.no}` : ''} · release`, top);
     },
     end: () => {
       let on = snap && snap.T ? snap : null;
       if (!on && good && performance.now() - good.t < 400 && ws.snapProblem(job, new THREE.Matrix4().makeTranslation(0, dy, 0))) on = good.snap;
       reset();
       if (!started) {
-        app.toast(`Lift: drag the ${name} up or down. Tap ↕ to slide it instead.`, 4000);
+        app.toast(`Lift: drag the ${name} up or down; or ${back(ws)}.`, 4000);
         if (det) ws.clearDetach();
         return;
       }
@@ -180,7 +183,7 @@ T.beginLift = function (ptr, hit, cut) {
       ws.selComp = new Set(ws.componentOf(ws.shell.panelById.get(comp[0].id)) || []);
       ws.refreshStyles();
       const h = ws.lowestY(ws.componentOf(ws.shell.panelById.get(comp[0].id)));
-      app.toast(`${dy > 0 ? 'Raised' : 'Lowered'} the ${name} ${Math.round(Math.abs(dy) * 1000)} mm${h < ws.edgeLen * 1e-4 ? '; it rests on the table' : `; it is ${Math.round(h * 1000)} mm above the table`}. Tap ↕ to slide it at this height.`, 4500);
+      app.toast(`${dy > 0 ? 'Raised' : 'Lowered'} the ${name} ${Math.round(Math.abs(dy) * 1000)} mm${h < ws.edgeLen * 1e-4 ? '; it rests on the table' : `; it is ${Math.round(h * 1000)} mm above the table`}. Undo puts it back; ${back(ws)}.`, 4500);
       app.notify?.();
     },
     cancel: () => { reset(); if (det) ws.clearDetach(); },

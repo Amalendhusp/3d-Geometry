@@ -2794,7 +2794,8 @@ T.beginObjectTurn = function (ptr, hit) {
   if (ws.comp.isEdited() || ws.comp.isShaped()) { ws.app.toast('Reset edits before turning objects.'); return null; }
   const comp = ws.componentOf(hit.panel);
   const c = ws.objectCentre(comp);
-  const ref = { dist: hit.distance, stick: true };
+  // A raised net is turned on a level plane at its height.
+  const ref = { dist: hit.distance, stick: true, y: ws.lowestY(comp) > ws.edgeLen * 1e-3 ? ws.toLocal(hit.point).y : 0 };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
   const a0 = Math.atan2(p0.z - c.z, p0.x - c.x);
@@ -2846,7 +2847,8 @@ T.beginObjectMove = function (ptr, hit) {
   ws.clearDetach(false);
   const comp = ws.componentOf(hit.panel);
   const det = null;
-  const ref = { dist: hit.distance, stick: true, y: solid && ws.lowestY(comp) > ws.edgeLen * 1e-3 ? ws.toLocal(hit.point).y : 0 };
+  // A raised form slides on a level plane at the height it was held.
+  const ref = { dist: hit.distance, stick: true, y: ws.lowestY(comp) > ws.edgeLen * 1e-3 ? ws.toLocal(hit.point).y : 0 };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
   const job = ws.moveStart(comp, ws.toLocal(hit.point), det);
