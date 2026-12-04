@@ -496,6 +496,13 @@ W.edgeStyle = function (p, e, okEdges) {
     const k = u && useKey(p, u.i);
     if (this.tapMarks && k && this.tapMarks.has(k)) return { color: this.tapMarks.get(k), w: this.edgeLen * 0.022 * 2.8 };
     if (this.tapActive && !this.tapPending && e.shared && e.uses.length === 2 && keyOf(e) === this.tapActive.key) return { color: COL.active, w: this.edgeLen * 0.022 * 3 };
+    // the hinge last dragged keeps its own 'chosen' outline in the older
+    // drag code; once a tap has moved on to another hinge, show only that one
+    const sh = this.sel.hinge;
+    if (this.tapActive && sh === e && sh.uses.length === 2 && keyOf(sh) !== this.tapActive.key) {
+      this.sel.hinge = null;
+      try { return edgeStyle1.call(this, p, e, okEdges); } finally { this.sel.hinge = sh; }
+    }
   }
   return edgeStyle1.call(this, p, e, okEdges);
 };
