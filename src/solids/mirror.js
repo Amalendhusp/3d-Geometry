@@ -1,9 +1,13 @@
-// Mirror (Shape and Solid). Choose Mirror, then tap where to reflect:
-//  - Shape: a free edge of a net lying flat. Its mirror image across that
-//    edge (an upright plane through it) is previewed, joined to it by a
+// Mirror. Choose Mirror, then tap where to reflect; what was tapped decides
+// how it mirrors:
+//  - a net lying flat on the table: tap a free edge. Its mirror image across
+//    that edge (an upright plane through it) is previewed, joined to it by a
 //    hinge along that edge.
-//  - Solid: a face of a closed solid. Its mirror image across that face's
-//    plane is previewed, attached face to face.
+//  - a closed 3D form (a 3D object, or panels folded closed): tap a face. Its
+//    mirror image across that face's plane is previewed, attached face to
+//    face.
+//  - any other form (folded part way, opened, or with an opening) is left as
+//    it is, and the message says why.
 // The preview is green when it fits, red (with the face in the way named)
 // when it does not; ✓ adds it (one Undo step), ✕ or a tap elsewhere drops it.
 
@@ -31,9 +35,7 @@ for (const mode of ['shape', 'solid']) {
   const t = MODE_TOOLS[mode].find((x) => x.key === 'mirror');
   if (t) {
     delete t.later;
-    t.tip = mode === 'shape'
-      ? 'Tap a free edge of a flat net: its mirror image across that edge is shown (green if it fits); ✓ adds it, joined there by a hinge'
-      : 'Tap a face of a solid: its mirror image across that face is shown (green if it fits); ✓ adds it, attached face to face';
+    t.tip = 'Tap a free edge of a flat net, or a face of a closed 3D form: its mirror image across that edge or face is shown first (green if it fits); ✓ adds it';
   }
 }
 
@@ -58,18 +60,44 @@ W.tap = function (ptr) {
   if (this.state.tool !== 'mirror') return tap5.call(this, ptr);
   const hit = ptr.pick ? ptr.pick() : null;
   if (!hit || !hit.panel) { if (this.mirrorPlan) { this.mirrorClear(); this.app.toast('Mirror preview dropped.', 2000); } return; }
-  const plan = this.state.mode === 'shape' ? this.mirrorPlanShape(hit) : this.mirrorPlanSolid(hit);
-  if (plan.error) { this.mirrorClear(); this.app.toast(plan.error, 5000); return; }
+  const plan = this.mirrorPlanFor(hit);
+  if (plan.error) { this.mirrorClear(); this.app.toast(plan.error, 7000); return; }
   this.mirrorShow(plan);
 };
 
 // ------------------------------------------------------------ planning
 
+// What was tapped decides how it mirrors: a net lying flat mirrors across a
+// free edge, a closed 3D form across the tapped face.
+W.mirrorPlanFor = function (hit) {
+  const comp = this.componentOf(hit.panel);
+  if (comp.every((p) => this.lyingFlat(p))) return this.mirrorPlanShape(hit);
+  const why = this.mirrorFormWhyNot(comp);
+  return why ? { error: why } : this.mirrorPlanSolid(hit);
+};
+
+// Why a form that is not lying flat cannot be mirrored across a face (null
+// when it can). Across a face the mirror image is joined to the form face to
+// face, as one closed form, so the form has to be closed and folded up.
+W.mirrorFormWhyNot = function (comp) {
+  let open = 0;
+  for (const p of comp) p.edges.forEach((e, i) => { if (e.uses.length === 1 && !this.isSeamed(p, i)) open++; });
+  const tail = 'Mirror across a face needs a closed form, because the mirror image is joined to it face to face; this one is left as it is.';
+  if (this.restClosed(comp)) {
+    if (comp.every((p) => isIdentity(p.M))) return null;
+    const out = comp.filter((p) => !isIdentity(p.M)).length;
+    return `This form is opened part way (${out} face${out === 1 ? ' is' : 's are'} out of the closed position). ${tail} Refold closes it again; or Unfold lays it flat, and then a free edge mirrors the net.`;
+  }
+  const edges = `${open} edge${open === 1 ? ' is' : 's are'} still open`;
+  if (this.restFlat(comp)) return `This net is folded part way: ${edges}. ${tail} Close it first (Refold, or Fold by hand); or Unfold lays it flat, and then a free edge mirrors the net.`;
+  return `This form has an opening: ${edges}. ${tail} Unfold lays it flat, and then a free edge mirrors the net.`;
+};
+
 W.mirrorPlanShape = function (hit) {
   const sh = this.shell;
   const P = hit.panel;
   const comp = this.componentOf(P);
-  if (!comp.every((p) => this.lyingFlat(p))) return { error: 'Mirror in Shape works on a net lying flat on the table (Arrange or Unfold lays it flat).' };
+  if (!comp.every((p) => this.lyingFlat(p))) return { error: 'Mirror across an edge works on a net lying flat on the table; Unfold lays a folded net flat.' };
   const local = hit.local ? hit.local.clone() : this.toLocal(hit.point).applyMatrix4(P.M.clone().invert());
   const i = this.edgeNearLocal ? this.edgeNearLocal(P, local, 0.3) : -1;
   if (i < 0) return { error: 'Tap close to a free edge of the net: the mirror line runs along it.' };
@@ -91,7 +119,8 @@ W.mirrorPlanSolid = function (hit) {
   const sh = this.shell;
   const P = hit.panel;
   const comp = this.componentOf(P);
-  if (!comp.every((p) => isIdentity(p.M)) || !this.restClosed(comp)) return { error: 'Mirror in Solid works on a closed solid in its folded form (Refold first).' };
+  const why = this.mirrorFormWhyNot(comp);
+  if (why) return { error: why };
   const w = sh.worldPoly(P);
   const n = sh.worldNormal(P).normalize();
   const R = reflect(n, w[0]);
@@ -143,9 +172,32 @@ W.mirrorShow = function (plan) {
   lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
   const edges = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.95 }));
   for (const o of [fill, edges]) { o.renderOrder = 7; o.raycast = () => {}; o.userData.ui = true; g.add(o); }
-  if (plan.line) {
-    const ml = new THREE.Line(new THREE.BufferGeometry().setFromPoints(plan.line.map((v) => v.clone().add(new THREE.Vector3(0, this.edgeLen * 0.004, 0)))), new THREE.LineBasicMaterial({ color: '#f28c28', depthTest: false }));
-    ml.renderOrder = 9; ml.raycast = () => {}; g.add(ml);
+  // The mirror edge, or the outline of the mirror face, as orange strips
+  // wide enough to see (lines are one pixel wide in WebGL).
+  const strips = [];
+  const strip = (a, b, n, toward, w, centred) => {
+    const side = new THREE.Vector3().crossVectors(n, b.clone().sub(a)).normalize();
+    if (toward && side.dot(toward.clone().sub(a)) < 0) side.negate();
+    const s0 = centred ? side.clone().multiplyScalar(-w / 2) : new THREE.Vector3(), s1 = centred ? side.clone().multiplyScalar(w / 2) : side.clone().multiplyScalar(w);
+    strips.push([a.clone().add(s0), b.clone().add(s0), b.clone().add(s1), a.clone().add(s1)]);
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  if (plan.line) strip(plan.line[0].clone().addScaledVector(up, this.edgeLen * 0.004), plan.line[1].clone().addScaledVector(up, this.edgeLen * 0.004), up, null, this.edgeLen * 0.07, true);
+  if (plan.kind === 'solid') {
+    // (shown where it will be, if the pair rises)
+    const off = plan.plane.n.clone().multiplyScalar(this.edgeLen * 0.004).add(new THREE.Vector3(0, plan.lift || 0, 0));
+    const pts = this.shell.worldPoly(plan.P).map((v) => v.clone().add(off));
+    const c = pts.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(pts.length);
+    pts.forEach((v, i) => strip(v, pts[(i + 1) % pts.length], plan.plane.n, c, this.edgeLen * 0.05, false));
+  }
+  if (strips.length) {
+    const sp = [], si = [];
+    strips.forEach((q, k) => { for (const v of q) sp.push(v.x, v.y, v.z); si.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3); });
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    sg.setIndex(si);
+    const sm = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: '#f28c28', side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.95 }));
+    sm.renderOrder = 9; sm.raycast = () => {}; sm.userData.ui = true; g.add(sm);
   }
   g.raycast = () => {};
   this.shellGroup.add(g);
@@ -155,9 +207,9 @@ W.mirrorShow = function (plan) {
   if (bar) {
     bar.hidden = false;
     $('#mirrorOk').disabled = !!plan.bad;
-    $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}.` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across edge ${plan.P.edges[plan.i].no}?` : `Mirror across face P${plan.P.no}?${plan.lift ? ` The group rises ${Math.round(plan.lift * 1000)} mm to clear the table.` : ''}`;
+    $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}.` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across the orange edge of P${plan.P.no}?` : `Mirror across face P${plan.P.no}?${plan.lift ? ` The group rises ${Math.round(plan.lift * 1000)} mm to clear the table.` : ''}`;
   }
-  this.app.toast(plan.bad ? `The mirror image does not fit: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}.` : `Mirror preview (green)${plan.lift ? `, shown where it will be: the solid and its mirror image are lifted ${Math.round(plan.lift * 1000)} mm together so nothing goes below the table` : ''}. ✓ adds it; ✕ or a tap on empty space drops it.`, 5500);
+  this.app.toast(plan.bad ? `Nothing will be added: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or ✕.` : `Mirror preview (green, across the orange ${plan.kind === 'shape' ? 'edge' : 'face'})${plan.lift ? `, shown where it will be: the form and its mirror image are lifted ${Math.round(plan.lift * 1000)} mm together so nothing goes below the table` : ''}. ✓ adds it; ✕ or a tap on empty space drops it.`, 5500);
 };
 
 // ---------------------------------------------------------------- commit
@@ -226,7 +278,9 @@ W.mirrorCommit = function () {
   this.pushHistory(before);
   ok = true;
   this.mirrorClear();
-  this.app.toast(`Mirrored: ${mine.size} face${mine.size === 1 ? '' : 's'} added${plan.kind === 'shape' ? `, joined by a hinge along edge ${plan.P.edges[plan.i] ? plan.P.edges[plan.i].no : ''}` : ` against face P${plan.P.no}`}. Undo takes it away.`, 4500);
+  this.app.toast(plan.kind === 'shape'
+    ? `Mirrored: ${mine.size} face${mine.size === 1 ? '' : 's'} added, joined to P${plan.P.no} by a hinge along that edge. Undo takes it away.`
+    : `Mirrored across face P${plan.P.no}: the mirror image is joined to it face to face${plan.lift ? `, and the two were lifted ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}. Undo takes it away.`, 5000);
   this.app.notify?.();
   return ok;
 };
