@@ -52,6 +52,12 @@ export const FOLD_CLOSE = {
 
 const COLOR = { meet: '#36d98a', near: '#f0b44c', bad: '#e0452b' };
 
+// Two sides of one cut edge pair up only when Fold snapped them together
+// before (a closed form's own edge, see snapopen.js): they can snap shut
+// again. (Otherwise two squares that lay side by side in the flat net would
+// rejoin as they unfold.)
+W.sameEdgeOk = function (x, y) { return !!(this.snapSet && this.snapSet().has(pairId(x, y))); };
+
 // Free edges of an object: open to a seam.
 W.openUses = function (comp) {
   const sh = this.shell, out = [];
@@ -179,7 +185,7 @@ W.closingFor = function (plan, m, f, open) {
   for (let a = 0; a < open.length; a++) {
     for (let b = a + 1; b < open.length; b++) {
       const x = open[a], y = open[b];
-      if (x.e === y.e) continue;
+      if (x.e === y.e && !this.sameEdgeOk(x, y)) continue;
       const tx = busy.has(x.p) ? turnedBy(x.p) : null, ty = busy.has(y.p) ? turnedBy(y.p) : null;
       if (tx === ty) continue;
       if (this.usesMeet(x, y)) pairs.push(movingSet.has(y.p) ? [y, x] : [x, y]);
@@ -216,6 +222,19 @@ W.closingsNear = function (s) {
   if (!s.closeCache) s.closeCache = new Map();
   // Again at every step: two squares that lay side by side come apart as they fold.
   const open = this.openUses(comp);
+  // A snap's own cut edge whose sides the drag holds exactly together is
+  // still the closing being previewed (it would otherwise drop out).
+  if (this.snapSet) {
+    const mine = this.snapSet();
+    for (const e of sh.edges) {
+      if (e.uses.length !== 2 || e.type === 'hinge' || !sh.intact(e)) continue;
+      const [u, v] = e.uses;
+      if (moving.has(u.panel) === moving.has(v.panel) || !comp.includes(u.panel)) continue;
+      const x = { p: u.panel, i: u.i, e }, y = { p: v.panel, i: v.i, e };
+      if (!mine.has(pairId(x, y)) || this.isSeamed(x.p, x.i) || this.isSeamed(y.p, y.i)) continue;
+      open.push(x, y);
+    }
+  }
   const theta = sh.angle(plan.e, plan.P, plan.Q);
   const mov = open.filter((h) => moving.has(h.p)), fix = open.filter((h) => !moving.has(h.p));
   const out = [];
@@ -224,7 +243,7 @@ W.closingsNear = function (s) {
     const [m0, m1] = endsOf(sh, m);
     const lm = m0.distanceTo(m1);
     for (const f of fix) {
-      if (f.e === m.e) continue;
+      if (f.e === m.e && !this.sameEdgeOk(m, f)) continue;
       const id = pairId(m, f);
       let c = s.closeCache.get(id);
       if (c === undefined) {
@@ -241,7 +260,11 @@ W.closingsNear = function (s) {
   }
   // A closing whose pairs are all part of another's at the same angle is the same closing.
   const same = (a, b) => Math.abs(wrap(a.theta - b.theta)) < rad(0.5);
-  const kept = out.filter((c) => !out.some((o) => o !== c && same(o, c) && o.pairs.length > c.pairs.length && c.pairs.every(([x, y]) => o.pairs.some(([u, v]) => pairId(u, v) === pairId(x, y)))));
+  let kept = out.filter((c) => !out.some((o) => o !== c && same(o, c) && o.pairs.length > c.pairs.length && c.pairs.every(([x, y]) => o.pairs.some(([u, v]) => pairId(u, v) === pairId(x, y)))));
+  // Snaps just released by a pull do not close again while the pull goes on
+  // away from them (see snapopen.js).
+  const off = this.snapSuppress;
+  if (off) kept = kept.filter((c) => !c.pairs.some(([x, y]) => off.has(pairId(x, y))));
   return kept.sort((a, b) => a.dist - b.dist);
 };
 

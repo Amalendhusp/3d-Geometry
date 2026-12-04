@@ -89,6 +89,11 @@ export class Composition {
     // was unfolded (or opened to add a panel): remembered as partners, so
     // Refold joins them again before looking for anything else.
     this.partners = [];
+    // Joins that Fold made on its own (edges that met while folding: a
+    // drag released on a closing, or a tap that landed with edges meeting):
+    // pairs of "panel id#edge index". They hold like any join, but a pull or
+    // a tap with Fold releases them (see snapopen.js).
+    this.snaps = [];
     // Artwork on faces (Draw): face id ("piece:0", "solid:face") -> { f: fill
     // colour or null, r: turn in radians, ref: [w, h] of the face when the
     // art was made, s: strokes { c colour, w width (m), p [u, v, ...] } }, in
@@ -114,6 +119,7 @@ export class Composition {
     this.artRev++;
     this.seams = this.seams.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
     this.partners = this.partners.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
+    this.snaps = this.snaps.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
   }
 
   // A piece as a face, in the same form as a solid's face.
@@ -181,6 +187,7 @@ export class Composition {
     if (this.pieces.length) out.pieces = this.pieces.map((pc) => ({ id: pc.id, n: pc.n, ...(pc.kind ? { kind: pc.kind } : {}), ...(pc.origin != null ? { origin: pc.origin } : {}), v: pc.verts.flatMap((v) => v.toArray().map((x) => Math.round(x * 1e12) / 1e12)) }));
     if (this.seams.length) out.seams = this.seams.map((x) => x.slice());
     if (this.partners.length) out.partners = this.partners.map((x) => x.slice());
+    if (this.snaps.length) out.snaps = this.snaps.map((x) => x.slice());
     if (this.art.size) {
       const r5 = (x) => Math.round(x * 1e5) / 1e5;
       out.art = [...this.art].map(([k, a]) => [k, { ...(a.f ? { f: a.f } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5), s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5) })) }]);
@@ -218,6 +225,7 @@ export class Composition {
     }
     this.seams = Array.isArray(data.seams) ? data.seams.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
     this.partners = Array.isArray(data.partners) ? data.partners.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
+    this.snaps = Array.isArray(data.snaps) ? data.snaps.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
     this.art = new Map();
     if (Array.isArray(data.art)) {
       for (const [k, a] of data.art) {

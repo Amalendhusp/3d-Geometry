@@ -2391,6 +2391,7 @@ W.mergePieces = function (e) {
     st.bases = st.bases.map((id) => (id === Q.id ? P.id : id));
     this.comp.seams = this.comp.seams.map(([a, b]) => [re(a), re(b)]);
     this.comp.partners = this.comp.partners.map(([a, b]) => [re(a), re(b)]);
+    this.comp.snaps = this.comp.snaps.map(([a, b]) => [re(a), re(b)]);
     pcP.verts = loop;
     pcP.n = loop.length;
     this.comp.removePiece(pcQ.id);

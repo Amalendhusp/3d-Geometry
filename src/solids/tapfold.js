@@ -14,9 +14,11 @@
 //    tap.
 // Whatever swings is the side away from the panel that stays on the table.
 // Edges that come together where it lands are joined (as on releasing a
-// drag), and a form that closes becomes a solid. A seam that the motion
-// would pull apart is outlined red and opened only after a yes; a motion
-// that would pass a panel through another is refused, with the panel named.
+// drag), and a form that closes becomes a solid. Those joins are snaps: a
+// tap that would pull a snap apart releases it (see snapopen.js); any other
+// joined seam the motion would pull apart (Refold's, a 3D object's own) is
+// outlined red and opened only after a yes. A motion that would pass a panel
+// through another is refused, with the panel named.
 // Each tap (with any seam it opens or joins) is one Undo step. The bar shows
 // the active hinge and its direction; Reverse folds it the other way.
 // Dragging a panel still folds it freely; Unfold and Refold still work on
@@ -40,7 +42,7 @@ const COL = { active: '#f0b44c', seam: '#e0452b' };
 
 {
   const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'fold');
-  if (t) t.tip = 'Tap a panel to fold it about its hinge (tap again to lay it flat, and again to fold it back); drag a panel to fold it by hand. Edges that meet are joined';
+  if (t) t.tip = 'Tap a panel to fold it about its hinge (tap again to lay it flat, and again to fold it back); drag a panel to fold it by hand. Edges that meet snap together and hold; pull a snapped panel further (or tap it) to open it again';
 }
 
 // ------------------------------------------------------------ hinges
@@ -312,12 +314,20 @@ W.tapMove = function (plan, fold, opts = {}) {
     return false;
   }
   const open = this.tapSeamsOpened(plan, fold);
-  if ((open.glued.length || open.cuts.length) && !opts.confirmed) {
+  // Snaps (joins Fold made on its own) are released without asking; any
+  // other join it would open asks first.
+  const snapK = this.snapSet ? this.snapSet() : new Set();
+  const pk = (a, b) => [a, b].sort().join('~');
+  const cutK = (c) => pk(useKey(c.uses[0].panel, c.uses[0].i), useKey(c.uses[1].panel, c.uses[1].i));
+  const askGlued = open.glued.filter(([a, b]) => !snapK.has(pk(a, b)));
+  const askCuts = open.cuts.filter((c) => !snapK.has(cutK(c)));
+  const snapKeys = [...open.glued.filter(([a, b]) => snapK.has(pk(a, b))).map(([a, b]) => pk(a, b)), ...open.cuts.filter((c) => snapK.has(cutK(c))).map(cutK)];
+  if ((askGlued.length || askCuts.length) && !opts.confirmed) {
     const marks = new Map();
     const names = [];
     const noOf = (k) => { const q = this.shell.panelById.get(k.slice(0, k.lastIndexOf('#'))); return q ? q.no : '?'; };
-    for (const [a, b] of open.glued) { marks.set(a, COL.seam); marks.set(b, COL.seam); names.push(`P${noOf(a)}–P${noOf(b)}`); }
-    for (const c of open.cuts) { for (const u of c.uses) marks.set(useKey(u.panel, u.i), COL.seam); names.push(`P${c.uses[0].panel.no}–P${c.uses[1].panel.no}`); }
+    for (const [a, b] of askGlued) { marks.set(a, COL.seam); marks.set(b, COL.seam); names.push(`P${noOf(a)}–P${noOf(b)}`); }
+    for (const c of askCuts) { for (const u of c.uses) marks.set(useKey(u.panel, u.i), COL.seam); names.push(`P${c.uses[0].panel.no}–P${c.uses[1].panel.no}`); }
     const n = names.length;
     this.tapMarks = marks;
     this.tapPending = { kind: 'seams', key: keyOf(e), fold, opts, n, names };
@@ -331,9 +341,10 @@ W.tapMove = function (plan, fold, opts = {}) {
     this.rememberPartners?.(open.glued);
     this.comp.seams = this.comp.seams.filter((x) => !gone.has(x.join('~')));
   }
+  if (snapKeys.length && this.dropSnaps) this.dropSnaps(this.seamSnapKeys(snapKeys));
   this.pushHistory(before);
   if (opts.remember != null) mem(this).set(keyOf(e), opts.remember);
-  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, opened: open.glued.length + open.cuts.length, from: this.foldOf(e) };
+  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, opened: askGlued.length + askCuts.length, snaps: snapKeys.length, from: this.foldOf(e) };
   this.moving = new Set(plan.moving);
   const from = this.shell.angle(e, plan.P, plan.Q);
   this.anim = { kind: 'hinge', plan, from, to: this.planAngleFor(plan, fold), t: 0, dur: 0.45 };
@@ -419,7 +430,7 @@ W.endTurn = function (plan, snap = true) {
   const P = sh.panelById.get(pid), Q = sh.panelById.get(qid);
   const no = e ? e.no : '?';
   const joined = pairs.length ? ` ${pairs.length} edge${pairs.length === 1 ? '' : 's'} met and ${pairs.length === 1 ? 'was' : 'were'} joined (${pairs.slice(0, 4).map(([m, f]) => `P${m.p.no}–P${f.p.no}`).join(', ')}${pairs.length > 4 ? ' …' : ''})${closed ? '; the form is closed' : ''}.` : '';
-  const opened = tap.opened ? ` ${tap.opened} seam${tap.opened === 1 ? '' : 's'} opened.` : '';
+  const opened = `${tap.snaps ? ` Released the ${tap.snaps === 1 ? 'snap' : `${tap.snaps} snaps`} that held it shut; its hinge stays.` : ''}${tap.opened ? ` ${tap.opened} seam${tap.opened === 1 ? '' : 's'} opened.` : ''}`;
   let msg;
   if (tap.verb === 'flat') msg = `P${P ? P.no : '?'} laid flat on P${Q ? Q.no : '?'} (hinge ${no} at 0°).${opened} Tap it again to fold it back ${angleText(tap.from)} ${tap.dir}.`;
   else if (tap.verb === 'reverse') msg = `Hinge ${no} reversed: P${P ? P.no : '?'} is folded ${angleText(tap.fold)} ${tap.dir}.${opened}${joined}`;
