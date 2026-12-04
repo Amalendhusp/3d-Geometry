@@ -1,15 +1,20 @@
-// Mirror. Choose Mirror, then tap where to reflect; what was tapped decides
-// how it mirrors:
+// Mirror. Choose Mirror, then tap where to reflect. What decides how it
+// mirrors is the form as it is now (where its faces are), not how it was made
+// (3D Objects, Refold, folded by hand, unfolded):
 //  - a net lying flat on the table: tap a free edge. Its mirror image across
 //    that edge (an upright plane through it) is previewed, joined to it by a
-//    hinge along that edge.
-//  - a closed 3D form (a 3D object, or panels folded closed): tap a face. Its
-//    mirror image across that face's plane is previewed, attached face to
-//    face.
-//  - any other form (folded part way, opened, or with an opening) is left as
-//    it is, and the message says why.
+//    hinge along that edge. An outline edge paired with another for closing
+//    (a closing seam) is not a mirror line: the message says to refold.
+//  - a fully closed 3D form (every edge meets the face on its other side):
+//    tap a face. Its mirror image across that face's plane is previewed,
+//    attached face to face. A form held closed by its pose (folded by hand,
+//    glued seams) is first fixed where it is, in the same Undo step.
+//  - a form that is still open (folded part way, opened, with an opening),
+//    or closed but not a solid (inside out, faces through each other), is
+//    left as it is, and the message says why.
 // The preview is green when it fits, red (with the face in the way named)
 // when it does not; ✓ adds it (one Undo step), ✕ or a tap elsewhere drops it.
+// Not yet: mirroring directly across a paired (closing) seam of a flat net.
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
@@ -30,6 +35,9 @@ T.down = function (ptr, override) {
 };
 const $ = (s) => document.querySelector(s);
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
+const sameM = (a, b) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1e-6);
+const faceList = (ps) => { const n = ps.map((p) => `P${p.no}`); return n.length > 3 ? `${n.slice(0, 3).join(', ')} and ${n.length - 3} more` : n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; };
+const SEAM_MSG = 'This edge is a closing seam. To mirror the 3D form, refold it and tap a face.';
 
 for (const mode of ['shape', 'solid']) {
   const t = MODE_TOOLS[mode].find((x) => x.key === 'mirror');
@@ -67,31 +75,68 @@ W.tap = function (ptr) {
 
 // ------------------------------------------------------------ planning
 
-// What was tapped decides how it mirrors: a net lying flat mirrors across a
-// free edge, a closed 3D form across the tapped face.
+// What was tapped, as it is now, decides how it mirrors: a net lying flat
+// across a free edge, a fully closed form across the tapped face.
 W.mirrorPlanFor = function (hit) {
   const comp = this.componentOf(hit.panel);
-  if (comp.every((p) => this.lyingFlat(p))) return this.mirrorPlanShape(hit);
-  const why = this.mirrorFormWhyNot(comp);
-  return why ? { error: why } : this.mirrorPlanSolid(hit);
+  const cls = this.mirrorClassify(comp);
+  if (cls.kind === 'flat') return this.mirrorPlanShape(hit);
+  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls) };
+  return this.mirrorPlanSolid(hit, cls);
 };
 
-// Why a form that is not lying flat cannot be mirrored across a face (null
-// when it can). Across a face the mirror image is joined to the form face to
-// face, as one closed form, so the form has to be closed and folded up.
-W.mirrorFormWhyNot = function (comp) {
+// The form as it is now, from where its faces are:
+//   flat   every face lies flat on the table
+//   closed every edge meets the face on its other side where they are now
+//          (a fold line, a cut whose two sides are together, a glued seam)
+//   open   some edges meet nothing: how many, and on which faces
+W.mirrorClassify = function (comp) {
+  if (comp.every((p) => this.lyingFlat(p))) return { kind: 'flat' };
+  const sh = this.shell;
+  const seen = new Set(), faces = new Set();
   let open = 0;
-  for (const p of comp) p.edges.forEach((e, i) => { if (e.uses.length === 1 && !this.isSeamed(p, i)) open++; });
+  for (const p of comp) {
+    p.edges.forEach((e, i) => {
+      if (e.uses.length >= 2) {
+        if (seen.has(e)) return;
+        seen.add(e);
+        if (sh.intact(e) || e.uses.some((u) => this.isSeamed(u.panel, u.i))) return;
+        for (const u of e.uses) faces.add(u.panel);
+      } else {
+        if (this.isSeamed(p, i)) return;
+        faces.add(p);
+      }
+      open++;
+    });
+  }
+  return open ? { kind: 'open', open, faces: comp.filter((p) => faces.has(p)) } : { kind: 'closed' };
+};
+
+// Why a form that is still open is left as it is. Across a face the mirror
+// image is joined to the form face to face, as one closed form.
+W.mirrorOpenWhy = function (comp, cls) {
   const tail = 'Mirror across a face needs a closed form (the image is joined to it face to face), so it is left as it is.';
   const flat = 'unfold it to mirror the flat net across a free edge.';
-  if (this.restClosed(comp)) {
-    if (comp.every((p) => isIdentity(p.M))) return null;
-    const out = comp.filter((p) => !isIdentity(p.M)).length;
-    return `Not mirrored: this form is opened part way (${out} face${out === 1 ? '' : 's'} out of place). ${tail} Refold closes it, or ${flat}`;
-  }
-  const edges = `${open} edge${open === 1 ? '' : 's'} still open`;
+  const edges = `${cls.open} edge${cls.open === 1 ? '' : 's'} still open, on ${faceList(cls.faces)}`;
+  if (this.restClosed(comp)) return `Not mirrored: this form is opened part way (${edges}). ${tail} Refold closes it, or ${flat}`;
   if (this.restFlat(comp)) return `Not mirrored: this net is folded part way (${edges}). ${tail} Close it (Refold, or Fold by hand), or ${flat}`;
   return `Not mirrored: this form has an opening (${edges}). ${tail} U${flat.slice(1)}`;
+};
+
+// Why a closed form is not a solid its mirror image can be joined to (null
+// when it is): faces passing through each other, or closed inside out.
+W.mirrorSolidWhyNot = function (comp) {
+  const sh = this.shell;
+  const group = new Set(comp);
+  const inside = sh.overlaps().pairs.find(([a, b]) => group.has(a) && group.has(b));
+  if (inside) return `Not mirrored: this form closes, but faces P${inside[0].no} and P${inside[1].no} pass through each other, so it is not a solid the mirror image can be joined to. It is left as it is: unfold it and fold it again, or mirror the flat net across a free edge.`;
+  let vol = 0;
+  for (const p of comp) {
+    const w = sh.worldPoly(p);
+    for (let i = 1; i < w.length - 1; i++) vol += w[0].dot(w[i].clone().cross(w[i + 1])) / 6;
+  }
+  if (vol <= 0) return 'Not mirrored: this form closes inside out (folded the other way, so the backs of its faces are outside), so it is not a solid the mirror image can be joined to. It is left as it is: Refold folds it the right way, then tap a face.';
+  return null;
 };
 
 W.mirrorPlanShape = function (hit) {
@@ -101,8 +146,18 @@ W.mirrorPlanShape = function (hit) {
   if (!comp.every((p) => this.lyingFlat(p))) return { error: 'Mirror across an edge works on a net lying flat on the table; Unfold lays a folded net flat.' };
   const local = hit.local ? hit.local.clone() : this.toLocal(hit.point).applyMatrix4(P.M.clone().invert());
   const i = this.edgeNearLocal ? this.edgeNearLocal(P, local, 0.3) : -1;
-  if (i < 0) return { error: 'Tap close to a free edge of the net: the mirror line runs along it.' };
-  if (P.edges[i].uses.length !== 1) return { error: `Edge ${P.edges[i].no} is between two faces: tap a free edge (on the outline of the net) to mirror across it.` };
+  if (i < 0) {
+    // (a net with no free edge at all: every outline edge closes the form)
+    const free = comp.some((p) => p.edges.some((e) => e.uses.length === 1));
+    return { error: free ? 'Tap close to a free edge of the net: the mirror line runs along it.' : 'This net has no free edge: every outline edge is a closing seam. To mirror the 3D form, refold it and tap a face.' };
+  }
+  const e = P.edges[i];
+  if (e.uses.length !== 1) {
+    // An outline edge paired with another one for closing: its two sides are
+    // apart in the flat net (one of them is this face's neighbour when closed).
+    if (!sh.intact(e)) return { error: SEAM_MSG };
+    return { error: `Edge ${e.no} is a fold line between two faces: tap a free edge (on the outline of the net) to mirror across it.` };
+  }
   const w = sh.worldPoly(P);
   const a = w[i], b = w[(i + 1) % w.length];
   const n = new THREE.Vector3().crossVectors(b.clone().sub(a), new THREE.Vector3(0, 1, 0)).normalize();
@@ -116,17 +171,36 @@ W.mirrorPlanShape = function (hit) {
   return { kind: 'shape', P, i, comp, copies, inv, M: P.M.clone(), bad, blocker: hitBad, faces, line: [a, b] };
 };
 
-W.mirrorPlanSolid = function (hit) {
+W.mirrorPlanSolid = function (hit, cls) {
   const sh = this.shell;
   const P = hit.panel;
   const comp = this.componentOf(P);
-  const why = this.mirrorFormWhyNot(comp);
-  if (why) return { error: why };
+  cls = cls || this.mirrorClassify(comp);
+  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls) };
+  if (cls.kind === 'flat') return { error: 'Mirror across a face works on a closed 3D form; on a net lying flat, tap a free edge.' };
   const w = sh.worldPoly(P);
   const n = sh.worldNormal(P).normalize();
   const R = reflect(n, w[0]);
+  // Where the form's pieces are now. A solid at rest (3D Objects, Refold, a
+  // closure the app took as a solid) is its pieces; one that is closed by its
+  // pose (moved as a whole, or a net held closed by folds and glued seams) is
+  // first fixed where it is when ✓ adds the mirror image (same Undo step).
   const pcs = this.objectPieces(comp);
-  const copies = pcs.map((pc) => ({ pc, verts: pc.verts.map(R).reverse() }));
+  const G = comp[0].M.clone();
+  const rigid = this.restClosed(comp) && comp.every((p) => sameM(p.M, G));
+  const atRest = rigid && comp.every((p) => isIdentity(p.M));
+  if (!rigid) {
+    const why = this.mirrorSolidWhyNot(comp);
+    if (why) return { error: why };
+  }
+  let bake = null;
+  if (!atRest) {
+    const own = new Map(comp.map((p) => [p.solidId, p]));
+    if (!comp.every((p) => this.isPiecePanel(p)) || (!rigid && pcs.some((pc) => !own.has(pc.id)))) return { error: 'Not mirrored: this form is closed, but not in the shape it was made in, and it cannot be fixed where it is. It is left as it is: Refold folds it again, then tap a face.' };
+    bake = rigid ? { G, pieces: pcs } : { world: new Map(comp.map((p) => [p.id, sh.worldPoly(p)])) };
+  }
+  const now = (pc) => (bake && !rigid ? bake.world.get(comp.find((p) => p.solidId === pc.id).id) : pc.verts.map((v) => v.clone().applyMatrix4(G)));
+  const copies = pcs.map((pc) => ({ pc, verts: now(pc).map(R).reverse() }));
   // Faces of the copy as they would be (the mirror face itself is shared).
   const faces = copies.map((c) => { const v = c.verts; return { verts: v, normal: new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0])).normalize() }; });
   let low = Infinity;
@@ -138,7 +212,7 @@ W.mirrorPlanSolid = function (hit) {
   const bad = blocker ? `the mirror image would pass through face P${blocker.no} (red)` : null;
   // (the preview shows it lifted; the copy itself is built where it reflects, then the whole group rises)
   const shown = lift ? faces.map((f) => ({ verts: f.verts.map((v) => v.clone().setY(v.y + lift)), normal: f.normal })) : faces;
-  return { kind: 'solid', P, comp, copies, faces: shown, bad, blocker, lift, plane: { n, c: w[0] } };
+  return { kind: 'solid', P, comp, copies, faces: shown, bad, blocker, lift, plane: { n, c: w[0] }, bake };
 };
 
 // ------------------------------------------------------------- preview
@@ -253,6 +327,9 @@ W.mirrorCommit = function () {
     });
     newIds = map.map((m) => m.id);
   } else {
+    // A form closed by its pose is fixed where it is first: its rest form
+    // becomes the closed form it makes now (as a closure by hand does).
+    if (plan.bake) this.mirrorBake(plan);
     let origin = null;
     const origins = new Map();
     this.rebuildKeep(() => {
@@ -286,6 +363,19 @@ W.mirrorCommit = function () {
     : `Mirrored across face P${plan.P.no}: the mirror image is joined to it face to face${plan.lift ? `, and the two were lifted ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}. Undo takes it away.`, 5000);
   this.app.notify?.();
   return ok;
+};
+
+W.mirrorBake = function (plan) {
+  const sh = this.shell;
+  const b = plan.bake;
+  const ids = new Set(plan.comp.map((p) => p.id));
+  const mine = ([a, c]) => ids.has(a.slice(0, a.lastIndexOf('#'))) || ids.has(c.slice(0, c.lastIndexOf('#')));
+  this.rebuildKeep(() => {
+    if (b.G) { for (const pc of b.pieces) pc.verts = pc.verts.map((v) => v.clone().applyMatrix4(b.G)); return; }
+    for (const p of plan.comp) this.comp.piece(p.solidId).verts = b.world.get(p.id).map((v) => v.clone());
+    this.comp.seams = this.comp.seams.filter((x) => !mine(x));
+    this.comp.partners = this.comp.partners.filter((x) => !mine(x));
+  }, { after: () => { for (const p of sh.panels) if (ids.has(p.id)) p.M.identity(); } });
 };
 
 {
