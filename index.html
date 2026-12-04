@@ -512,7 +512,8 @@
   body.ws .mirror-bar { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: calc(100vw - 24px); }
   body.ws.mirroring #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); }
   .fold-bar { flex-wrap: wrap; justify-content: center; row-gap: 3px; }
-  .fold-bar .pv-alt-label { flex: 1 1 150px; }
+  .fold-bar .pv-alt-label { flex: 1 1 150px; white-space: normal; line-height: 1.25; text-align: center; }
+  @media (max-width: 560px) { .fold-bar .pv-alt-label { flex-basis: 100%; } }
   .fold-bar .fold-choices { display: contents; }
   .fold-bar button { font-size: 13px; font-weight: 600; }
   body.ws.folding #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + var(--foldbar, 44px) + 22px); }
