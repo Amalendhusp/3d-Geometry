@@ -400,7 +400,9 @@ W.refoldPosed = function (comp, res) {
     const [x, y] = pose.bad[0];
     this.blockPanels = new Set([x, y]); this.refreshStyles();
     setTimeout(() => { this.blockPanels = null; this.refreshStyles(); }, 6000);
-    this.app.toast(`Not refolded: P${x.no} and P${y.no} would collide in the folded form at every turn tried${loose.length ? ` for ${loose.map((p) => `P${p.no}`).join(', ')} about ${loose.length === 1 ? 'its hinge' : 'their hinges'}` : ''} (red). The net stays as it is, connected.`, 7000);
+    // what was found: these two overlap in the fold Refold worked out from
+    // the remembered form (not on the way there), with every turn it tried
+    this.app.toast(`Not refolded: in the fold worked out from the remembered form, P${x.no} and P${y.no} would overlap (red)${loose.length ? `, and no turn tried for ${loose.map((p) => `P${p.no}`).join(', ')} about ${loose.length === 1 ? 'its hinge' : 'their hinges'} clears it` : ''}. Another fold may still close it: fold it by hand or add the face elsewhere. The net stays as it is, connected.`, 8000);
     this.app.notify?.();
     return;
   }
