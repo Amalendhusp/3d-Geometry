@@ -1,26 +1,32 @@
 // Fold: tap to fold and unfold, one hinge at a time.
 //
-// With Fold on, a tap on a panel works its hinge:
-//  - The hinge: a tap near one of the panel's hinges takes that one; a panel
-//    with one hinge uses it; with several, they are outlined in colour and
-//    the bar asks which (tap one there, or tap the panel near it).
+// With Fold on, a tap on a panel works its hinge, from the form as it is now:
+//  - The hinge: only hinges the tapped panel itself swings about are
+//    offered. A tap near one of them takes it; a panel with one uses it;
+//    with several, they are outlined in colour and the bar asks which (tap
+//    one there, or tap the panel near it).
 //  - Flat (0° between the two panels): it folds to the angle it had before
 //    it was laid flat (the same angle and direction), else to the angle the
 //    form is made for: its own 3D form (a 3D object, or a form closed with
 //    Refold or by hand), the solid its net closes into, or 90° in a net of
-//    squares (a cube net), folding up. Otherwise the angle is not known
+//    squares (a cube net), folding up: a panel lying flat on the table lifts
+//    upward (Reverse folds it down). Otherwise the angle is not known
 //    (triangles alone can make several solids): drag the panel to set it.
 //  - Folded: it goes back to flat, and its angle is remembered for the next
-//    tap.
-// Whatever swings is the side away from the panel that stays on the table.
-// Edges that come together where it lands are joined (as on releasing a
-// drag), and a form that closes becomes a solid. Those joins are snaps: a
-// tap that would pull a snap apart releases it (see snapopen.js); any other
-// joined seam the motion would pull apart (Refold's, a 3D object's own) is
-// outlined red and opened only after a yes. A motion that would pass a panel
-// through another is refused, with the panel named.
-// Each tap (with any seam it opens or joins) is one Undo step. The bar shows
-// the active hinge and its direction; Reverse folds it the other way.
+//    tap. On a closed form (a cube), a face swings 90° out about its hinge;
+//    the next tap brings it back to the exact closed pose and snaps it shut.
+// Whatever swings is the side away from the panel that stays put; a tapped
+// face resting on the table lifts with its side when the face across the
+// hinge lies on the table too (a flat net), and otherwise the table is in
+// its way: nothing moves and the table is shown red there.
+// Joins that only hold the form closed (snaps, the seams Refold glued, a 3D
+// object's cut edges) are released as the panel swings, without asking;
+// hinges (including those made with Cut & Join or in Edit) stay. Edges that
+// come together where it lands are joined as snaps, and a form that closes
+// becomes a solid. A motion that would pass a panel through another is
+// refused, with the panel named.
+// Each tap (with the joins it releases or makes) is one Undo step. The bar
+// shows the active hinge and its direction; Reverse folds it the other way.
 // Dragging a panel still folds it freely; Unfold and Refold still work on
 // the whole form.
 
