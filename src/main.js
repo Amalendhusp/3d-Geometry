@@ -30,6 +30,7 @@ import './solids/snapopen.js';
 import './solids/delete.js';
 import './solids/units.js';
 import './solids/cubefold.js';
+import './solids/linkhl.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
