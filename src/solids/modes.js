@@ -335,7 +335,55 @@ W.flatPlan = function (comps) {
   apply();
   // Hinges that close a loop and would be torn apart lying flat.
   const torn = F.loops.filter((e) => set.has(e.uses[0].panel) && !sh.intact(e));
-  // Pieces that would overlap another piece or another object slide away.
+  // Pieces that would overlap another piece or another object slide away,
+  // until a clear gap shows between them (not a sliver of overlap), and if
+  // the straight slide does not clear them, the nearest free place around.
+  const gap = this.edgeLen * 0.05;
+  const spread = (moving, moveBy, prefer) => {
+    const mine = new Set(moving);
+    const across = (a, b) => mine.has(a) !== mine.has(b);
+    const flatIn = (p) => Math.abs(sh.worldNormal(p).normalize().y) > 1 - 1e-6;
+    // overlapping, or flat in the same plane closer than the gap
+    const tight = () => {
+      if (sh.overlaps(across).pairs.length) return true;
+      const ws = new Map();
+      const poly = (p) => { let w = ws.get(p); if (!w) { w = sh.worldPoly(p); ws.set(p, w); } return w; };
+      for (const a of moving) {
+        if (!flatIn(a)) continue;
+        const A = poly(a);
+        for (const b of sh.panels) {
+          if (mine.has(b) || !flatIn(b)) continue;
+          const B = poly(b);
+          if (Math.abs(A[0].y - B[0].y) > gap) continue;
+          if (sepXZ(A, B) < gap) return true;
+        }
+      }
+      return false;
+    };
+    if (!sh.overlaps(across).pairs.length) return;
+    const dir = prefer.clone();
+    dir.y = 0;
+    if (dir.length() < 1e-9) dir.set(1, 0, 0);
+    dir.normalize();
+    const step = this.edgeLen * 0.2;
+    const moved = new THREE.Vector3();
+    const go = (v) => { moveBy(v); moved.add(v); apply(); };
+    for (let k = 0; k < 80 && tight(); k++) go(dir.clone().multiplyScalar(step));
+    if (!tight()) return;
+    // the nearest free place on rings around where it started, the preferred side first
+    go(moved.clone().negate());
+    const a0 = Math.atan2(dir.z, dir.x);
+    for (let ring = 1; ring <= 40; ring++) {
+      const n = 8 + ring * 2;
+      for (let k = 0; k < n; k++) {
+        const t = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (2 * Math.PI / n);
+        const v = new THREE.Vector3(Math.cos(t), 0, Math.sin(t)).multiplyScalar(ring * step);
+        go(v.clone().sub(moved));
+        if (!tight()) return;
+      }
+    }
+    go(moved.clone().negate());
+  };
   for (const comp of comps) {
     const rs = [...new Set(comp.map((p) => rootOf.get(p)))];
     if (rs.length < 2) continue;
@@ -343,32 +391,16 @@ W.flatPlan = function (comps) {
     const main = rs.find((r) => sh.bases.has(r.id)) || rs.slice().sort((a, b) => of(b).length - of(a).length)[0];
     for (const r of rs) {
       if (r === main) continue;
-      const mine = new Set(of(r));
-      const clash = () => sh.overlaps().pairs.some(([a, b]) => mine.has(a) !== mine.has(b));
-      if (!clash()) continue;
-      const dir = centre([...mine]).sub(centre(of(main)));
-      dir.y = 0;
-      if (dir.length() < 1e-9) dir.set(1, 0, 0);
-      dir.normalize().multiplyScalar(this.edgeLen * 0.2);
-      for (let k = 0; k < 80 && clash(); k++) { targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(dir.x, 0, dir.z)); apply(); }
+      spread(of(r), (v) => targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(v.x, 0, v.z)), centre(of(r)).sub(centre(of(main))));
     }
   }
   // A whole object whose flat net would lie over another object (or a piece of
-  // it) slides sideways, away from the rest, until it is clear.
+  // it) moves away from the rest, the same way.
   for (const comp of comps) {
-    const mineAll = new Set(comp);
-    const clashAll = () => sh.overlaps().pairs.some(([a, b]) => mineAll.has(a) !== mineAll.has(b));
-    if (!clashAll()) continue;
-    const others = sh.panels.filter((p) => !mineAll.has(p));
-    const dir = centre(comp).sub(others.length ? centre(others) : new THREE.Vector3());
-    dir.y = 0;
-    if (dir.length() < 1e-9) dir.set(1, 0, 0);
-    dir.normalize().multiplyScalar(this.edgeLen * 0.25);
+    const others = sh.panels.filter((p) => !comp.includes(p));
+    if (!others.length) continue;
     const myRoots = [...new Set(comp.map((p) => rootOf.get(p)))];
-    for (let k = 0; k < 160 && clashAll(); k++) {
-      for (const r of myRoots) targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(dir.x, 0, dir.z));
-      apply();
-    }
+    spread(comp, (v) => { for (const r of myRoots) targets.get(r).premultiply(new THREE.Matrix4().makeTranslation(v.x, 0, v.z)); }, centre(comp).sub(centre(others)));
   }
   const self = sh.overlaps().pairs.filter(([a, b]) => set.has(a) && rootOf.get(a) === rootOf.get(b));
   sh.panels.forEach((p, i) => p.M.copy(saved[i]));
@@ -1470,6 +1502,26 @@ export function solveAngles(x0, pose, resid, jac, { iters = 80, tol = 1e-10, max
   }
   pose(x);
   return { x, err: Math.max(0, ...resid().map(Math.abs)) };
+}
+
+// The separation of two convex polygons seen from above (x, z): the largest
+// gap along any of their edge normals; negative where they overlap.
+function sepXZ(A, B) {
+  let best = -Infinity;
+  for (const S of [A, B]) {
+    for (let i = 0; i < S.length; i++) {
+      const a = S[i], b = S[(i + 1) % S.length];
+      let x = -(b.z - a.z), z = b.x - a.x;
+      const len = Math.hypot(x, z);
+      if (len < 1e-12) continue;
+      x /= len; z /= len;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const p of A) { const d = p.x * x + p.z * z; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+      for (const p of B) { const d = p.x * x + p.z * z; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+      best = Math.max(best, Math.max(b0 - a1, a0 - b1));
+    }
+  }
+  return best;
 }
 
 function gaussSolve(A, b) {
@@ -2704,12 +2756,25 @@ W.infoText = function () {
 W.errorList = function () {
   const out = [];
   for (const m of this.modeIssues) out.push({ text: m.text, ids: m.ids });
-  const res = this.shell.overlaps();
+  const sh = this.shell;
+  const res = sh.overlaps();
   const solidMode = this.state.mode === 'solid';
+  // Only real overlaps are listed (faces that share area or pass through each
+  // other; an edge or a corner they share, or one face above another, is not
+  // an overlap), and each says what kind it is.
+  const rootOf = res.pairs.length ? sh.pieceRoots(sh.forest()) : null;
   for (const [a, b] of res.pairs.slice(0, 12)) {
     const sameObj = this.componentOf(a).includes(b);
-    if (solidMode && !sameObj && a.solidId !== b.solidId) out.push({ text: `Solids intersect: faces P${a.no} and P${b.no}.`, ids: [a.id, b.id] });
-    else out.push({ text: `Faces P${a.no} and P${b.no} overlap${sameObj ? ' in the same net' : ''}.`, ids: [a.id, b.id] });
+    const ids = [a.id, b.id];
+    if (solidMode && !sameObj && a.solidId !== b.solidId) { out.push({ text: `Solids intersect: faces P${a.no} and P${b.no}.`, ids }); continue; }
+    const stacked = Math.abs(sh.worldNormal(a).normalize().dot(sh.worldNormal(b).normalize())) > 0.9995;
+    const onePiece = sameObj && rootOf.get(a) === rootOf.get(b);
+    let text;
+    if (!stacked) text = `Faces P${a.no} and P${b.no} pass through each other (red).`;
+    else if (onePiece) text = `Faces P${a.no} and P${b.no} overlap inside one piece of the net (red): that piece cannot be cut out as one sheet.`;
+    else if (sameObj) text = `Faces P${a.no} and P${b.no} are on separate pieces lying on top of each other (red): move one piece aside.`;
+    else text = `Faces P${a.no} and P${b.no} of two objects lie on top of each other (red): move one aside.`;
+    out.push({ text, ids });
   }
   return out;
 };

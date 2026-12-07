@@ -161,12 +161,12 @@ W.unfoldSub = function (comp) {
 W.unfoldPlan = function (comp, mode, budgetMs) {
   const f = this.unfoldSub(comp);
   if (f.error) {
-    // no closed form to search in: judge the layout it has
-    const ids = new Set(comp.map((p) => p.id));
-    const ov = this.shell.overlaps((a, b) => ids.has(a.id) && ids.has(b.id)).pairs.length;
+    // no closed form to search in: judge the layout it has, as it would lie
+    // flat (not as it stands now)
+    const self = this.flatPlan([comp]).self.length;
     const single = this.shell.hingeComponent(comp[0]).size === comp.length;
-    if (!ov && (mode !== 'single' || single)) return { keep: true };
-    return { none: true, why: ov ? `its net overlaps itself and ${f.error}` : f.error };
+    if (mode !== 'single' || single) return { keep: true, flatSelf: self, why: f.error };
+    return { none: true, why: self ? `its net overlaps itself and ${f.error}` : f.error };
   }
   const { sub, curSet, flatPose } = f;
   flatPose(curSet);
@@ -253,13 +253,20 @@ W.unfoldNets = function (mode) {
     const label = `Object ${o.k + 1}`;
     const get = () => o.ids.map((id) => this.shell.panelById.get(id)).filter(Boolean);
     let comp = get();
-    if (comp.length < 2) { rows.push({ k: o.k, label, ids: o.ids, line: `${label}: a single face is already a net`, state: 'single' }); continue; }
+    if (comp.length < 2) {
+      // a lone face is already a net; one standing up is still laid flat
+      if (comp.length && !this.lyingFlat(comp[0])) flatten.push(o);
+      rows.push({ k: o.k, label, ids: o.ids, line: `${label}: a single face is already a net${comp.length && !this.lyingFlat(comp[0]) ? ', laid flat' : ''}`, state: 'single' });
+      continue;
+    }
     const folded = comp.every((p) => isId(p.M)) && !comp.every((p) => this.lyingFlat(p));
     const plan = this.unfoldPlan(comp, mode, budget);
     if (plan.none) { rows.push({ k: o.k, label, ids: o.ids, line: `${label}: left as it was (${comp.length} panels, nothing moved): ${plan.why}`, state: 'none', why: plan.why }); continue; }
     if (plan.keep) {
       if (comp.some((p) => !this.lyingFlat(p))) flatten.push(o);
-      rows.push({ k: o.k, label, ids: o.ids, line: `${label}: kept as it is, its layout already unfolds without overlaps${plan.pieces > 1 ? ` (${plan.pieces} pieces, your cuts kept)` : ''}`, state: 'kept' });
+      rows.push({ k: o.k, label, ids: o.ids, line: plan.flatSelf
+        ? `${label}: laid flat as it is, but ${plan.flatSelf} face pair${plan.flatSelf === 1 ? ' overlaps' : 's overlap'} inside one piece (red; see Error); no other layout was searched because ${plan.why}`
+        : `${label}: kept as it is, its layout already unfolds without overlaps${plan.pieces > 1 ? ` (${plan.pieces} pieces, your cuts kept)` : ''}`, state: 'kept' });
       continue;
     }
     const keys = [...plan.hinges].map(pairKey);
