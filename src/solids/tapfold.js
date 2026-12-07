@@ -80,17 +80,54 @@ W.tapPlan = function (e) {
   return a.loop ? a : b.loop ? b : a;
 };
 
-// The hinges a tap on P can work: { opts: [{ e, plan }], why }.
+// The plan that swings P itself about hinge e (P's side of the hinge moves),
+// or { error }. The panel a form rests on (its base) swings too when the
+// other side can stay where it is: it then becomes the base (`rebase`). A
+// base lying on the table whose other side has nothing on the table cannot
+// swing: the table is in its way ({ error, table: true }).
+W.tapPlanFor = function (e, P) {
+  const sh = this.shell;
+  const plan = sh.plan(P, e, 'group');
+  if (!plan.error || plan.loop) return plan;
+  if (e.type !== 'hinge' || !e.shared || e.uses.length !== 2 || !sh.intact(e)) return plan;
+  const Q = sh.other(e, P);
+  const side = sh.hingeComponent(P, e);
+  if (side.has(Q)) return plan;
+  const root = sh.rootOf(sh.hingeComponent(P));
+  if (!side.has(root) || root !== P) return plan;
+  const rest = [...sh.hingeComponent(Q, e)];
+  const anchor = rest.find((p) => this.lyingFlat(p)) || (this.lyingFlat(P) ? null : Q);
+  if (!anchor) return { error: `P${P.no} rests on the table, so it cannot swing out: the table is in its way.`, table: true };
+  return { P, Q, e, mode: 'group', moving: [...side], rebase: anchor };
+};
+
+// The hinges a tap on P can swing P about: { opts: [{ e, plan }], why,
+// table } (table: P rests on the table and nothing else can hold the form).
 W.tapHinges = function (P) {
   const opts = [];
-  let why = '';
+  let why = '', table = false;
   for (const e of P.edges) {
     if (!e.shared || e.type !== 'hinge' || e.uses.length !== 2) continue;
-    const plan = this.tapPlan(e);
-    if (plan.error) { why = why || plan.error; continue; }
+    const plan = this.tapPlanFor(e, P);
+    if (plan.error) {
+      if (plan.table) table = true;
+      else if (plan.loop) why = why || plan.error;
+      continue;
+    }
     opts.push({ e, plan });
   }
-  return { opts, why };
+  return { opts, why, table: table && !opts.length };
+};
+
+// The plan for the active hinge: the panel tapped last swings, as it did.
+W.tapActivePlan = function (e) {
+  const a = this.tapActive;
+  const P = a && a.x ? this.shell.panelById.get(a.x) : null;
+  if (P && e.uses.some((u) => u.panel === P)) {
+    const p = this.tapPlanFor(e, P);
+    if (!p.error) return p;
+  }
+  return this.tapPlan(e);
 };
 
 // Run fn with the plan's side turned to a fold (canonical, see foldOf), then
@@ -182,9 +219,50 @@ W.intendedFold = function (plan) {
 
 const mem = (ws) => ws.foldMemory || (ws.foldMemory = new Map());
 
+// The table where it blocks a tap, in red: a halo around a face resting on
+// it ({ panel }), or a patch where a swing would go down through it
+// ({ point }). It goes with the next tap, another tool, Undo, or after a
+// few seconds.
+W.showTableMark = function ({ panel = null, point = null } = {}) {
+  this.clearTableMark();
+  const L = this.edgeLen;
+  const y = L * 0.004;
+  let geo;
+  if (panel) {
+    const w = this.shell.worldPoly(panel);
+    const c = w.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(w.length);
+    const shape = new THREE.Shape(w.map((v) => new THREE.Vector2(c.x + (v.x - c.x) * 1.22, -(c.z + (v.z - c.z) * 1.22))));
+    geo = new THREE.ShapeGeometry(shape);
+  } else if (point) {
+    geo = new THREE.CircleGeometry(L * 0.35, 40);
+    geo.translate(point.x, -point.z, 0);
+  } else return;
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, y, 0);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xe0452b, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, mat);
+  m.name = 'fold-table-block';
+  m.renderOrder = 5;
+  this.shellGroup.add(m);
+  this.tableMark = m;
+  clearTimeout(this.tableMarkTimer);
+  this.tableMarkTimer = setTimeout(() => this.clearTableMark(), 6000);
+};
+
+W.clearTableMark = function () {
+  clearTimeout(this.tableMarkTimer);
+  const m = this.tableMark;
+  if (!m) return;
+  this.tableMark = null;
+  m.parent?.remove(m);
+  m.geometry.dispose();
+  m.material.dispose();
+};
+
 W.tapClear = function (all = false) {
   this.tapPending = null;
   this.tapMarks = null;
+  this.clearTableMark();
   if (this.tapBlock) { this.blockPanels = null; this.tapBlock = false; }
   if (all) this.tapActive = null;
 };
@@ -200,21 +278,29 @@ W.foldTap = function (hit) {
   if (!P) return;
   if (this.anim) this.stopAnim();
   this.tapClear();
-  const { opts, why } = this.tapHinges(P);
+  const { opts, why, table } = this.tapHinges(P);
   if (!opts.length) {
     this.tapActive = null;
-    this.app.toast(`P${P.no} has no hinge to fold about${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ' (its edges are cut or free). Join it to a neighbour with a hinge first.'}`, 5000);
+    if (table) {
+      // the face it rests on: the table holds it (shown red around it)
+      this.showTableMark({ panel: P });
+      this.app.toast(`P${P.no} rests on the table, so it cannot swing out: the table is in its way (red). Tap another face, or turn the form with Rotate to bring P${P.no} up first.`, 6000);
+    } else {
+      this.app.toast(`P${P.no} has no hinge to fold about${why ? `: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : ' (its edges are cut or free). Join it to a neighbour with a hinge first.'}`, 5000);
+    }
     this.refreshStyles();
     return;
   }
+  // P itself swings: only hinges it can swing about are offered. A tap
+  // close to one of them picks it; the hinge it swung about last is kept.
   let pick = null;
-  const near = hit.local ? this.edgeNear(P, hit.local, 0.3) : null;
+  const near = hit.local ? this.edgeNear(P, hit.local, 0.2) : null;
   if (near) pick = opts.find((o) => o.e === near) || null;
   const act = this.tapActive && this.hingeByKey(this.tapActive.key);
-  if (!pick && act && (this.tapActive.via === P.id || this.tapActive.x === P.id)) pick = opts.find((o) => o.e === act) || null;
+  if (!pick && act && this.tapActive.x === P.id) pick = opts.find((o) => o.e === act) || null;
   if (!pick && opts.length === 1) pick = opts[0];
   if (!pick) { this.tapAskHinge(P, opts); return; }
-  this.tapAct(pick.e, P);
+  this.tapAct(pick.e, P, pick.plan);
 };
 
 W.tapAskHinge = function (P, opts) {
@@ -222,11 +308,11 @@ W.tapAskHinge = function (P, opts) {
   const choices = opts.map((o, k) => {
     const color = CHOICE[k % CHOICE.length];
     for (const u of o.e.uses) marks.set(useKey(u.panel, u.i), color);
-    return { key: keyOf(o.e), no: o.e.no, swings: o.plan.P.no, color };
+    return { key: keyOf(o.e), no: o.e.no, swings: o.plan.P.no, stays: o.plan.Q.no, n: o.plan.moving.length, color };
   });
   this.tapMarks = marks;
   this.tapPending = { kind: 'choose', pid: P.id, choices };
-  this.app.toast(`P${P.no} has ${opts.length} hinges (outlined in colour): choose one in the bar, or tap P${P.no} near it.`, 5000);
+  this.app.toast(`P${P.no} can swing about ${opts.length} hinges (outlined in colour): choose one in the bar, or tap P${P.no} close to it. The panel across the hinge stays where it is.`, 5000);
   this.refreshStyles();
 };
 
@@ -237,12 +323,13 @@ W.tapChoose = function (key) {
   const P = this.shell.panelById.get(p.pid);
   this.tapClear();
   if (!e || !P) { this.refreshStyles(); return; }
-  this.tapAct(e, P);
+  const plan = this.tapPlanFor(e, P);
+  this.tapAct(e, P, plan.error ? null : plan);
 };
 
 // Fold or unfold hinge e (tapped on panel `via`).
-W.tapAct = function (e, via) {
-  const plan = this.tapPlan(e);
+W.tapAct = function (e, via, plan0 = null) {
+  const plan = plan0 || (via ? this.tapPlanFor(e, via) : this.tapPlan(e));
   if (plan.error) { this.app.toast(plan.error, 5000); return; }
   this.setTapActive(e, plan, via);
   const key = keyOf(e);
@@ -282,69 +369,93 @@ W.tapSeamsOpened = function (plan, fold) {
   }));
 };
 
-// The first panel the swinging side would pass through on its way to
-// `fold`: { blocker, at } or null. Pairs already overlapping are ignored.
-W.tapSweep = function (plan, fold) {
+// The first thing the swinging side would pass through on its way to
+// `fold`: { blocker, at } (a panel) or { table, at, point } (the table, when
+// `table` is set: a panel would go down through it), or null. Pairs already
+// overlapping, and panels already below the table, are ignored.
+W.tapSweep = function (plan, fold, table = false) {
   const sh = this.shell;
   const mov = new Set(plan.moving);
   const filter = (a, b) => mov.has(a) !== mov.has(b);
   const before = new Set(sh.overlaps(filter).pairs.map(([a, b]) => `${a.id}|${b.id}`));
+  const tol = this.edgeLen * 0.02;
+  const low = () => {
+    let best = null;
+    for (const p of plan.moving) for (const v of sh.worldPoly(p)) if (!best || v.y < best.y) best = v;
+    return best;
+  };
+  const floor = Math.min(-tol, low().y - tol);
   const f0 = this.foldOf(plan.e);
   const n = Math.max(2, Math.ceil(Math.abs(fold - f0) / rad(4)));
   for (let k = 1; k <= n; k++) {
     const f = f0 + (fold - f0) * (k / n);
-    const hitPair = this.withFold(plan, f, () => sh.overlaps(filter).pairs.find(([a, b]) => !before.has(`${a.id}|${b.id}`)));
-    if (hitPair) return { blocker: mov.has(hitPair[0]) ? hitPair[1] : hitPair[0], at: f };
+    const hit = this.withFold(plan, f, () => {
+      const pair = sh.overlaps(filter).pairs.find(([a, b]) => !before.has(`${a.id}|${b.id}`));
+      if (pair) return { blocker: mov.has(pair[0]) ? pair[1] : pair[0], at: f };
+      if (table) { const v = low(); if (v.y < floor) return { table: true, at: f, point: v.clone().setY(0) }; }
+      return null;
+    });
+    if (hit) return hit;
   }
   return null;
 };
 
 const angleText = (f) => `${Math.round(Math.abs(deg(f)) * 10) / 10}°`;
 
+// The joins the swinging side of a plan is held to the rest by, other than
+// its hinge: glued seams and cut edges whose two sides meet now. These close
+// the form (Fold's snaps, Refold's seams, a 3D object's own closed edges);
+// a tap releases those its motion pulls apart. Hinges (the panel's own, any
+// made with Cut & Join or Edit) never cross between the two sides of a hinge
+// plan, so they are kept.
+W.tapReleases = function (plan, fold) {
+  const open = this.tapSeamsOpened(plan, fold);
+  const pk = (a, b) => [a, b].sort().join('~');
+  const cutK = (c) => pk(useKey(c.uses[0].panel, c.uses[0].i), useKey(c.uses[1].panel, c.uses[1].i));
+  const snapK = this.snapSet ? this.snapSet() : new Set();
+  const keys = [...open.glued.map(([a, b]) => pk(a, b)), ...open.cuts.map(cutK)];
+  const names = [...open.glued.map(([a, b]) => [a, b].map((k) => this.shell.panelById.get(k.slice(0, k.lastIndexOf('#'))))), ...open.cuts.map((c) => c.uses.map((u) => u.panel))]
+    .map(([x, y]) => `P${x ? x.no : '?'}–P${y ? y.no : '?'}`);
+  return { glued: open.glued, cuts: open.cuts, keys, snapKeys: keys.filter((k) => snapK.has(k)), names };
+};
+
 // Turn the plan's side to `fold` (animated, one Undo step), after checks.
 W.tapMove = function (plan, fold, opts = {}) {
   const e = plan.e;
   const dir = this.foldDir(plan, Math.abs(fold) >= FLAT ? fold : (opts.remember || 0));
-  const hit = this.tapSweep(plan, fold);
+  // a tap's own motion (folding toward the form, laying flat) does not go
+  // down through the table; Reverse and a fold back to an angle set before
+  // go where they were asked to
+  const hit = this.tapSweep(plan, fold, opts.verb === 'fold' || opts.verb === 'flat');
   if (hit) {
+    const to = Math.abs(fold) >= FLAT ? ` on its way to ${angleText(fold)} ${dir}` : ' on its way to flat';
+    if (hit.table) {
+      this.showTableMark({ point: hit.point });
+      this.app.toast(`Not folded: P${plan.P.no} would go down through the table (red) at ${angleText(hit.at)}${to}. Turn the form with Rotate to give it room, or Reverse to fold it the other way; drag it for finer control.`, 7000);
+      this.refreshStyles();
+      return false;
+    }
     this.blockPanels = new Set([hit.blocker]);
     this.tapBlock = true;
     this.refreshStyles();
-    this.app.toast(`Not folded: P${plan.P.no} would pass through P${hit.blocker.no} (red) at ${angleText(hit.at)}${Math.abs(fold) >= FLAT ? ` on its way to ${angleText(fold)} ${dir}` : ' on its way to flat'}. Reverse folds it the other way; drag it for finer control.`, 7000);
+    this.app.toast(`Not folded: P${plan.P.no} would pass through P${hit.blocker.no} (red) at ${angleText(hit.at)}${to}. Reverse folds it the other way; drag it for finer control.`, 7000);
     return false;
   }
-  const open = this.tapSeamsOpened(plan, fold);
-  // Snaps (joins Fold made on its own) are released without asking; any
-  // other join it would open asks first.
-  const snapK = this.snapSet ? this.snapSet() : new Set();
-  const pk = (a, b) => [a, b].sort().join('~');
-  const cutK = (c) => pk(useKey(c.uses[0].panel, c.uses[0].i), useKey(c.uses[1].panel, c.uses[1].i));
-  const askGlued = open.glued.filter(([a, b]) => !snapK.has(pk(a, b)));
-  const askCuts = open.cuts.filter((c) => !snapK.has(cutK(c)));
-  const snapKeys = [...open.glued.filter(([a, b]) => snapK.has(pk(a, b))).map(([a, b]) => pk(a, b)), ...open.cuts.filter((c) => snapK.has(cutK(c))).map(cutK)];
-  if ((askGlued.length || askCuts.length) && !opts.confirmed) {
-    const marks = new Map();
-    const names = [];
-    const noOf = (k) => { const q = this.shell.panelById.get(k.slice(0, k.lastIndexOf('#'))); return q ? q.no : '?'; };
-    for (const [a, b] of askGlued) { marks.set(a, COL.seam); marks.set(b, COL.seam); names.push(`P${noOf(a)}–P${noOf(b)}`); }
-    for (const c of askCuts) { for (const u of c.uses) marks.set(useKey(u.panel, u.i), COL.seam); names.push(`P${c.uses[0].panel.no}–P${c.uses[1].panel.no}`); }
-    const n = names.length;
-    this.tapMarks = marks;
-    this.tapPending = { kind: 'seams', key: keyOf(e), fold, opts, n, names };
-    this.app.toast(`${opts.verb === 'flat' ? 'Laying' : 'Folding'} P${plan.P.no} opens ${n} joined seam${n === 1 ? '' : 's'} (red): ${names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ')}. Open ${n === 1 ? 'it' : 'them'} and fold, or ✕ to leave it closed.`, 7000);
-    this.refreshStyles();
-    return false;
-  }
+  const rel = this.tapReleases(plan, fold);
   const before = this.snapshot();
-  if (open.glued.length) {
-    const gone = new Set(open.glued.map((x) => x.join('~')));
-    this.rememberPartners?.(open.glued);
+  if (rel.glued.length) {
+    const gone = new Set(rel.glued.map((x) => x.join('~')));
+    this.rememberPartners?.(rel.glued);
     this.comp.seams = this.comp.seams.filter((x) => !gone.has(x.join('~')));
   }
-  if (snapKeys.length && this.dropSnaps) this.dropSnaps(this.seamSnapKeys(snapKeys));
+  // a released snap that was a glued seam is forgotten; a cut edge's two
+  // sides stay a snap (they snap together again when they meet)
+  if (rel.snapKeys.length && this.dropSnaps) this.dropSnaps(this.seamSnapKeys(rel.snapKeys));
+  // the side across the hinge stays: it holds the form from now on
+  if (plan.rebase) this.shell.setBase(plan.rebase);
   this.pushHistory(before);
   if (opts.remember != null) mem(this).set(keyOf(e), opts.remember);
-  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, opened: askGlued.length + askCuts.length, snaps: snapKeys.length, from: this.foldOf(e) };
+  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, released: rel.keys.length, names: rel.names, from: this.foldOf(e) };
   this.moving = new Set(plan.moving);
   const from = this.shell.angle(e, plan.P, plan.Q);
   this.anim = { kind: 'hinge', plan, from, to: this.planAngleFor(plan, fold), t: 0, dur: 0.45 };
@@ -359,7 +470,7 @@ W.tapConfirm = function () {
   const e = this.hingeByKey(p.key);
   this.tapClear();
   if (!e) { this.refreshStyles(); return; }
-  const plan = this.tapPlan(e);
+  const plan = this.tapActivePlan(e);
   if (plan.error) { this.app.toast(plan.error, 5000); this.refreshStyles(); return; }
   this.tapMove(plan, p.fold, { ...p.opts, confirmed: true });
 };
@@ -369,7 +480,7 @@ W.foldReverse = function () {
   const e = this.tapActive && this.hingeByKey(this.tapActive.key);
   if (!e) { this.app.toast('Tap a panel first: Reverse turns its hinge the other way.'); return; }
   this.tapClear();
-  const plan = this.tapPlan(e);
+  const plan = this.tapActivePlan(e);
   if (plan.error) { this.app.toast(plan.error, 5000); return; }
   const f0 = this.foldOf(e);
   if (Math.abs(f0) >= FLAT) { this.tapMove(plan, -f0, { verb: 'reverse' }); return; }
@@ -418,9 +529,22 @@ W.endTurn = function (plan, snap = true) {
     const f = uses.find((x) => !moved.has(x.p.id) && !taken.has(useKey(x.p, x.i)) && this.usesMeet(m, x, this.edgeLen * 1e-4));
     if (f) { pairs.push([m, f]); taken.add(useKey(m.p, m.i)); taken.add(useKey(f.p, f.i)); }
   }
+  // a cut edge whose two sides are together again (a closed form's own
+  // edge, a snap released before) is shut by the edge itself: it is a snap
+  // now, like the edges that met above
+  const shut = [];
+  for (const e of sh.edges) {
+    if (!e.shared || e.uses.length !== 2 || e.type === 'hinge' || !sh.intact(e)) continue;
+    const [u, v] = e.uses;
+    if (moved.has(u.panel.id) === moved.has(v.panel.id)) continue;
+    const m = moved.has(u.panel.id) ? u : v, f = m === u ? v : u;
+    shut.push([{ p: m.panel, i: m.i }, { p: f.panel, i: f.i }]);
+  }
+  if (shut.length && this.snapCtx && this.addSnaps) this.addSnaps(shut.map(([m, f]) => [useKey(m.p, m.i), useKey(f.p, f.i)]));
+  pairs.push(...shut);
   let closed = false, said = '';
   if (pairs.length) {
-    this.recordSeams(pairs);
+    if (pairs.length > shut.length) this.recordSeams(pairs.slice(0, pairs.length - shut.length));
     const t0 = this.app.toast;
     this.app.toast = (m) => { said = m; };
     try { closed = this.checkClosure(sh.panelById.get(pid)); } finally { this.app.toast = t0; }
@@ -429,10 +553,11 @@ W.endTurn = function (plan, snap = true) {
   const e = this.hingeByKey(tap.key);
   const P = sh.panelById.get(pid), Q = sh.panelById.get(qid);
   const no = e ? e.no : '?';
-  const joined = pairs.length ? ` ${pairs.length} edge${pairs.length === 1 ? '' : 's'} met and ${pairs.length === 1 ? 'was' : 'were'} joined (${pairs.slice(0, 4).map(([m, f]) => `P${m.p.no}–P${f.p.no}`).join(', ')}${pairs.length > 4 ? ' …' : ''})${closed ? '; the form is closed' : ''}.` : '';
-  const opened = `${tap.snaps ? ` Released the ${tap.snaps === 1 ? 'snap' : `${tap.snaps} snaps`} that held it shut; its hinge stays.` : ''}${tap.opened ? ` ${tap.opened} seam${tap.opened === 1 ? '' : 's'} opened.` : ''}`;
+  const joined = pairs.length ? ` ${pairs.length} edge${pairs.length === 1 ? '' : 's'} met and snapped shut (${pairs.slice(0, 4).map(([m, f]) => `P${m.p.no}–P${f.p.no}`).join(', ')}${pairs.length > 4 ? ' …' : ''})${closed ? '; the form is closed' : ''}.` : '';
+  const r = tap.released || 0;
+  const opened = r ? ` Released the ${r === 1 ? 'join' : `${r} joins`} that held it shut (${tap.names.slice(0, 4).join(', ')}${r > 4 ? ' …' : ''}); its hinge stays.` : '';
   let msg;
-  if (tap.verb === 'flat') msg = `P${P ? P.no : '?'} laid flat on P${Q ? Q.no : '?'} (hinge ${no} at 0°).${opened} Tap it again to fold it back ${angleText(tap.from)} ${tap.dir}.`;
+  if (tap.verb === 'flat') msg = `P${P ? P.no : '?'} swung ${angleText(tap.from)} ${tap.dir === 'in' ? 'out' : tap.dir === 'out' ? 'in' : tap.dir === 'up' ? 'down' : 'up'} and lies flat on P${Q ? Q.no : '?'} (hinge ${no} at 0°).${opened} Tap it again to fold it back ${angleText(tap.from)} ${tap.dir}${r ? ' and snap it shut' : ''}.`;
   else if (tap.verb === 'reverse') msg = `Hinge ${no} reversed: P${P ? P.no : '?'} is folded ${angleText(tap.fold)} ${tap.dir}.${opened}${joined}`;
   else msg = `P${P ? P.no : '?'} folded ${angleText(tap.fold)} ${tap.dir} about hinge ${no}${tap.verb === 'back' ? ' (back to where it was)' : tap.why ? ` (${tap.why})` : ''}.${opened}${joined} Tap it again to lay it flat.`;
   if (said && !closed) msg += ` ${said}`;
@@ -490,7 +615,7 @@ W.beginTurn = function () {
         for (const [a, b] of glued) { marks.set(a, COL.seam); marks.set(b, COL.seam); }
         this.tapMarks = marks;
         this.refreshStyles();
-        this.app.toast(`P${plan.P.no} is held by ${glued.length} joined seam${glued.length === 1 ? '' : 's'} (red). Tap P${plan.P.no} to open ${glued.length === 1 ? 'it' : 'them'} (it asks first), or cut ${glued.length === 1 ? 'that edge' : 'those edges'} with Cut.`, 6000);
+        this.app.toast(`P${plan.P.no} is held by ${glued.length} joined seam${glued.length === 1 ? '' : 's'} (red). Tap P${plan.P.no} to swing it open (its joins are released, its hinge stays), or cut ${glued.length === 1 ? 'that edge' : 'those edges'} with Cut.`, 6000);
         return null;
       }
     }
@@ -536,14 +661,14 @@ W.foldBarSync = function () {
   if (p && p.kind === 'choose') {
     const P = this.shell.panelById.get(p.pid);
     text.textContent = `P${P ? P.no : ''}: which hinge?`;
-    html = p.choices.map((c) => `<button type="button" data-fold-hinge="${c.key}" style="border:2px solid ${c.color}" title="Fold about hinge ${c.no}: P${c.swings} swings">Hinge ${c.no} · P${c.swings}</button>`).join('');
+    html = p.choices.map((c) => `<button type="button" data-fold-hinge="${c.key}" style="border:2px solid ${c.color}" title="P${c.swings} swings about hinge ${c.no}, its edge with P${c.stays}${c.n > 1 ? ` (${c.n} panels swing)` : ''}; P${c.stays} stays">Hinge ${c.no} · P${c.stays}</button>`).join('');
     go.hidden = true; rev.hidden = true;
   } else if (p && p.kind === 'seams') {
     text.textContent = `Opens ${p.n} joined seam${p.n === 1 ? '' : 's'} (red): ${p.names.slice(0, 3).join(', ')}${p.n > 3 ? ' …' : ''}`;
     go.textContent = `Open seam${p.n === 1 ? '' : 's'} & ${p.opts.verb === 'flat' ? 'unfold' : 'fold'}`;
     go.hidden = false; rev.hidden = true;
   } else {
-    const plan = this.tapPlan(e);
+    const plan = this.tapActivePlan(e);
     const f = this.foldOf(e);
     const swing = plan.error ? '' : ` · P${plan.P.no} on P${plan.Q.no}`;
     let state;
