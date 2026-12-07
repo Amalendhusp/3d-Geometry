@@ -98,9 +98,12 @@ class App {
     this.controls.maxDistance = 6;
     // The wheel (and pinch) zooms toward the point under the pointer.
     this.controls.zoomToCursor = true;
-    // Touch: one finger orbits (on empty space), two fingers orbit as they
-    // move together and zoom as they pinch.
-    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    // Touch: one finger on empty space orbits; two fingers pan as they move
+    // together and zoom (toward the point between them) as they pinch, both
+    // in the same gesture. A second finger that lands while the first is
+    // moving something cancels that (no edit) and the view takes over.
+    this.controls.touches.ONE = THREE.TOUCH.ROTATE;
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     this.guardControls();
     // A drag or wheel takes over from a Focus / Fit glide.
     this.controls.addEventListener('start', () => { this.camAnim = null; });
@@ -1101,6 +1104,23 @@ class App {
       active = null;
     });
     el.addEventListener('pointerleave', () => { this.hoverCursor.visible = false; this.activeTools.hover?.(null, null); });
+    // A second finger that lands off the canvas (on a toolbar at the edge of a
+    // phone screen) while one finger is moving something: that gesture is
+    // dropped as well (nothing is edited) and the view has the first finger.
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target === el || e.pointerType !== 'touch' || active === null || this.forwarding) return;
+      const id = active, first = downs.get(id);
+      if (!first || first.type !== 'touch') return;
+      try { this.activeTools.cancel(ptr); } catch { /* ignore */ }
+      active = null;
+      multi = true;
+      tapCand = null;
+      try { el.releasePointerCapture(id); } catch { /* ignore */ }
+      if (this.space === 'solids') {
+        this.forwarding = true;
+        try { el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: first.type, clientX: first.x, clientY: first.y, isPrimary: true, bubbles: true, button: 0, buttons: 1 })); } finally { this.forwarding = false; }
+      }
+    }, true);
 
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;

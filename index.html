@@ -510,7 +510,6 @@
   body.ws.placing #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); }
   /* the Mirror question sits at the bottom, like the adding bar, with the message above it */
   body.ws .mirror-bar { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: calc(100vw - 24px); }
-  body.ws.mirroring #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); }
   .fold-bar { flex-wrap: wrap; justify-content: center; row-gap: 3px; }
   .fold-bar .pv-alt-label { flex: 1 1 150px; white-space: normal; line-height: 1.25; text-align: center; }
   @media (max-width: 560px) { .fold-bar .pv-alt-label { flex-basis: 100%; } }
@@ -733,11 +732,6 @@
   <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a form up or down without turning it (tap again to turn or slide it)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
-<div class="glass pv-alt mirror-bar" id="mirrorBar" hidden role="group" aria-label="Mirror">
-  <span id="mirrorText" class="pv-alt-label">Mirror?</span>
-  <button type="button" id="mirrorOk" class="pv-alt-use" title="Add the mirror image (one Undo step)">✓</button>
-  <button type="button" id="mirrorCancel" aria-label="Drop the mirror preview" title="Drop the preview">✕</button>
-</div>
 <div class="glass pv-alt mirror-bar" id="delBar" hidden role="group" aria-label="Delete">
   <span id="delText" class="pv-alt-label">Delete?</span>
   <button type="button" id="delOk" class="pv-alt-use" title="Delete what is shown in red (one Undo step)">✓ Delete</button>
@@ -1155,7 +1149,7 @@
       <dt>Phone or desktop</dt>
       <dd>Paint: drag on the sheet. Crease: drag a line; its ends snap to corners, midpoints and crossings. Fold: drag the paper next to a crease and it swings toward you; or tap a flap, then press Valley or Mountain. Drag empty space to orbit.</dd>
       <dt>Workspace on a phone</dt>
-      <dd>One finger on empty space turns the view; two fingers turn it as they move together, and a pinch zooms. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. With Move or Rotate, the round ↕ Lift button under the left toolbar raises or lowers the form you press without turning it: drag it up or down (it stops at the table and at anything in its way). Tap ↕ again to go back to turning or sliding. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
+      <dd>One finger on empty space turns (orbits) the view; two fingers moving together pan it, and a pinch zooms toward the point between them (pan and pinch work in the same gesture). A second finger that lands while one finger is moving, folding or cutting something cancels that (nothing changes) and the view takes over. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. With Move or Rotate, the round ↕ Lift button under the left toolbar raises or lowers the form you press without turning it: drag it up or down (it stops at the table and at anything in its way). Tap ↕ again to go back to turning or sliding. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
       <dt>One workspace</dt>
       <dd>Flat nets, folded forms and 3D objects share one table; there are no Shape and Solid modes. Shapes (2D) and 3D Objects are the two pickers at the top of the left toolbar (the small arrow, or a long press, chooses which). Fold, Cut &amp; Join and the other tools on the right work on whatever you press, flat or folded. Unfold, Refold, Arrange and Alternate at the top act on everything (or on the object you selected).</dd>
       <dt>Adding a panel</dt>

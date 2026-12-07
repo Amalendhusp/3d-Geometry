@@ -13,7 +13,9 @@
 //    or closed but not a solid (inside out, faces through each other), is
 //    left as it is, and the message says why.
 // The preview is green when it fits, red (with the face in the way named)
-// when it does not; ✓ adds it (one Undo step), ✕ or a tap elsewhere drops it.
+// when it does not. A tap on the green preview itself adds it (one Undo
+// step); a tap on empty space drops it; a red preview cannot be added (a tap
+// on it says why); a tap on another edge or face previews that instead.
 // Not yet: mirroring directly across a paired (closing) seam of a flat net.
 
 import * as THREE from 'three';
@@ -33,7 +35,6 @@ T.down = function (ptr, override) {
   this.active.set(ptr.id, { move: () => {}, end: () => ws.tap(ptr), cancel: () => {} });
   return true;
 };
-const $ = (s) => document.querySelector(s);
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 const sameM = (a, b) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1e-6);
 const faceList = (ps) => { const n = ps.map((p) => `P${p.no}`); return n.length > 3 ? `${n.slice(0, 3).join(', ')} and ${n.length - 3} more` : n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n[0]; };
@@ -43,7 +44,7 @@ for (const mode of ['shape', 'solid']) {
   const t = MODE_TOOLS[mode].find((x) => x.key === 'mirror');
   if (t) {
     delete t.later;
-    t.tip = 'Tap a free edge of a flat net, or a face of a closed 3D form: its mirror image across that edge or face is shown first (green if it fits); ✓ adds it';
+    t.tip = 'Tap a free edge of a flat net, or a face of a closed 3D form: its mirror image across that edge or face is shown first (green if it fits). Tap the green image to add it; tap empty space to cancel';
   }
 }
 
@@ -67,7 +68,16 @@ const tap5 = W.tap;
 W.tap = function (ptr) {
   if (this.state.tool !== 'mirror') return tap5.call(this, ptr);
   const hit = ptr.pick ? ptr.pick() : null;
-  if (!hit || !hit.panel) { if (this.mirrorPlan) { this.mirrorClear(); this.app.toast('Mirror preview dropped.', 2000); } return; }
+  // A tap on the preview itself (nearer than any face of the model there):
+  // green adds it; red cannot be added, and says why.
+  const g = this.mirrorPlan ? this.mirrorGhostHit(ptr) : null;
+  if (g != null && (!hit || !hit.panel || g <= hit.distance + this.edgeLen * 1e-4)) {
+    const plan = this.mirrorPlan;
+    if (plan.bad) { this.app.toast(`This mirror image cannot be added: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or tap empty space to cancel.`, 5000); return; }
+    this.mirrorCommit();
+    return;
+  }
+  if (!hit || !hit.panel) { if (this.mirrorPlan) { this.mirrorClear(); this.app.toast('Mirror cancelled: nothing was added.', 2000); } return; }
   const plan = this.mirrorPlanFor(hit);
   if (plan.error) { this.mirrorClear(); this.app.toast(plan.error, 7000); return; }
   this.mirrorShow(plan);
@@ -220,9 +230,7 @@ W.mirrorPlanSolid = function (hit, cls) {
 W.mirrorClear = function () {
   if (this.mirrorGhost) { this.shellGroup.remove(this.mirrorGhost); this.mirrorGhost.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.mirrorGhost = null; }
   this.mirrorPlan = null;
-  const bar = $('#mirrorBar');
-  if (bar) bar.hidden = true;
-  document.body.classList.remove('mirroring');
+  this.mirrorMsg = '';
   if (this.blockPanels && this.mirrorBlock) { this.blockPanels = null; this.mirrorBlock = false; this.refreshStyles?.(); }
 };
 
@@ -244,6 +252,7 @@ W.mirrorShow = function (plan) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  fill.userData.fill = true;
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
   const edges = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.95 }));
@@ -279,14 +288,23 @@ W.mirrorShow = function (plan) {
   this.shellGroup.add(g);
   this.mirrorGhost = g;
   if (plan.blocker) { this.blockPanels = new Set([plan.blocker]); this.mirrorBlock = true; this.refreshStyles(); }
-  const bar = $('#mirrorBar');
-  if (bar) {
-    bar.hidden = false;
-    document.body.classList.add('mirroring');
-    $('#mirrorOk').disabled = !!plan.bad;
-    $('#mirrorText').textContent = plan.bad ? `Does not fit: ${plan.bad}.` : plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across the orange edge of P${plan.P.no}?` : `Mirror across face P${plan.P.no}?${plan.lift ? ` The group rises ${Math.round(plan.lift * 1000)} mm to clear the table.` : ''}`;
-  }
-  this.app.toast(plan.bad ? `Nothing will be added: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or ✕.` : `Mirror preview (green, across the orange ${plan.kind === 'shape' ? 'edge' : 'face'})${plan.lift ? `, shown where it will be: the form and its mirror image are lifted ${Math.round(plan.lift * 1000)} mm together so nothing goes below the table` : ''}. ✓ adds it; ✕ or a tap on empty space drops it.`, 5500);
+  const what = plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across the orange edge of P${plan.P.no}` : `Mirror across face P${plan.P.no}`;
+  this.mirrorMsg = plan.bad ? `Does not fit: ${plan.bad}.` : `${what}?`;
+  this.app.toast(plan.bad
+    ? `Does not fit: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or tap empty space to cancel.`
+    : `${what} (green preview${plan.lift ? `, shown where it will be: the form and its mirror image rise ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}). Tap the green image to add it; tap empty space to cancel.`, 8000);
+};
+
+// Where a tap's ray meets the preview (world distance), or null.
+W.mirrorGhostHit = function (ptr) {
+  const g = this.mirrorGhost;
+  if (!g || !ptr || !ptr.ray) return null;
+  const rc = new THREE.Raycaster(ptr.ray.origin, ptr.ray.direction);
+  g.updateMatrixWorld(true);
+  const out = [];
+  for (const o of g.children) if (o.isMesh && o.userData.fill) THREE.Mesh.prototype.raycast.call(o, rc, out);
+  if (!out.length) return null;
+  return Math.min(...out.map((x) => x.distance));
 };
 
 // ---------------------------------------------------------------- commit
@@ -377,9 +395,3 @@ W.mirrorBake = function (plan) {
     this.comp.partners = this.comp.partners.filter((x) => !mine(x));
   }, { after: () => { for (const p of sh.panels) if (ids.has(p.id)) p.M.identity(); } });
 };
-
-{
-  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', (e) => { e.stopPropagation(); const ws = window.app && window.app.solids; if (ws) fn(ws); }); };
-  on('mirrorOk', (ws) => ws.mirrorCommit());
-  on('mirrorCancel', (ws) => { ws.mirrorClear(); ws.app.toast('Mirror preview dropped.', 2000); });
-}

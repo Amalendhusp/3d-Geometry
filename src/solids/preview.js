@@ -2,17 +2,75 @@ import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
 import { matchClosure } from './pieces.js';
 
-// Linked previews: in Shape, the right-toolbar 3D toggle shows a translucent
-// copy of the net's folded form beside it; in Solid, the 2D toggle shows the
-// solid's net beside it. Both are built from the geometry being worked on and
-// rebuilt when it changes. They are read-only: nothing is added to the
-// picking list, the model's pose and history are never touched.
+// Linked previews: a translucent counterpart of each object beside it, built
+// from the geometry being worked on and rebuilt when it changes. In the
+// workspace each object's counterpart follows the state it is in now:
+//   a net lying flat        the 3D form it folds into
+//   a closed form           its 2D net (laid flat along its hinges)
+//   part way, or moving     a 3D copy of it as it is now, following the
+//                           panels while they fold or unfold
+// Once a form settles (no panel moved for a moment) its counterpart is
+// worked out afresh from its new state. (In Solid the 2D toggle shows the
+// solid's net.) Previews are read-only: nothing is added to the picking
+// list, the model's pose and history are never touched.
 
 const W = SolidsWorkspace.prototype;
 const CLOSE_TYPES = ['cube', 'tetra', 'octa', 'cubocta', 'icosa', 'dodeca'];
 const rnd = (x) => Math.round(x * 1e6);
 
 W.previewKindNow = function () { return this.state.mode === 'shape' ? '3d' : '2d'; };
+
+// How long an object counts as moving after its panels last moved (ms).
+const SETTLE_MS = 400;
+
+// An object as it is now: 'flat' (every face in one plane, facing the same
+// way), 'closed' (every edge meets the face on its other side), or 'open'.
+W.previewStateOf = function (comp) {
+  const sh = this.shell;
+  const n0 = sh.worldNormal(comp[0]).normalize(), o = sh.worldPoly(comp[0])[0];
+  const tol = this.edgeLen * 1e-5;
+  if (comp.every((p) => sh.worldNormal(p).normalize().dot(n0) > 1 - 1e-7 && sh.worldPoly(p).every((v) => Math.abs(v.clone().sub(o).dot(n0)) < tol))) return 'flat';
+  return this.mirrorClassify && this.mirrorClassify(comp).kind === 'closed' ? 'closed' : 'open';
+};
+
+// The object's shape, independent of where it is and how it is turned (a
+// move, Turn or Lift does not change it; a fold does).
+W.previewShapeSig = function (comp) {
+  const sh = this.shell;
+  const ps = comp.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const w0 = sh.worldPoly(ps[0]);
+  const o = w0[0], x = w0[1].clone().sub(o).normalize(), n = sh.worldNormal(ps[0]).normalize(), y = n.clone().cross(x);
+  const r = (t) => Math.round(t * 1e6);
+  return ps.map((p) => sh.worldPoly(p).map((v) => { const d = v.clone().sub(o); return `${r(d.dot(x))},${r(d.dot(y))},${r(d.dot(n))}`; }).join(';')).join('|');
+};
+
+// Is the object being folded or unfolded just now (its shape changed within
+// the last moment)? Seen afresh on every layout.
+W.previewMoving = function (comp, now) {
+  if (!this.pvMotion) this.pvMotion = new Map();
+  const key = comp.map((p) => p.id).sort().join(',');
+  const sig = this.previewShapeSig(comp);
+  const m = this.pvMotion.get(key);
+  if (!m) { this.pvMotion.set(key, { sig, t: -Infinity, seen: now }); return false; }
+  m.seen = now;
+  if (m.sig !== sig) { m.sig = sig; m.t = now; }
+  return now - m.t < SETTLE_MS;
+};
+
+// Which counterpart an object gets: '3d' (folded form), '2d' (net) or
+// 'live' (a 3D copy as it is now).
+W.previewKindFor = function (comp, moving = false) {
+  if (this.state.mode !== 'shape') return this.previewKindNow();
+  if (moving) return 'live';
+  const st = this.previewStateOf(comp);
+  return st === 'flat' ? '3d' : st === 'closed' ? '2d' : 'live';
+};
+
+// The object as it is now (its faces where they are).
+W.previewLive = function (comp) {
+  const sh = this.shell;
+  return { ok: true, groups: [comp.map((p) => ({ id: p.id, verts: sh.worldPoly(p) }))], live: true };
+};
 W.previewIsOn = function () { return !!(this.previewOn && this.previewOn[this.state.mode]); };
 
 // What the counterpart of an object depends on (not on where it lies).
@@ -137,8 +195,9 @@ W.previewTableRect = function () {
 // they are always on the table and in view; the model itself is never scaled.
 W.previewLayout = function () {
   const sh = this.shell;
-  const kind = this.previewKindNow();
   const comps = sh.pieces();
+  const now = performance.now();
+  let live = false;
   const box = new THREE.Box3();
   for (const p of sh.panels) for (const v of sh.worldPoly(p)) box.expandByPoint(v);
   const gap = this.edgeLen * 0.5;
@@ -146,11 +205,18 @@ W.previewLayout = function () {
   const seen = new Set();
   const parts = [];
   comps.forEach((comp, k) => {
-    const key = this.previewKey(comp, kind);
-    seen.add(key);
-    let f = this.previewCache.get(key);
-    if (!f) { f = kind === '3d' ? this.previewFolded(comp) : this.previewNet(comp); this.previewCache.set(key, f); }
-    const row = { k, name: this.objectText(comp), faces: comp.length, ids: comp.map((p) => p.id), state: 'none', reason: f.reason || '' };
+    const moving = this.state.mode === 'shape' && this.previewMoving(comp, now);
+    if (moving) live = true;
+    const kind = this.previewKindFor(comp, moving);
+    let f;
+    if (kind === 'live') f = this.previewLive(comp);
+    else {
+      const key = this.previewKey(comp, kind);
+      seen.add(key);
+      f = this.previewCache.get(key);
+      if (!f) { f = kind === '3d' ? this.previewFolded(comp) : this.previewNet(comp); this.previewCache.set(key, f); }
+    }
+    const row = { k, kind, name: this.objectText(comp), faces: comp.length, ids: comp.map((p) => p.id), state: 'none', reason: f.reason || '' };
     report.push(row);
     if (!f.ok) { notes.push({ k, reason: f.reason }); return; }
     row.state = f.pairs ? 'overlap' : 'shown';
@@ -158,7 +224,7 @@ W.previewLayout = function () {
     for (const g of f.groups) {
       const gb = new THREE.Box3();
       for (const q of g) for (const v of q.verts) gb.expandByPoint(v);
-      parts.push({ k, g, gb, open: !!f.open, bad: f.badIds });
+      parts.push({ k, g, gb, open: !!f.open, bad: f.badIds, kind });
     }
   });
   // The free region.
@@ -168,7 +234,10 @@ W.previewLayout = function () {
     const right = { x0: box.max.x + gap, x1: T.maxX, z1: T.maxZ, z0: T.minZ };
     const back = { x0: T.minX, x1: T.maxX, z1: box.min.z - gap, z0: T.minZ };
     const area = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.z1 - r.z0);
-    reg = area(right) >= area(back) ? right : back;
+    // (while a form is moving the side stays put, so its copy does not jump)
+    const side = live && this.pvSide ? this.pvSide : area(right) >= area(back) ? 'right' : 'back';
+    this.pvSide = side;
+    reg = side === 'right' ? right : back;
     if (area(reg) < 0.01) reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
   } else reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
   const W0 = reg.x1 - reg.x0, D0 = reg.z1 - reg.z0;
@@ -190,10 +259,12 @@ W.previewLayout = function () {
     const o = lay.at[i];
     const base = new THREE.Vector3(reg.x0 + o.x, 0, reg.z1 - o.z);
     const sc = (v) => new THREE.Vector3(base.x + (v.x - p.gb.min.x) * s, (v.y - p.gb.min.y) * s, base.z - (p.gb.max.z - v.z) * s);
-    items.push({ k: p.k, open: p.open, scale: s, polys: p.g.map((q) => q.verts.map(sc)), ids: p.g.map((q) => q.id), red: p.g.map((q) => !!(p.bad && p.bad.has(q.id))) });
+    items.push({ k: p.k, kind: p.kind, open: p.open, scale: s, polys: p.g.map((q) => q.verts.map(sc)), ids: p.g.map((q) => q.id), red: p.g.map((q) => !!(p.bad && p.bad.has(q.id))) });
   });
   for (const key of [...this.previewCache.keys()]) if (!seen.has(key) && this.previewCache.size > 24) this.previewCache.delete(key);
-  return { items, notes, objects: comps.length, report, scale: s };
+  if (this.pvMotion) for (const [key, m] of this.pvMotion) if (m.seen !== now) this.pvMotion.delete(key);
+  if (live) this.pvLiveAt = now;
+  return { items, notes, objects: comps.length, report, scale: s, live };
 };
 
 W.previewClear = function () {
@@ -276,14 +347,32 @@ W.previewBuild = function (items) {
 W.previewRefresh = function () {
   if (!this.previewIsOn()) { this.previewHide(); return null; }
   const L = this.previewLayout();
-  const sig = `${this.previewKindNow()}|${this.comp.artRev}|${L.items.map((it) => `${it.k}${(it.red || []).map((x) => (x ? 1 : 0)).join('')}:${it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')}`).join('#')}`;
+  const sig = `${this.previewKindNow()}|${this.comp.artRev}|${L.items.map((it) => `${it.k}${it.kind}${(it.red || []).map((x) => (x ? 1 : 0)).join('')}:${it.polys.map((w) => w.map((v) => `${rnd(v.x)},${rnd(v.y)},${rnd(v.z)}`).join(';')).join('|')}`).join('#')}`;
   this.pvReport = L.report;
   if (sig !== this.pvSig) {
     const had = !!(this.pvItems && this.pvItems.length);
     this.previewBuild(L.items);
     this.pvSig = sig;
-    // The table and the camera frame follow what is shown.
-    if (had || L.items.length) this.app.layoutTable?.();
+    // The table and the camera frame follow what is shown (while a form is
+    // moving, a few times a second).
+    if (had || L.items.length) this.pvTableDue = true;
+  }
+  const t = performance.now();
+  if (this.pvTableDue && (!L.live || t - (this.pvTableAt || 0) > 250)) { this.pvTableDue = false; this.pvTableAt = t; this.app.layoutTable?.(); }
+  // A form that settled into another state (a net closed, a form opened
+  // flat) has a new counterpart: if it is out of sight, the view glides to
+  // show it with the model (keeping the direction you look from).
+  const kinds = L.items.map((it) => `${it.k}${it.kind}`).join(',');
+  // (not while a finger is still down, an animation runs or the view glides:
+  // then once that is over)
+  if (!L.live && this.state.mode === 'shape' && !this.anim && !(this.tools && this.tools.active && this.tools.active.size) && !this.app.camAnim) {
+    if (this.pvKinds && kinds !== this.pvKinds && L.items.length && !this.previewInView()) {
+      const box = new THREE.Box3();
+      for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
+      for (const it of L.items) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+      this.app.fitBox?.(this.worldBox(box));
+    }
+    this.pvKinds = kinds;
   }
   const nk = L.notes.map((x) => `${x.k}:${x.reason}`).join('|');
   const changed = nk !== (this.pvNotes ?? '');
@@ -291,20 +380,55 @@ W.previewRefresh = function () {
   return { ...L, changed };
 };
 
+// Is most of the preview on screen, clear of the toolbars?
+W.previewInView = function () {
+  const app = this.app;
+  if (!this.pvItems || !this.pvItems.length || !app.camera) return true;
+  const pb = new THREE.Box3();
+  for (const it of this.pvItems) for (const w of it.polys) for (const v of w) pb.expandByPoint(v);
+  if (pb.isEmpty()) return true;
+  app.camera.updateMatrixWorld(true);
+  this.shellGroup.updateWorldMatrix(true, false);
+  const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+  for (let i = 0; i < 8; i++) {
+    const s = this.shellGroup.localToWorld(new THREE.Vector3(i & 1 ? pb.max.x : pb.min.x, i & 2 ? pb.max.y : pb.min.y, i & 4 ? pb.max.z : pb.min.z)).project(app.camera);
+    if (s.z > 1) return false;
+    const x = (s.x + 1) / 2 * innerWidth, y = (1 - s.y) / 2 * innerHeight;
+    r.x0 = Math.min(r.x0, x); r.x1 = Math.max(r.x1, x); r.y0 = Math.min(r.y0, y); r.y1 = Math.max(r.y1, y);
+  }
+  const f = app.freeRect ? app.freeRect() : { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+  const bar = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+  const Lb = bar('wsLeft'), Rb = bar('wsRight');
+  const lo = Math.max(f.left, Lb ? Lb.right : 0), hi = Math.min(f.right, Rb ? Rb.left : innerWidth);
+  const ix = Math.max(0, Math.min(r.x1, hi) - Math.max(r.x0, lo)), iy = Math.max(0, Math.min(r.y1, f.bottom) - Math.max(r.y0, f.top));
+  const area = Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0));
+  return ix * iy >= 0.7 * area;
+};
+
 W.previewHide = function () {
   if (this.pvItems || this.pvGroup) { this.previewClear(); this.app.layoutTable?.(); }
   this.pvNotes = '';
   this.pvReport = null;
+  this.pvKinds = '';
 };
 
 W.previewSay = function (L, announce) {
   const kind = this.previewKindNow();
-  const what = kind === '3d' ? 'folded form' : 'net';
-  const name = kind === '3d' ? '3D' : '2D';
+  const uw = this.state.mode === 'shape';
+  const what = uw ? 'preview' : kind === '3d' ? 'folded form' : 'net';
+  const name = uw ? 'Preview' : kind === '3d' ? '3D preview' : '2D preview';
   if (!L.objects) { this.app.toast('Nothing to preview yet.', 3000); return; }
+  if (uw && !L.notes.length) {
+    if (!announce) return;
+    const kinds = new Set((L.report || []).filter((r) => r.state !== 'none').map((r) => r.kind));
+    const say = { '3d': 'a net lying flat shows the 3D form it folds into', '2d': 'a closed form shows its 2D net', live: 'a form folded part way shows as it is now, in 3D' };
+    const one = L.objects === 1 && kinds.size === 1 ? { '3d': 'the 3D form this net folds into shows beside it', '2d': 'the 2D net of this closed form shows beside it', live: 'this form, folded part way, shows beside it in 3D as it is now' }[[...kinds][0]] : null;
+    this.app.toast(`Preview: ${one || `beside your model, ${[...kinds].map((k) => say[k]).join('; ')}`} (translucent, read-only${L.scale < 0.995 ? `, shown at ${Math.round(L.scale * 100)}% to fit the table` : ''}). It follows the form: while you fold or unfold, it follows the panels; once the form settles, it shows the net of a closed form and the 3D form of a flat net.`, 6500);
+    return;
+  }
   const none = L.notes.filter((x) => !x.soft), soft = L.notes.filter((x) => x.soft);
   if (!L.notes.length) {
-    if (announce) this.app.toast(`${name} preview: the ${what}${L.objects > 1 ? 's show' : ' shows'} beside your model (translucent, read-only${L.scale < 0.995 ? `, shown at ${Math.round(L.scale * 100)}% to fit the table` : ''}). It follows your edits.`, 4500);
+    if (announce) this.app.toast(`${name}: the ${what}${L.objects > 1 ? 's show' : ' shows'} beside your model (translucent, read-only${L.scale < 0.995 ? `, shown at ${Math.round(L.scale * 100)}% to fit the table` : ''}). It follows your edits.`, 4500);
     return;
   }
   const shown = L.objects - none.length;
@@ -312,7 +436,7 @@ W.previewSay = function (L, announce) {
   if (none.length) parts.push(shown ? `${none.length} of ${L.objects} objects have no ${what}` : `no ${what} to show`);
   if (soft.length) parts.push(`${soft.length} net${soft.length === 1 ? '' : 's'} overlap${soft.length === 1 ? 's' : ''} itself (red)`);
   const one = L.notes.length === 1 ? ` (object ${L.notes[0].k + 1}: ${L.notes[0].reason})` : '';
-  this.app.toast(`${name} preview: ${parts.join('; ')}${one}${L.notes.length > 1 ? ' · details in Info' : ''}.`, 6000);
+  this.app.toast(`${name}: ${parts.join('; ')}${one}${L.notes.length > 1 ? ' · details in Info' : ''}.`, 6000);
 };
 
 W.togglePreview = function () {
@@ -321,7 +445,7 @@ W.togglePreview = function () {
   this.previewOn[m] = !this.previewOn[m];
   if (!this.previewOn[m]) {
     this.previewHide();
-    this.app.toast(`${m === 'shape' ? '3D' : '2D'} preview off.`, 2500);
+    this.app.toast(`${m === 'shape' ? 'Preview' : '2D preview'} off.`, 2500);
   } else {
     this.pvSig = '';
     const L = this.previewRefresh();
@@ -351,12 +475,15 @@ const update0 = W.update;
 W.update = function (dt) {
   update0.call(this, dt);
   if (!this.previewIsOn()) { if (this.pvGroup) this.previewHide(); return; }
-  if (this.anim) return;
+  // While a form folds or unfolds (animated, or by hand) the preview follows
+  // it every other frame; otherwise a few times a second.
+  const follow = this.state.mode === 'shape' && (this.anim || performance.now() - (this.pvLiveAt || -1e9) < SETTLE_MS + 200);
+  if (this.anim && !follow) return;
   this.pvTick = (this.pvTick || 0) + 1;
-  if (this.pvTick % 6) return;
+  if (this.pvTick % (follow ? 2 : 6)) return;
   const L = this.previewRefresh();
   // A change of reason (an edit made it invalid, or valid again) is said once.
-  if (L && L.changed && L.notes.length) this.previewSay(L, false);
+  if (L && L.changed && L.notes.length && !L.live) this.previewSay(L, false);
 };
 
 // Tapping an object's row in Info: its faces flash for a moment and the view

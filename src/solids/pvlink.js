@@ -148,8 +148,8 @@ W.linkFace = function (id, from) {
   if (id) {
     const P = this.shell.panelById.get(id);
     if (P) {
-      const onPv = !!(this.pvItems && this.pvItems.some((it) => it.ids && it.ids.includes(id)));
-      this.app.toast(from === 'preview' ? `Face P${P.no}: lit on the model too.` : onPv ? `Face P${P.no}: lit on the ${this.previewKindNow() === '2d' ? 'net' : 'form'} preview too.` : `Face P${P.no}.`, 2500);
+      const onPv = this.pvItems && this.pvItems.find((it) => it.ids && it.ids.includes(id));
+      this.app.toast(from === 'preview' ? `Face P${P.no}: lit on the model too.` : onPv ? `Face P${P.no}: lit on the ${(onPv.kind || this.previewKindNow()) === '2d' ? 'net' : 'form'} preview too.` : `Face P${P.no}.`, 2500);
     }
   }
 };
@@ -234,6 +234,7 @@ T.beginPreviewDrag = function (ptr, pv) {
   const ws = this.ws;
   const kind = ws.previewKindNow();
   const off = ws.pvOffsetFor(kind);
+  const word = (pv.item && pv.item.kind ? pv.item.kind : kind) === '2d' ? 'Net' : 'Form';
   // In the model-relative terms used above: where the preview is now.
   if (off.lengthSq() === 0) {
     const mb = new THREE.Box3();
@@ -266,12 +267,12 @@ T.beginPreviewDrag = function (ptr, pv) {
       if (T0) { const c = c0.clone().add(next); next.x += THREE.MathUtils.clamp(c.x, T0.minX, T0.maxX) - c.x; next.z += THREE.MathUtils.clamp(c.z, T0.minZ, T0.maxZ) - c.z; }
       off.copy(next);
       apply();
-      ws.setTag(`${kind === '2d' ? 'Net' : 'Form'} preview · moving`, ws.shellGroup.localToWorld(c0.clone().add(off).add(new THREE.Vector3(0, ws.edgeLen * 0.4, 0))));
+      ws.setTag(`${word} preview · moving`, ws.shellGroup.localToWorld(c0.clone().add(off).add(new THREE.Vector3(0, ws.edgeLen * 0.4, 0))));
     },
     end: () => {
       ws.hideTag();
       if (!moved) { ws.pvTapped(pv); return; }
-      ws.app.toast(`${kind === '2d' ? 'Net' : 'Form'} preview moved; it stays there while you work (it is read-only).`, 2500);
+      ws.app.toast(`${word} preview moved; it stays there while you work (it is read-only).`, 2500);
       ws.app.notify?.();
     },
     cancel: () => { ws.hideTag(); off.copy(off0); apply(); },

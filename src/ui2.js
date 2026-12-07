@@ -352,7 +352,7 @@ export class WorkspaceUI {
       if (rep && ws.previewIsOn && ws.previewIsOn()) {
         const pb = document.createElement('div');
         const ph = document.createElement('h3');
-        ph.textContent = '3D preview';
+        ph.textContent = 'Preview';
         ph.style.marginTop = '10px';
         const ul = document.createElement('ul');
         ul.style.marginTop = '4px';
@@ -360,7 +360,8 @@ export class WorkspaceUI {
           const li = document.createElement('li');
           const b = document.createElement('button');
           b.type = 'button';
-          b.textContent = `Object ${r.k + 1} (${r.name}, ${r.faces} faces): ${r.state === 'shown' ? 'shown' : r.state === 'overlap' ? `shown, ${r.reason}` : `not shown: ${r.reason}`}`;
+          const as = r.kind === '2d' ? 'its net' : r.kind === 'live' ? 'as it is now (3D)' : r.kind === '3d' ? 'its folded form (3D)' : '';
+          b.textContent = `Object ${r.k + 1} (${r.name}, ${r.faces} faces): ${r.state === 'shown' ? `shown${as ? `: ${as}` : ''}` : r.state === 'overlap' ? `shown, ${r.reason}` : `not shown: ${r.reason}`}`;
           b.addEventListener('click', () => { ws.focusObject(r.ids); if (innerWidth < 700) { this.drop = null; this.render(); } });
           li.appendChild(b);
           ul.appendChild(li);
