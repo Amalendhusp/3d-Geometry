@@ -194,7 +194,7 @@ W.mirrorPlanSolid = function (hit, cls) {
   // Where the form's pieces are now. A solid at rest (3D Objects, Refold, a
   // closure the app took as a solid) is its pieces; one that is closed by its
   // pose (moved as a whole, or a net held closed by folds and glued seams) is
-  // first fixed where it is when ✓ adds the mirror image (same Undo step).
+  // first fixed where it is when the mirror image is added (same Undo step).
   const pcs = this.objectPieces(comp);
   const G = comp[0].M.clone();
   const rigid = this.restClosed(comp) && comp.every((p) => sameM(p.M, G));

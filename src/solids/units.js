@@ -35,7 +35,7 @@ const T = SolidsTools.prototype;
 
 {
   const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'cut');
-  if (t) t.tip = 'In 3D, drag a face of a solid joined to others to detach that whole solid (its join shows in orange), and drop it on a matching face to join it there face to face. On a flat net, pull a panel away from a hinge to cut that edge, or drag a loose piece to a matching free edge to join it with a hinge; the edge is shown before you let go. A tap on a hinge cuts it';
+  if (t) t.tip = 'In 3D, drag a face of a solid joined to others to detach that whole solid (its join shows in orange), and drag it back toward a matching face to join it there face to face: both mating faces light up and a green copy shows where it will snap; release on green. On a flat net, pull a panel away from a hinge to cut that edge, or drag a loose piece to a matching free edge to join it with a hinge; the edge is shown before you let go. A tap on a hinge cuts it';
 }
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 const sameM = (a, b, tol) => a.elements.every((x, k) => Math.abs(x - b.elements[k]) < tol);
