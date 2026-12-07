@@ -16,14 +16,26 @@
 // Delete (delete.js) and Cut & Join (below) both use this, so a tap on a
 // replacement face and a tap on an original face of the same cube take the
 // same cube.
+//
+// Cut & Join in 3D works on these solids: dragging a face of one joined to
+// others detaches that whole solid (its faces stay as they are, the faces
+// where it met the others show on both sides), and dropping it on a
+// matching face joins it there face to face. On a flat net it still works
+// edge by edge (modes.js). Each cut or join is one Undo step.
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
 import { TEMPLATES } from './polyhedra.js';
 import { polyNormal } from './composition.js';
+import { MODE_TOOLS } from './modes.js';
 
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
+
+{
+  const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'cut');
+  if (t) t.tip = 'In 3D, drag a face of a solid joined to others to detach that whole solid (its join shows in orange), and drop it on a matching face to join it there face to face. On a flat net, pull a panel away from a hinge to cut that edge, or drag a loose piece to a matching free edge to join it with a hinge; the edge is shown before you let go. A tap on a hinge cuts it';
+}
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 const sameM = (a, b, tol) => a.elements.every((x, k) => Math.abs(x - b.elements[k]) < tol);
 const pairKey = (e) => e.uses.map((u) => `${u.panel.id}#${u.i}`).sort().join('|');

@@ -8,7 +8,9 @@
 //    solid under it (red) and the bar asks; a second tap on it, or ✓ Delete,
 //    removes that solid as a unit. The others stay where they are, and a
 //    face that was hidden where it met them (a mating face) shows again,
-//    so they stay closed.
+//    so they stay closed. Which solid a face belongs to comes from where
+//    the faces are now (units.js), so a face added later to repair a solid
+//    takes the same solid as its original faces.
 //  - A 3D form with no separate solids (one 3D object, or a form folded from
 //    shapes by hand or with Refold): the tap highlights the whole form and
 //    the bar asks; the second tap or ✓ removes it. To take one face off a
@@ -25,7 +27,7 @@ const $ = (s) => (typeof document === 'undefined' ? null : document.querySelecto
 
 {
   const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'remove');
-  if (t) t.tip = 'Tap a panel of a flat net to remove it (tap right on the edge between two flat faces to merge them). On a 3D form, a tap shows what goes in red (one solid of a joined group, or the whole form) and a second tap or ✓ removes it';
+  if (t) t.tip = 'Tap a panel of a flat net to remove it (tap right on the edge between two flat faces to merge them). On a 3D form, a tap shows what goes in red (the one solid of a joined group that the face belongs to, including a face added to repair it, or the whole form) and a second tap or ✓ removes it';
 }
 
 const shapeName = (n) => (n === 3 ? 'Triangle' : n === 4 ? 'Square' : n === 5 ? 'Pentagon' : n === 6 ? 'Hexagon' : `${n}-sided face`);

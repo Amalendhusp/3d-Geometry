@@ -8,7 +8,9 @@
 //  - Flat (0° between the two panels): it folds to the angle it had before
 //    it was laid flat (the same angle and direction), else to the angle the
 //    form is made for: its own 3D form (a 3D object, or a form closed with
-//    Refold or by hand), the solid its net closes into, or 90° in a net of
+//    Refold or by hand), the fold that closes an opening of a 3D form (a
+//    face added where one is missing: its free edges land on the opening's
+//    edges), the solid its net closes into, or 90° in a net of
 //    squares (a cube net), folding up: a panel lying flat on the table lifts
 //    upward (Reverse folds it down). Otherwise the angle is not known
 //    (triangles alone can make several solids): drag the panel to set it.
