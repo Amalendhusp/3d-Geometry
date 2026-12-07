@@ -36,6 +36,15 @@
     overscroll-behavior: none;
   }
   [hidden] { display: none !important; }
+  /* Touch screens: a long-press, double-tap or drag must not start a text
+     selection (blue handles) or the system callout over the workspace, its
+     toolbars, labels and hints. Text fields stay editable and the Help text
+     stays selectable. */
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input:not([type]), input[type="text"], input[type="number"], input[type="search"], textarea, [contenteditable="true"], .sheet.help {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+  button, label, [role="menuitem"] { touch-action: manipulation; }
   #stage { position: fixed; inset: 0; }
   #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 

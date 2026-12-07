@@ -985,6 +985,20 @@ class App {
 
   initScreenInput() {
     const el = this.renderer.domElement;
+    // A long-press or a drag by touch must not open the system menu or start
+    // a text selection over the canvas, the toolbars, labels or hints. Text
+    // fields (and the Help text) keep both; a mouse right-click off the
+    // canvas keeps the browser menu.
+    const editable = (t) => {
+      const e = t && (t.nodeType === 1 ? t : t.parentElement);
+      return !!(e && e.closest('input, textarea, select, [contenteditable="true"], .sheet.help'));
+    };
+    let lastPointer = 'mouse';
+    document.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType || 'mouse'; }, true);
+    document.addEventListener('contextmenu', (e) => {
+      if ((lastPointer !== 'mouse' || e.target === el) && !editable(e.target)) e.preventDefault();
+    }, true);
+    document.addEventListener('selectstart', (e) => { if (!editable(e.target)) e.preventDefault(); }, true);
     const ndc = new THREE.Vector2();
     const rc = new THREE.Raycaster();
     const ptr = {
