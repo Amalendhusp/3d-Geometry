@@ -3226,13 +3226,22 @@ T.beginCutJoinSolid = function (ptr, hit) {
   const moved = this.dragDetector(ptr, hit);
   let temp = null, d = new THREE.Vector3(), started = false, snap = null, good = null;
   const name = det ? det.name : ws.objectText(comp);
-  const pose = (T) => {
+  // In the Unified Workspace the solid stays under the finger and a
+  // translucent copy shows where a join puts it (both faces that meet are
+  // highlighted); while a join is shown, the solid pressing into the face
+  // it joins is not an overlap.
+  const ghost = ws.state.mode === 'shape' && !!ws.joinGhost;
+  const pose = (T, joining = false) => {
     for (const [pp, m0] of job.M0) pp.M.copy(T.clone().multiply(m0));
     if (temp) temp.moving.matrix.copy(T);
-    ws.updateMatrices(); ws.checkOverlaps(); ws.refreshMaterials();
+    ws.updateMatrices();
+    ws.checkOverlaps();
+    if (joining) ws.overlapSet = new Set([...ws.overlapSet].filter((p) => !job.moving.has(p) && !(joining.targetIds && joining.targetIds.has(p.id))));
+    ws.refreshMaterials();
   };
   const reset = () => {
     ws.hideTag(); ws.showSnap(null); ws.liftPreview(null);
+    if (ghost) ws.joinGhost(null);
     if (temp) { ws.dropTempFaces(temp.moving); ws.dropTempFaces(temp.still); temp = null; }
     for (const [pp, m0] of job.M0) pp.M.copy(m0);
     ws.updateMatrices(); ws.checkOverlaps(); ws.refreshMaterials();
@@ -3249,8 +3258,13 @@ T.beginCutJoinSolid = function (ptr, hit) {
       if (on && !on.bad) good = { snap: on, t: performance.now() };
       ws.showSnap(on);
       ws.liftPreview(on);
-      const T = on ? (on.lift && !on.bad ? new THREE.Matrix4().makeTranslation(0, on.lift, 0).multiply(on.T) : on.T) : new THREE.Matrix4().makeTranslation(d.x, 0, d.z);
-      pose(T);
+      if (ghost) {
+        ws.joinGhost(on ? job : null, on);
+        pose(new THREE.Matrix4().makeTranslation(d.x, 0, d.z), on && !on.bad ? on : false);
+      } else {
+        const T = on ? (on.lift && !on.bad ? new THREE.Matrix4().makeTranslation(0, on.lift, 0).multiply(on.T) : on.T) : new THREE.Matrix4().makeTranslation(d.x, 0, d.z);
+        pose(T);
+      }
       if (on) ws.setTag(on.bad ? `Not here: ${on.bad}` : `${det ? 'Cut off and attach' : 'Attach'} to face P${on.B.no} · release`);
       else if (snap && snap.why) ws.setTag(`No join here: ${snap.why}`);
       else ws.setTag(det ? `Cut: the ${det.name} comes away · release` : 'Drag it onto a matching face of another solid to join');
