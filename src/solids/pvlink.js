@@ -20,6 +20,7 @@ import { solvePlanar, checkForm } from './vertexedit.js';
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
 const rnd = (x) => Math.round(x * 1e6);
+const push0 = W.pushHistory;
 const $ = (s) => document.querySelector(s);
 
 // ------------------------------------------------------------ placement
@@ -34,13 +35,13 @@ const key0 = W.previewKey;
 W.previewKey = function (comp, kind) {
   const k = key0.call(this, comp, kind);
   const a = this.pvAlt;
-  if (a && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return `${k}|alt${a.index}`;
+  if (a && !a.inModel && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return `${k}|alt${a.index}`;
   return k;
 };
 const net0 = W.previewNet;
 W.previewNet = function (comp) {
   const a = this.pvAlt;
-  if (a && a.index >= 0 && a.r && a.objKey === comp.map((p) => p.id).sort().join(',')) {
+  if (a && !a.inModel && a.index >= 0 && a.r && a.objKey === comp.map((p) => p.id).sort().join(',')) {
     const g = this.pvAltPolys(a.r, a.index);
     if (g) return { ok: true, groups: [g], badIds: new Set(), pairs: 0, reason: null, alt: true };
   }
@@ -49,7 +50,7 @@ W.previewNet = function (comp) {
 const folded0 = W.previewFolded;
 W.previewFolded = function (comp) {
   const a = this.pvAlt;
-  if (a && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return this.previewNet(comp);
+  if (a && !a.inModel && a.index >= 0 && a.objKey === comp.map((p) => p.id).sort().join(',')) return this.previewNet(comp);
   return folded0.call(this, comp);
 };
 
@@ -452,21 +453,69 @@ W.pvAltFocus = function (k) {
   this.pvAltPlace(true);
 };
 
-W.pvAltStop = function () {
-  if (!this.pvAlt) return;
+// Stop browsing. A layout tried out in the workspace goes back to yours
+// (keep = true keeps it instead, as one Undo step).
+W.pvAltStop = function (keep = false) {
+  const a = this.pvAlt;
+  if (!a) return;
   this.pvAlt = null;
+  if (a.inModel && a.index >= 0) {
+    if (keep) push0.call(this, a.S0);
+    else { this.restoreSnapshot(a.S0); this.pvSettleShape(); }
+  }
   this.pvSig = '';
   if (this.previewIsOn()) this.previewRefresh();
+  this.app.notify?.();
+};
+
+// A layout swapped in at once is not a form in motion: the preview keeps its
+// kind (no "live" copy for a moment).
+W.pvSettleShape = function () {
+  if (!this.pvMotion) return;
+  for (const comp of this.shell.pieces()) {
+    const key = comp.map((p) => p.id).sort().join(',');
+    const m = this.pvMotion.get(key);
+    if (m) { m.sig = this.previewShapeSig(comp); m.t = -Infinity; }
+  }
+};
+
+// Lay option i of the search out in the workspace in place of the object's
+// own layout (which a.S0 holds). Returns null, or why it cannot be shown.
+W.pvAltShowInModel = function (a, i) {
+  this.restoreSnapshot(a.S0);
+  const o = a.r.options[i];
+  if (!o) return 'no such net';
+  if (!o.Ms) {
+    const sub = a.r.sub;
+    sub.setLayout(o.hinges);
+    for (const p of sub.panels) p.M.identity();
+    const F = sub.forest();
+    sub.applyForest(F, sub.flatAngles(F));
+    o.Ms = new Map(sub.panels.map((p) => [p.id, p.M.clone()]));
+  }
+  const ids = new Set(a.objKey.split(','));
+  const comp = this.shell.panels.filter((p) => ids.has(p.id));
+  const r = { ...a.r, choice: o };
+  const ok = this.applyAlternate(comp, r);
+  if (!ok.ok) { this.restoreSnapshot(a.S0); return ok.why; }
+  this.updateMatrices?.();
+  this.checkOverlaps?.();
+  this.refreshStyles();
+  this.pvSettleShape();
+  return null;
 };
 
 // Browse: d = +1 / -1 (the next / previous other net), shown in the preview only.
 W.pvAltStep = function (d) {
   const sh = this.shell;
   const objs = sh.pieces();
-  const k = Math.min(this.pvAltK || 0, objs.length - 1);
+  const keyOf = (c) => c.map((p) => p.id).sort().join(',');
+  // (the object being browsed, even if the layout shown changed the order)
+  let k = Math.min(this.pvAltK || 0, objs.length - 1);
+  if (this.pvAlt) { const j = objs.findIndex((c) => keyOf(c) === this.pvAlt.objKey); if (j >= 0) k = j; }
   const comp = objs[k];
   if (!comp) return;
-  const objKey = comp.map((p) => p.id).sort().join(',');
+  const objKey = keyOf(comp);
   let a = this.pvAlt;
   if (!a || a.objKey !== objKey) {
     const saved = this.altState;
@@ -474,10 +523,24 @@ W.pvAltStep = function (d) {
     let r;
     try { r = this.findAlternate(comp, { budgetMs: 900 }); } finally { this.altState = saved; }
     if (r.error) { this.app.toast(`Object ${k + 1}: ${r.short || r.error}.`, 4000); return; }
-    a = this.pvAlt = { objKey, k, r, index: -1 };
+    // A flat (or part-folded) net: each other net is laid out here in the
+    // workspace, and the preview keeps showing the form it folds into. A
+    // closed form stays as it is and the preview shows the other nets.
+    const inModel = this.state.mode === 'shape' && this.previewStateOf(comp) !== 'closed';
+    a = this.pvAlt = { objKey, k, r, index: -1, inModel, S0: inModel ? this.snapshot() : null };
   }
   const n = a.r.options.length;
-  a.index = a.index < 0 ? (d > 0 ? 0 : n - 1) : (a.index + d + n) % n;
+  let i = a.index < 0 ? (d > 0 ? 0 : n - 1) : (a.index + d + n) % n;
+  if (a.inModel) {
+    this.tools.finishAll?.();
+    let why = this.pvAltShowInModel(a, i);
+    // (an option with no room beside the other objects is passed over)
+    for (let tries = 1; why && tries < n; tries++) { i = (i + (d < 0 ? -1 : 1) + n) % n; why = this.pvAltShowInModel(a, i); }
+    if (why) { a.index = -1; this.app.toast(`Object ${k + 1}: no other net can be laid out here (${why}).`, 4500); this.pvAltPlace(true); return; }
+    // (the first one frames the model and its preview together)
+    this.pvGlideCheck = a.index < 0 ? 'fit' : true;
+  }
+  a.index = i;
   this.pvSig = '';
   this.previewRefresh();
   this.app.notify?.();
@@ -487,9 +550,21 @@ W.pvAltStep = function (d) {
 W.pvAltUse = function () {
   const a = this.pvAlt;
   if (!a || a.index < 0) return;
+  const want = a.r.options[a.index];
+  const tail = `${want && want.cuts ? ` (${want.cuts} extra cut${want.cuts === 1 ? '' : 's'})` : ''}. Undo brings back the one before.`;
+  if (a.inModel) {
+    // Already laid out: keep it (one Undo step), with its folded form still beside it.
+    this.pvAltStop(true);
+    const objKey = a.objKey;
+    this.altState = { objKey, shown: a.r.options.slice(0, a.index + 1).map((o) => o.sig) };
+    this.netCycle = null;
+    const x = { k: a.k, label: `Object ${a.k + 1}`, changed: true, name: a.r.name, index: a.index, count: a.r.options.length, exhaustive: a.r.exhaustive, cuts: want.cuts, pieces: want.pieces, ids: objKey.split(',') };
+    this.setAlternateReport({ summary: `Alternate net ${a.index + 1} of ${a.r.options.length}${a.r.exhaustive ? '' : '+'} · ${a.r.name}`, rows: [x] });
+    this.app.toast(`Using net ${a.index + 1} of ${a.r.options.length}${a.r.exhaustive ? '' : '+'} for Object ${a.k + 1}${tail}`, 4500);
+    return;
+  }
   const comp = this.shell.pieces()[a.k];
   if (!comp) { this.pvAltStop(); return; }
-  const want = a.r.options[a.index];
   // findAlternate shows the first option not yet shown: mark the ones before it.
   const objKey = comp.map((p) => p.id).sort().join(',');
   this.altState = { objKey, shown: a.r.options.slice(0, a.index).map((o) => o.sig) };
@@ -498,7 +573,7 @@ W.pvAltUse = function () {
   this.selTap = this.selComp;
   this.alternateNet();
   this.pvSig = '';
-  this.app.toast(`Using net ${a.index + 1} of ${a.r.options.length}${a.r.exhaustive ? '' : '+'} for Object ${a.k + 1}${want && want.cuts ? ` (${want.cuts} extra cut${want.cuts === 1 ? '' : 's'})` : ''}. Undo brings back the one before.`, 4500);
+  this.app.toast(`Using net ${a.index + 1} of ${a.r.options.length}${a.r.exhaustive ? '' : '+'} for Object ${a.k + 1}${tail}`, 4500);
 };
 
 // The bar sits just under the preview on screen (inside the free area).
@@ -512,7 +587,7 @@ W.pvAltPlace = function (force = false) {
   if (!spare.hidden) spare.hidden = true;
   // Not while reshaping (the preview is there to follow the edit), never in VR.
   const show = this.previewIsOn() && this.pvItems && this.pvItems.length && !this.app.renderer?.xr?.isPresenting && this.app.space === 'solids' && this.state.tool !== 'modify2d' && !this.placing;
-  if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAlt = null; this.pvAltOpen = false; return; }
+  if (!show) { if (!bar.hidden) bar.hidden = true; if (this.pvAlt) this.pvAltStop(true); this.pvAltOpen = false; return; }
   const objs = this.shell.pieces();
   const k = Math.min(this.pvAltK || 0, Math.max(0, objs.length - 1));
   const a = this.pvAlt;
@@ -521,6 +596,10 @@ W.pvAltPlace = function (force = false) {
   if (lab.textContent !== txt) lab.textContent = txt;
   $('#pvAltUse').disabled = !(a && a.index >= 0);
   if (bar.hidden) bar.hidden = false;
+  // While browsing, the bar sits in the strip kept free at the bottom of
+  // the screen, so it never covers the model or its preview.
+  bar.classList.toggle('docked', open);
+  if (open) { if (bar.style.top) { bar.style.left = ''; bar.style.top = ''; bar.style.maxWidth = ''; } return; }
   // place under the preview of that object
   this.pvAltTick = (this.pvAltTick || 0) + 1;
   if (!force && this.pvAltTick % 3) return;
@@ -564,11 +643,23 @@ W.pvAltPlace = function (force = false) {
   bar.style.top = `${Math.round(top)}px`;
 };
 
-// Leaving the preview (or its tab) ends browsing; so does any edit.
+// Leaving the preview ends browsing (a layout tried out in the workspace
+// goes back to yours); so does Undo. Any edit made on a layout tried out in
+// the workspace keeps that layout first, as its own Undo step.
 const hide0 = W.previewHide;
-W.previewHide = function () { this.pvAlt = null; this.linkFaceId = null; return hide0.call(this); };
-const push0 = W.pushHistory;
-W.pushHistory = function (before) { if (this.pvAlt) this.pvAlt = null; return push0.call(this, before); };
+W.previewHide = function () { if (this.pvAlt) this.pvAltStop(false); this.linkFaceId = null; return hide0.call(this); };
+W.pushHistory = function (before) {
+  const a = this.pvAlt;
+  if (a) { this.pvAlt = null; if (a.inModel && a.index >= 0) push0.call(this, a.S0); }
+  return push0.call(this, before);
+};
+const undo0 = W.undo;
+W.undo = function () {
+  const a = this.pvAlt;
+  if (a && a.inModel && a.index >= 0) { this.tools.finishAll?.(); this.pvAltStop(false); this.app.toast('Back to your layout.', 2500); return; }
+  if (a) this.pvAlt = null;
+  return undo0.call(this);
+};
 
 // The bar's buttons (the page is already parsed when this module runs).
 {
@@ -576,6 +667,13 @@ W.pushHistory = function (before) { if (this.pvAlt) this.pvAlt = null; return pu
   on('pvAltPrev', (ws) => ws.pvAltStep(-1));
   on('pvAltNext', (ws) => ws.pvAltStep(1));
   on('pvAltUse', (ws) => ws.pvAltUse());
-  on('pvAltClose', (ws) => { ws.pvAltStop(); ws.pvAltOpen = false; ws.pvAltPlace(true); ws.app.toast('Back to the current net.', 2000); });
-  on('pvAltBtn', (ws) => { ws.pvAltOpen = true; ws.pvAltPlace(true); ws.app.toast('Alternate: ‹ › show other nets in the preview only; Use puts the one shown in place; ✕ closes.', 4000); });
+  on('pvAltClose', (ws) => { const tried = ws.pvAlt && ws.pvAlt.inModel && ws.pvAlt.index >= 0; ws.pvAltStop(false); ws.pvAltOpen = false; ws.pvAltPlace(true); ws.app.toast(tried ? 'Back to your layout.' : 'Back to the current net.', 2000); });
+  on('pvAltBtn', (ws) => {
+    ws.pvAltOpen = true; ws.pvAltPlace(true);
+    const comp = ws.shell.pieces()[Math.min(ws.pvAltK || 0, ws.shell.pieces().length - 1)];
+    const closed = comp && ws.previewStateOf(comp) === 'closed';
+    ws.app.toast(closed
+      ? 'Alternate: ‹ › show other nets of this form in the preview (the form stays closed); Use puts the one shown in place; ✕ closes.'
+      : 'Alternate: ‹ › lay other nets out here; the preview keeps the form they fold into. Use keeps one; ✕ puts yours back.', 4500);
+  });
 }

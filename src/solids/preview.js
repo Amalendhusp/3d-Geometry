@@ -61,6 +61,10 @@ W.previewMoving = function (comp, now) {
 // 'live' (a 3D copy as it is now).
 W.previewKindFor = function (comp, moving = false) {
   if (this.state.mode !== 'shape') return this.previewKindNow();
+  // Alternate folds a net up and opens it into another net of the same
+  // form: the preview holds that folded form all the way through.
+  const a = this.anim;
+  if (a && /^alt-(fold|open)$/.test(a.label || '') && a.final && comp.some((p) => a.final.has(p))) return '3d';
   if (moving) return 'live';
   const st = this.previewStateOf(comp);
   return st === 'flat' ? '3d' : st === 'closed' ? '2d' : 'live';
@@ -366,13 +370,14 @@ W.previewRefresh = function () {
   // (not while a finger is still down, an animation runs or the view glides:
   // then once that is over)
   if (!L.live && this.state.mode === 'shape' && !this.anim && !(this.tools && this.tools.active && this.tools.active.size) && !this.app.camAnim) {
-    if (this.pvKinds && kinds !== this.pvKinds && L.items.length && !this.previewInView()) {
+    if (((this.pvKinds && kinds !== this.pvKinds) || this.pvGlideCheck) && L.items.length && (this.pvGlideCheck === 'fit' || !this.previewInView())) {
       const box = new THREE.Box3();
       for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
       for (const it of L.items) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
       this.app.fitBox?.(this.worldBox(box));
     }
     this.pvKinds = kinds;
+    this.pvGlideCheck = false;
   }
   const nk = L.notes.map((x) => `${x.k}:${x.reason}`).join('|');
   const changed = nk !== (this.pvNotes ?? '');

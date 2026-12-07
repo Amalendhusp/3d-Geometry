@@ -480,6 +480,7 @@
   .ws-drawpanel .dr-done { margin-left: auto; }
   .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
   .pv-alt[hidden] { display: none; }
+  .pv-alt.docked { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: min(560px, calc(100vw - 24px)); }
   .pv-alt-btn { min-height: 36px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--washi); }
   .mirror-bar .pv-alt-label { white-space: normal; line-height: 1.25; font-size: 12.5px; }
   .mirror-bar { left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h, 74px) + 64px); max-width: calc(100vw - 150px); }
