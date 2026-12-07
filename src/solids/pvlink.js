@@ -595,14 +595,15 @@ W.pvAltPlace = function (force = false) {
   const lab = $('#pvAltLabel');
   if (lab.textContent !== txt) lab.textContent = txt;
   $('#pvAltUse').disabled = !(a && a.index >= 0);
-  if (bar.hidden) bar.hidden = false;
   // While browsing, the bar sits in the strip kept free at the bottom of
   // the screen, so it never covers the model or its preview.
   bar.classList.toggle('docked', open);
-  if (open) { if (bar.style.top) { bar.style.left = ''; bar.style.top = ''; bar.style.maxWidth = ''; } return; }
+  if (open) { if (bar.hidden) bar.hidden = false; if (bar.style.top) { bar.style.left = ''; bar.style.top = ''; bar.style.maxWidth = ''; } return; }
+  // (the small button: not while drawing)
+  if (this.drawIsOn && this.drawIsOn()) { if (!bar.hidden) bar.hidden = true; return; }
   // place under the preview of that object
   this.pvAltTick = (this.pvAltTick || 0) + 1;
-  if (!force && this.pvAltTick % 3) return;
+  if (!force && this.pvAltTick % 3 && !bar.hidden) return;
   const box = new THREE.Box3();
   for (const it of this.pvItems) if (it.k === k) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
   if (box.isEmpty()) for (const it of this.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
@@ -630,6 +631,10 @@ W.pvAltPlace = function (force = false) {
   const rr = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
   const L = rr('wsLeft'), R = rr('wsRight');
   const lo = Math.max(f.left, L ? L.right : 0) + 4, hi = Math.min(f.right, R ? R.left : innerWidth) - 4;
+  // (and only while the preview is on screen: it belongs beside it)
+  const pcx = (x0 + x1) / 2, pcy = (pr.y0 + pr.y1) / 2;
+  if (!(pcx > lo - 20 && pcx < hi + 20 && pcy > f.top && pcy < f.bottom)) { if (!bar.hidden) bar.hidden = true; return; }
+  if (bar.hidden) bar.hidden = false;
   bar.style.maxWidth = `${Math.max(160, Math.round(hi - lo))}px`;
   const w = bar.offsetWidth || 260, h = bar.offsetHeight || 44;
   const left = THREE.MathUtils.clamp((x0 + x1) / 2 - w / 2, lo, Math.max(lo, hi - w));
@@ -641,6 +646,20 @@ W.pvAltPlace = function (force = false) {
   const top = cands.find((y) => !hits(y, mr) && !hits(y, pr)) ?? cands.find((y) => !hits(y, mr)) ?? cands.slice().sort((a, b) => area(a, mr) - area(b, mr))[0];
   bar.style.left = `${Math.round(left)}px`;
   bar.style.top = `${Math.round(top)}px`;
+};
+
+// Draw brings the face being painted into focus; when Draw is put away,
+// the view glides back to show the model with its preview (if the preview
+// is out of sight by then).
+const setDraw0 = W.setDraw;
+W.setDraw = function (on) {
+  const was = this.drawIsOn();
+  const r = setDraw0.call(this, on);
+  if (was && !on && this.previewIsOn() && this.pvItems && this.pvItems.length && this.state.mode === 'shape' && !this.previewInView()) {
+    this.app.camAnim = null;
+    this.previewGlide();
+  }
+  return r;
 };
 
 // Leaving the preview ends browsing (a layout tried out in the workspace

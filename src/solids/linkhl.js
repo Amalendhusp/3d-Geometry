@@ -3,7 +3,9 @@
 //  - Face and hinge: with no tool chosen, a tap on a face selects it with
 //    the hinge nearest the touch; a tap near another edge of that face
 //    chooses that hinge, or (a seam, a cut or a free edge) selects that
-//    edge. With Fold, the hinge being worked (the one its bar names) is lit.
+//    edge. With Select (after a tool is put away), a tap right on an edge
+//    selects that edge, elsewhere the face. With Fold, the hinge being
+//    worked (the one its bar names) is lit.
 //    Edit's corner and edge selection works the same way (preview.js).
 //  - One edge of the 3D form can be two edges of a flat net (a seam cut
 //    open): every copy lights up, on the model and on the preview. Copies
@@ -255,14 +257,57 @@ W.linkEdge = function (sel) {
   this.app.toast(`${what} ${name} selected${shown ? ', lit on the preview too' : ''}.${copies}`, 3500);
 };
 
-// A tap on empty space clears an edge selection (as it does the face).
+// The edge of a face nearest a screen point, within reach of a finger.
+W.linkEdgeAt = function (ptr, hit) {
+  if (!hit || !hit.panel || !hit.point || !this.app.camera) return null;
+  const P = hit.panel;
+  const cam = this.app.camera;
+  cam.updateMatrixWorld();
+  this.shellGroup.updateWorldMatrix(true, false);
+  const el = this.app.renderer.domElement.getBoundingClientRect();
+  const scr = (v) => { const s = v.clone().project(cam); return new THREE.Vector2((s.x + 1) / 2 * el.width, (1 - s.y) / 2 * el.height); };
+  const t = scr(hit.point);
+  const w = this.shell.worldPoly(P).map((v) => scr(this.shellGroup.localToWorld(v.clone())));
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  // (on a face that is small on screen, its middle stays the face)
+  const cen = w.reduce((a, v) => a.add(v), new THREE.Vector2()).divideScalar(w.length);
+  let inr = Infinity;
+  for (let i = 0; i < w.length; i++) {
+    const a = w[i], b = w[(i + 1) % w.length], ab = b.clone().sub(a), L = ab.length();
+    if (L > 1e-6) inr = Math.min(inr, Math.abs(ab.x * (cen.y - a.y) - ab.y * (cen.x - a.x)) / L);
+  }
+  const reach = Math.min(coarse ? 14 : 9, 0.4 * inr);
+  let best = null;
+  for (let i = 0; i < w.length; i++) {
+    const a = w[i], b = w[(i + 1) % w.length];
+    const ab = b.clone().sub(a), L2 = ab.lengthSq();
+    if (L2 < 1) continue;
+    const s = THREE.MathUtils.clamp(t.clone().sub(a).dot(ab) / L2, 0, 1);
+    if (s < 0.1 || s > 0.9) continue;   // (near a corner: the face)
+    const d = a.clone().addScaledVector(ab, s).distanceTo(t);
+    if (d <= reach && (!best || d < best.d)) best = { i, d };
+  }
+  return best ? { pid: P.id, i: best.i } : null;
+};
+
+// With Select (the state after a tool is put away) and Preview on, a tap
+// right on an edge selects that edge (a hinge, a seam, a cut); elsewhere on
+// a face it selects the face. A tap on empty space clears both.
 const tap0 = W.tap;
 W.tap = function (ptr) {
+  const pvOn = this.previewIsOn() && this.pvItems && this.pvItems.length;
+  const plain = this.state.tool === 'select' && !this.state.mtool && !this.placing && !(this.drawIsOn && this.drawIsOn());
+  const hist = this.history ? this.history.length : 0;
   const r = tap0.call(this, ptr);
-  if (this.linkEdgeSel && ptr && ptr.pick && !this.placing) {
-    const hit = ptr.pick();
-    if (!hit || !hit.panel) { this.linkEdgeSel = null; this.refreshStyles(); }
-  }
+  if (!ptr || !ptr.pick || this.placing || (this.history ? this.history.length : 0) !== hist) return r;
+  const hit = ptr.pick();
+  if (!hit || !hit.panel) { if (this.linkEdgeSel) { this.linkEdgeSel = null; this.refreshStyles(); } return r; }
+  if (!pvOn || !plain) return r;
+  const es = this.linkEdgeAt(ptr, hit);
+  if (es) {
+    if (this.linkFaceId) { this.linkFaceId = null; this.pvDrawFaceLink?.(); }
+    this.linkEdge(es);
+  } else if (this.linkEdgeSel) { this.linkEdgeSel = null; this.refreshStyles(); }
   return r;
 };
 

@@ -723,10 +723,13 @@ class App {
   // part of the screen no panel covers, centred there. The viewing
   // direction is kept (only lifted when it looks from almost flat or from
   // straight above), whatever the zoom and position were before.
-  fitBox(box, { fill = 0.88, dur = 0.45 } = {}) {
+  // rails: keep clear of the side toolbars even on a narrow phone (for a
+  // small thing at the side, such as the preview, that would hide behind one)
+  fitBox(box, { fill = 0.88, dur = 0.45, rails = false } = {}) {
     if (this.renderer.xr.isPresenting || box.isEmpty()) return false;
     this.updateViewOffset();
     let f = this.viewRect || this.freeRect();
+    let shiftPx = 0;
     // Keep what is fitted clear of the side toolbars too when there is room
     // (on a phone the free area otherwise runs behind them).
     {
@@ -734,7 +737,11 @@ class App {
       const L = vis('wsLeft'), R = vis('wsRight');
       const Lr = L ? Math.max(L.right, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right)) : 0;
       const left = Math.max(f.left, L ? Lr + 6 : 0), right = Math.min(f.right, R ? R.left - 6 : f.W);
-      if (right - left >= f.W * 0.5 && (left > f.left || right < f.right)) {
+      if (rails && right - left >= f.W * 0.35 && (left > f.left || right < f.right)) {
+        // all of the strip between them, its middle off the view's centre
+        shiftPx = (left + right) / 2 - f.cx;
+        f = { ...f, left, right, width: right - left };
+      } else if (right - left >= f.W * 0.5 && (left > f.left || right < f.right)) {
         // the same centre as the view offset uses, so the box is narrowed symmetrically about it
         const half = Math.min(f.cx - left, right - f.cx);
         if (half > f.W * 0.25) f = { ...f, left: f.cx - half, right: f.cx + half, width: 2 * half };
@@ -769,6 +776,8 @@ class App {
     // A large workspace may need more room than the usual zoom-out limit.
     if (d > this.controls.maxDistance) this.controls.maxDistance = Math.min(60, d * 1.5);
     d = THREE.MathUtils.clamp(d, Math.max(this.controls.minDistance, this.camera.near * 4), this.controls.maxDistance);
+    // (aimed beside the box, so the box sits in the middle of that strip)
+    if (shiftPx) c.addScaledVector(right, -shiftPx * 2 * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) / f.H);
     this.camAnim = {
       fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
       toPos: c.clone().addScaledVector(dir, d), toTarget: c, t: 0, dur,

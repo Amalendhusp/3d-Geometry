@@ -370,12 +370,7 @@ W.previewRefresh = function () {
   // (not while a finger is still down, an animation runs or the view glides:
   // then once that is over)
   if (!L.live && this.state.mode === 'shape' && !this.anim && !(this.tools && this.tools.active && this.tools.active.size) && !this.app.camAnim) {
-    if (((this.pvKinds && kinds !== this.pvKinds) || this.pvGlideCheck) && L.items.length && (this.pvGlideCheck === 'fit' || !this.previewInView())) {
-      const box = new THREE.Box3();
-      for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
-      for (const it of L.items) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
-      this.app.fitBox?.(this.worldBox(box));
-    }
+    if (((this.pvKinds && kinds !== this.pvKinds) || this.pvGlideCheck) && L.items.length && (this.pvGlideCheck === 'fit' || !this.previewInView())) this.previewGlide(L.items);
     this.pvKinds = kinds;
     this.pvGlideCheck = false;
   }
@@ -383,6 +378,16 @@ W.previewRefresh = function () {
   const changed = nk !== (this.pvNotes ?? '');
   this.pvNotes = nk;
   return { ...L, changed };
+};
+
+// The view glides to show the model and its preview together, clear of the
+// side toolbars (on a phone too, where the preview would hide behind one).
+W.previewGlide = function (items = this.pvItems) {
+  if (!items || !items.length) return;
+  const box = new THREE.Box3();
+  for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v);
+  for (const it of items) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+  this.app.fitBox?.(this.worldBox(box), { rails: true });
 };
 
 // Is most of the preview on screen, clear of the toolbars?
@@ -404,7 +409,9 @@ W.previewInView = function () {
   const f = app.freeRect ? app.freeRect() : { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   const bar = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
   const Lb = bar('wsLeft'), Rb = bar('wsRight');
-  const lo = Math.max(f.left, Lb ? Lb.right : 0), hi = Math.min(f.right, Rb ? Rb.left : innerWidth);
+  // (the picker arrows stick out to the right of the left toolbar)
+  const Lr = Lb ? Math.max(Lb.right, ...[...document.querySelectorAll('#wsLeft .ws-more')].filter((m) => m.getClientRects().length).map((m) => m.getBoundingClientRect().right)) : 0;
+  const lo = Math.max(f.left, Lr), hi = Math.min(f.right, Rb ? Rb.left : innerWidth);
   const ix = Math.max(0, Math.min(r.x1, hi) - Math.max(r.x0, lo)), iy = Math.max(0, Math.min(r.y1, f.bottom) - Math.max(r.y0, f.top));
   const area = Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0));
   return ix * iy >= 0.7 * area;
@@ -458,7 +465,11 @@ W.togglePreview = function () {
     if (L) {
       this.previewSay(L, true);
       // the view is framed once to show it with the model (one glide; it does not move again while idle)
-      if (L.items.length) this.frameView?.(false);
+      if (L.items.length) {
+        this.frameView?.(false);
+        // (and if the preview is then behind a toolbar, as on a phone, the view glides to show it)
+        if (!this.previewInView()) this.previewGlide(L.items);
+      }
     }
   }
   this.app.notify?.();
