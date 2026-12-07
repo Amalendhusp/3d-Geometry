@@ -184,6 +184,34 @@ const isSquare = (p) => {
   return true;
 };
 
+// The fold (one of the angles regular solids are folded at, either way)
+// that brings two or more free edges of the swinging side onto free edges
+// of the rest of the form, the most of them; null when none does.
+const CLOSING = [90, 180 - 70.5288, 70.5288, 180 - 138.1897, 180 - 116.5651, 180 - 125.2644].map((d) => (d * Math.PI) / 180);
+W.closingFold = function (plan, comp) {
+  const sh = this.shell;
+  const tol = this.edgeLen * 1e-3;
+  const moving = new Set(plan.moving);
+  const free = (p) => p.edges.map((e, i) => (e.uses.length === 1 && !this.isSeamed(p, i) ? i : -1)).filter((i) => i >= 0);
+  const still = [];
+  for (const p of comp) if (!moving.has(p)) { const w = sh.worldPoly(p); for (const i of free(p)) still.push([w[i], w[(i + 1) % w.length]]); }
+  if (still.length < 2) return null;
+  const count = () => {
+    let n = 0;
+    for (const p of plan.moving) {
+      const w = sh.worldPoly(p);
+      for (const i of free(p)) { const a = w[i], b = w[(i + 1) % w.length]; if (still.some(([c, d]) => a.distanceTo(d) < tol && b.distanceTo(c) < tol)) n++; }
+    }
+    return n;
+  };
+  let best = null;
+  for (const mag of CLOSING) for (const f of [mag, -mag]) {
+    const n = this.withFold(plan, f, count);
+    if (n >= 2 && (!best || n > best.n)) best = { f, n };
+  }
+  return best ? best.f : null;
+};
+
 // The fold this hinge is made for, when the workspace knows it:
 // { fold, why } or { why } (not known).
 W.intendedFold = function (plan) {
@@ -202,6 +230,12 @@ W.intendedFold = function (plan) {
     const d = this.foldDir(plan, mag);
     return d === 'up' || d === 'in' ? mag : -mag;
   };
+  // a face added at an opening of a 3D form: the fold that lands its free
+  // edges on the opening's edges (it closes the opening)
+  if (!this.restFlat(comp)) {
+    const cl = this.closingFold(plan, comp);
+    if (cl) return { fold: cl, why: 'it closes the opening' };
+  }
   // the solid the net closes into
   if (comp.every((p) => this.isPiecePanel(p))) {
     let r = null;

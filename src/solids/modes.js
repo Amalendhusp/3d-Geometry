@@ -3337,7 +3337,10 @@ T.beginCutJoinShape = function (ptr, hit) {
     }
     const glued = whole ? [] : ws.comp.seams.filter(([a, b]) => partIds.has(seamSide(a)) !== partIds.has(seamSide(b)));
     const ringKeys = new Set();
-    if (!whole) for (const p of use) for (const x of p.edges) if (x.uses.length === 2 && x.uses.some((u) => !partIds.has(u.panel.id))) ringKeys.add(pairKey(x));
+    // The edges where it comes away, as they lie now: the hinge being cut,
+    // hinges that still hold it, and cut edges whose two sides are together
+    // (a cut edge whose sides are already apart is not shown).
+    if (!whole) for (const p of use) for (const x of p.edges) if (x.uses.length === 2 && x.uses.some((u) => !partIds.has(u.panel.id)) && (x === e || x.type === 'hinge' || sh.intact(x))) ringKeys.add(pairKey(x));
     const name = use.length === 1 ? shapeName(use[0].verts.length).toLowerCase() : whole ? `net of ${use.length} faces` : `part of ${use.length} faces`;
     return { e, whole, part: use, partIds, ringKeys, hold, glued, held: hold.size > 0 || glued.length > 0, name, key: `${e ? pairKey(e) : '-'}|${use.length}` };
   };

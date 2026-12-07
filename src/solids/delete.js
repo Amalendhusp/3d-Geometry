@@ -31,20 +31,19 @@ const $ = (s) => (typeof document === 'undefined' ? null : document.querySelecto
 const shapeName = (n) => (n === 3 ? 'Triangle' : n === 4 ? 'Square' : n === 5 ? 'Pentagon' : n === 6 ? 'Hexagon' : `${n}-sided face`);
 
 // What a tap on P in a 3D form deletes: { pieces, panels, kind, name }.
+// The solid P belongs to now (units.js), whatever made its faces: a
+// replacement face takes the same cube as the cube's original faces.
 W.deleteScope = function (P) {
   const comp = this.componentOf(P);
   const all = this.objectPieces(comp);
-  const units = new Set(all.map((pc) => (pc.origin == null ? 'own' : `o${pc.origin}`)));
   const pc = this.comp.piece(P.solidId);
-  if (units.size > 1 && pc) {
-    const pieces = this.solidUnit(P);
-    const ids = new Set(pieces.map((x) => x.id));
-    const panels = comp.filter((p) => ids.has(p.solidId));
-    const name = pc.origin != null ? (TEMPLATES[pc.kind]?.name || 'solid').toLowerCase() : `part made of ${panels.length} shape${panels.length === 1 ? '' : 's'}`;
-    return { pieces, panels, kind: 'solid', name, others: units.size - 1 };
-  }
-  const name = pc && pc.origin != null ? (TEMPLATES[pc.kind]?.name || 'solid').toLowerCase() : 'form';
-  return { pieces: all, panels: comp, kind: 'form', name, own: !(pc && pc.origin != null) };
+  const U = this.solidUnits(comp);
+  const u = U.unitOf.get(P.id);
+  if (U.units.length > 1 && u) return { pieces: u.pieces, panels: u.panels, kind: 'solid', name: u.name, others: U.units.length - 1 };
+  const one = U.units.length === 1 ? U.units[0] : null;
+  const fromObject = pc && pc.origin != null && all.every((x) => x.origin === pc.origin);
+  const name = one && one.name !== 'solid' && one.name !== 'part' ? one.name : fromObject ? (TEMPLATES[pc.kind]?.name || 'solid').toLowerCase() : 'form';
+  return { pieces: all, panels: comp, kind: 'form', name, own: !fromObject };
 };
 
 W.delClear = function (refresh = true) {
@@ -80,7 +79,7 @@ W.removeAt = function (hit) {
   this.delPending = { panelIds: new Set(s.panels.map((p) => p.id)), pieceIds: s.pieces.map((x) => x.id), kind: s.kind, name: s.name, faces: s.panels.length };
   this.refreshStyles();
   const what = s.kind === 'solid'
-    ? `This ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}, red) goes as a unit; the ${s.others === 1 ? 'solid' : 'solids'} joined to it stay where they are, and the faces where they met show again.`
+    ? `This ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}, red) goes as a unit; ${s.others === 1 ? 'the solid joined to it stays where it is' : 'the solids joined to it stay where they are'}, and the faces where they met show again.`
     : `This whole ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}, red) goes${s.own ? ': it is one form, not separate solids. To take off one face only, Unfold it and tap that face' : ''}.`;
   this.app.toast(`${what} Tap it again or ✓ Delete; ✕ keeps it.`, 7000);
 };
@@ -93,8 +92,17 @@ W.deleteConfirm = function () {
   const before = this.snapshot();
   const oldIds = new Set(sh.panels.map((p) => p.id));
   const gone = new Set(d.pieceIds);
+  // The faces that will show again (pressed against the deleted solid): where
+  // they are now, and the solid they stay with.
+  const shows = new Map();
+  const any = sh.panels.find((p) => d.panelIds.has(p.id));
+  if (any) {
+    const comp = this.componentOf(any);
+    const U = this.solidUnits(comp);
+    for (const u of U.units) for (const h of u.hidden) if (!gone.has(h.pc.id) && h.partner && gone.has(h.partner.id)) shows.set(h.pc.id, { M: h.M, mates: new Set(u.panels.map((p) => p.id)) });
+  }
   this.rebuildKeep(() => { for (const id of gone) this.comp.removePiece(id); }, {
-    after: () => this.dressNewFaces(oldIds),
+    after: () => this.dressNewFaces(oldIds, shows),
   });
   this.pushHistory(before);
   const shown = sh.panels.filter((p) => !oldIds.has(p.id)).length;
@@ -106,12 +114,25 @@ W.deleteConfirm = function () {
 // others): placed with the solid they belong to, and hinged to one of its
 // faces they meet (their other edges cut), so the form stays one piece
 // with no loop of hinges.
-W.dressNewFaces = function (oldIds) {
+W.dressNewFaces = function (oldIds, shows = new Map()) {
   const sh = this.shell;
   const fresh = sh.panels.filter((p) => !oldIds.has(p.id));
   if (!fresh.length) return;
   const same = (a, b) => a.elements.every((x, k) => Math.abs(x - b.elements[k]) < 1e-9);
+  // known from the solids found before the delete (units.js)
+  const known = fresh.filter((N) => shows.has(N.solidId));
+  for (const N of known) {
+    const s = shows.get(N.solidId);
+    N.M.copy(s.M);
+    let hinged = false;
+    for (const e of N.edges) {
+      if (!e.shared || e.uses.length !== 2 || e.locked) continue;
+      const Q = sh.other(e, N);
+      if (!hinged && s.mates.has(Q.id) && sh.intact(e)) { e.type = 'hinge'; hinged = true; } else e.type = 'cut';
+    }
+  }
   for (const N of fresh) {
+    if (shows.has(N.solidId)) continue;
     const pc = this.comp.piece(N.solidId);
     // the pose of its own solid's faces (they move together in a closed form)
     const mates = sh.panels.filter((p) => oldIds.has(p.id) && (() => { const q = this.comp.piece(p.solidId); return q && pc && q.origin != null && q.origin === pc.origin; })());
@@ -128,6 +149,7 @@ W.dressNewFaces = function (oldIds) {
     if (M) N.M.copy(M);
   }
   for (const N of fresh) {
+    if (shows.has(N.solidId)) continue;
     let hinged = false;
     for (const e of N.edges) {
       if (!e.shared || e.uses.length !== 2 || e.locked) continue;
