@@ -85,6 +85,8 @@ W.drawPutAway = function () {
   if (!this.drawIsOn()) return false;
   this.drawQuiet = true;
   try { this.setDraw(false); } finally { this.drawQuiet = false; }
+  // (a Brush or Fill instruction still showing would now be wrong: it goes too)
+  if (/^(Brush|Fill|Turn art):/.test(String(this.app.statusText || ''))) { this.app.statusText = ''; this.app.clearToast?.(); }
   return true;
 };
 
