@@ -214,22 +214,70 @@ W.tapOpen = function (P, d) {
   return this.tapMove(plan, 0, { remember: d.f0, verb: 'open', tapped: P.id, swept: true });
 };
 
+// Everything a swing would pass through on its whole way (not only the
+// first), so a refusal can name every face in the way at once.
+W.tapSweepAll = function (plan, fold, table = false) {
+  const sh = this.shell;
+  const mov = new Set(plan.moving);
+  const filter = (a, b) => mov.has(a) !== mov.has(b);
+  const before = new Set(sh.overlaps(filter).pairs.map(([a, b]) => `${a.id}|${b.id}`));
+  const tol = this.edgeLen * 0.02;
+  const low = () => {
+    let best = null;
+    for (const p of plan.moving) for (const v of sh.worldPoly(p)) if (!best || v.y < best.y) best = v;
+    return best;
+  };
+  const floor = Math.min(-tol, low().y - tol);
+  const f0 = this.foldOf(plan.e);
+  const n = Math.max(2, Math.ceil(Math.abs(fold - f0) / (4 * Math.PI / 180)));
+  const blockers = [];
+  let tableHit = null;
+  for (let k = 1; k <= n; k++) {
+    const f = f0 + (fold - f0) * (k / n);
+    this.withFold(plan, f, () => {
+      for (const [a, b] of sh.overlaps(filter).pairs) {
+        if (before.has(`${a.id}|${b.id}`)) continue;
+        const B = mov.has(a) ? b : a;
+        if (!blockers.includes(B)) blockers.push(B);
+      }
+      if (table && !tableHit) { const v = low(); if (v.y < floor) tableHit = { at: f, point: v.clone().setY(0) }; }
+    });
+  }
+  return { blockers, table: tableHit };
+};
+
+const listNames = (ps) => { const t = ps.map((p) => `P${p.no}`); return t.length > 1 ? `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}` : t[0]; };
+
 W.tapOpenBlocked = function (P, d, hit, what) {
   const marks = new Map();
   for (const u of d.step.e.uses) marks.set(useKey(u.panel, u.i), COL.bad);
   const seen = new Set([P.id, ...d.plan.moving.map((p) => p.id)]);
-  const sug = hit.blocker ? this.tapOpenSuggest([hit.blocker], seen) : null;
+  const all = this.tapSweepAll(d.plan, 0, true);
+  const blockers = all.blockers.length ? all.blockers : hit.blocker ? [hit.blocker] : [];
+  // first a face in the way that can open now; failing that, a face hinged
+  // beyond the tapped one that can (it leaves less to swing)
+  let sug = blockers.length ? this.tapOpenSuggest(blockers, seen) : null, lighter = false;
+  if (!sug && d.plan.moving.length > 1) {
+    const beyond = d.plan.moving.filter((p) => p !== P && p !== d.plan.P);
+    sug = this.tapOpenSuggest(beyond, new Set([P.id, ...blockers.map((b) => b.id)]));
+    lighter = !!sug;
+  }
   if (sug) for (const u of sug.e.uses) marks.set(useKey(u.panel, u.i), COL.go);
   this.tapMarks = marks;
   const at = `at ${angleText(hit.at)} of the ${angleText(d.f0)} it opens`;
-  const tryFirst = sug ? ` Tap P${sug.panel.no} first: it can open now (its hinge in green).` : '';
-  if (hit.table) {
+  // the first sentence (all a phone shows at once) says what to try first
+  const inWay = blockers.length ? `${listNames(blockers)} ${blockers.length > 1 ? 'are' : 'is'} in the way (red)` : 'the table is in the way (red)';
+  const head = sug ? `P${P.no} stays: tap P${sug.panel.no} first (its hinge in green).` : `P${P.no} stays: ${inWay}.`;
+  const why = sug ? ` P${sug.panel.no} can open now${lighter ? ', which leaves less to swing' : ''}.` : '';
+  if (!blockers.length) {
     this.showTableMark({ point: hit.point });
-    this.app.toast(`P${P.no} stays: opening ${what} about hinge ${d.step.e.no} (red) would go down through the table (red) ${at}.${tryFirst || ' Turn the form with Rotate to give it room, or open the faces around it first.'}`, 7000);
+    this.app.toast(`${head} Opening ${what} about hinge ${d.step.e.no} (red) would go down through the table (red) ${at}.${why || ' Turn the form with Rotate to give it room, or open the faces around it first.'}`, 7000);
   } else {
-    this.blockPanels = new Set([hit.blocker]);
+    if (all.table) this.showTableMark({ point: all.table.point });
+    this.blockPanels = new Set(blockers);
     this.tapBlock = true;
-    this.app.toast(`P${P.no} stays: opening ${what} about hinge ${d.step.e.no} (red) would pass through P${hit.blocker.no} (red) ${at}.${tryFirst || ' Open the faces around it first, or drag it for finer control.'}`, 7000);
+    const through = `${listNames(blockers)} (red)${all.table ? ' and the table' : ''}`;
+    this.app.toast(`${head} Opening ${what} about hinge ${d.step.e.no} (red) would pass through ${through}, the first ${at}.${why || ' Open the faces around it first, or drag it for finer control.'}`, 7000);
   }
   this.refreshStyles();
 };
@@ -288,7 +336,7 @@ W.foldTap = function (hit) {
       const sug = this.tapOpenSuggest(comp.slice(0, 6), new Set([P.id]));
       this.showTableMark({ panel: P });
       if (sug) this.tapMarks = new Map(sug.e.uses.map((u) => [useKey(u.panel, u.i), COL.go]));
-      this.app.toast(`P${P.no} rests on the table and holds the form, so it stays (red).${sug ? ` Tap P${sug.panel.no} first: it can open now (its hinge in green).` : ` Turn the form with Rotate to bring P${P.no} up first.`}`, 6000);
+      this.app.toast(sug ? `P${P.no} stays: tap P${sug.panel.no} first (its hinge in green). P${P.no} rests on the table and holds the form (red); P${sug.panel.no} can open now.` : `P${P.no} stays: it rests on the table and holds the form (red). Turn the form with Rotate to bring P${P.no} up first.`, 6000);
       this.refreshStyles();
       return;
     }
