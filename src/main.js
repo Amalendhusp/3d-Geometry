@@ -32,6 +32,7 @@ import './solids/units.js';
 import './solids/cubefold.js';
 import './solids/linkhl.js';
 import './solids/paintedges.js';
+import './solids/pvrules.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -115,7 +116,7 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsTop', 'wsPlaceBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');

@@ -23,15 +23,17 @@ const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const MODE_TOOLS = {
+  // (group: the right toolbar's two groups, Edit · Fold · Delete and Move ·
+  // Rotate · Cut & Join · Mirror; Preview is its own toggle under the left toolbar)
   shape: [
-    { key: 'modify', name: 'Edit', tip: 'Tap an edge between two faces to switch it between hinge and cut; drag a corner to change its angle, or an edge to make the face deeper or narrower (flat or folded; it stops at the last valid position)' },
-    { key: 'remove', name: 'Remove', tip: 'Tap a face to remove it, or the edge between two faces to merge them' },
-    { key: 'move', name: 'Move', tip: 'Drag a shape or net to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge' },
-    { key: 'rotate', name: 'Rotate', tip: 'Drag a piece to turn it as a whole; its connections and folds stay' },
-    { key: 'fold', name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },
-    { key: 'cut', name: 'Cut & Join', tip: 'Pull a face away from a hinge to cut it (the hinge on the side you pull from; one hinge per drag, and pulling it back onto its edge keeps it); drag a loose piece, or a part you pull off, to a matching free edge to join it with a hinge. A tap on a hinge cuts it' },
-    { key: 'mirror', name: 'Mirror', tip: 'Not yet available: reflect a shape or group across a tapped edge, with a preview first (a later stage)', later: true },
-    { key: 'preview', name: '3D', tip: 'Show or hide a translucent preview of the net’s folded form beside it (read-only; it follows your edits)' },
+    { key: 'modify', group: 1, name: 'Edit', tip: 'Tap an edge between two faces to switch it between hinge and cut; drag a corner to change its angle, or an edge to make the face deeper or narrower (flat or folded; it stops at the last valid position)' },
+    { key: 'fold', group: 1, name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },
+    { key: 'remove', group: 1, name: 'Delete', tip: 'Tap a face to remove it, or the edge between two faces to merge them' },
+    { key: 'move', group: 2, name: 'Move', tip: 'Drag a shape or net to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge' },
+    { key: 'rotate', group: 2, name: 'Rotate', tip: 'Drag a piece to turn it as a whole; its connections and folds stay' },
+    { key: 'cut', group: 2, name: 'Cut & Join', tip: 'Pull a face away from a hinge to cut it (the hinge on the side you pull from; one hinge per drag, and pulling it back onto its edge keeps it); drag a loose piece, or a part you pull off, to a matching free edge to join it with a hinge. A tap on a hinge cuts it' },
+    { key: 'mirror', group: 2, name: 'Mirror', tip: 'Not yet available: reflect a shape or group across a tapped edge, with a preview first (a later stage)', later: true },
+    { key: 'preview', name: 'Preview', tip: 'Show or hide a translucent preview of the net’s folded form beside it (read-only; it follows your edits)' },
   ],
   solid: [
     { key: 'modify', name: 'Modify', tip: 'Drag a corner or an edge of a solid to reshape it; faces stay flat and it stops at the last valid position' },

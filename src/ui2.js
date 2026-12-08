@@ -61,6 +61,8 @@ export class WorkspaceUI {
     // Pressed while the model is still moving: the motion hurries to its end
     // and the new action starts from there (no jump to the end pose).
     // Unfold is one tap: each assembly keeps a layout that already works, else gets a single net, else a split with the fewest extra cuts (details in Info → Last Unfold).
+    // (each turns the Preview off at once, before the action starts)
+    for (const id of ['#wsUnfold', '#wsRefold', '#wsArrange', '#wsAlternate']) on(id, () => ws.previewOff?.(id.slice(3).toLowerCase()));
     on('#wsUnfold', () => { app.toast('Unfolding: looking for a net that does not overlap…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets('auto')), 60); });
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
     on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
@@ -118,8 +120,41 @@ export class WorkspaceUI {
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Right: Info and Error
+    on('#wsPreview', () => ws.setModeTool('preview'));
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
     on('#wsErrBtn', () => { this.drop = this.drop === 'errors' ? null : 'errors'; this.render(); app.layoutChanged?.(); });
+  }
+
+  // The Info corner (bottom right) rises above a bar docked at the bottom
+  // that would cover it (the adding bar, Fold, Mirror, Draw), and goes back
+  // down when the bar closes.
+  placeCorner() {
+    const corner = $('#wsCorner');
+    if (!corner) return;
+    if (!this.cornerObs) {
+      const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
+      this.cornerObs = new MutationObserver(again);
+      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #wsDrawPanel')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      addEventListener('resize', again);
+    }
+    const H = innerHeight, cw = corner.getBoundingClientRect();
+    const x0 = innerWidth - Math.max(cw.width, 50) - 14;
+    let lift = 10;
+    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #wsDrawPanel')) {
+      if (el.hidden || !el.getClientRects().length) continue;
+      const b = el.getBoundingClientRect();
+      if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
+    }
+    const safe = parseFloat(getComputedStyle(corner).bottom) - (parseFloat(corner.style.getPropertyValue('--corner-lift')) || 10);
+    const v = `${Math.round(lift - (lift > 10 && safe > 0 ? safe : 0))}px`;
+    if (corner.style.getPropertyValue('--corner-lift') !== v) corner.style.setProperty('--corner-lift', v);
+    // (on a short screen the tool groups move up to stay clear of it)
+    const right = $('#wsRight');
+    const cb = corner.getBoundingClientRect(), hgt = right.offsetHeight;
+    const natTop = (H - hgt) / 2, natBottom = (H + hgt) / 2;
+    const shift = Math.max(0, Math.min(natBottom - cb.top + 8, natTop - 64));
+    const sv = `${Math.round(shift)}px`;
+    if ((right.style.getPropertyValue('--right-shift') || '0px') !== sv) right.style.setProperty('--right-shift', sv);
   }
 
   closePicker() {
@@ -256,27 +291,28 @@ export class WorkspaceUI {
     }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
-    // Tools
-    const box = $('#wsTools');
-    const pv = box.querySelector('[data-mtool="preview"]');
-    if (pv) pv.setAttribute('aria-pressed', String(!!(ws.previewOn && ws.previewOn.shape)));
+    // Tools: Edit · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
+    // (Preview is one toggle under the left toolbar, for the 2D and 3D views.)
+    { const pb = $('#wsPreview'); if (pb) pb.setAttribute('aria-pressed', String(!!ws.previewIsOn?.())); }
     const sig = `one|${ws.state.mtool}`;
-    if (box.dataset.sig !== sig) {
-      box.dataset.sig = sig;
-      box.replaceChildren();
-      for (const t of MODE_TOOLS.shape) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.dataset.mtool = t.key;
-        b.title = `${t.name}: ${t.tip}`;
-        b.setAttribute('aria-label', t.name);
-        b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
-        if (t.later) b.classList.add('later');
-        const ic = t.key === 'preview' ? 't-3d' : TOOL_ICON[t.key];
-        b.innerHTML = `<svg class="i"><use href="#${ic}"/></svg><span class="sr">${t.name}</span>`;
-        b.addEventListener('click', () => ws.setModeTool(t.key));
-        box.appendChild(b);
-      }
+    const boxes = [$('#wsTools'), $('#wsTools2')];
+    if (boxes[0].dataset.sig !== sig) {
+      boxes[0].dataset.sig = sig;
+      boxes.forEach((box, gi) => {
+        box.replaceChildren();
+        for (const t of MODE_TOOLS.shape.filter((x) => x.group === gi + 1)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.dataset.mtool = t.key;
+          b.title = `${t.name}: ${t.tip}`;
+          b.setAttribute('aria-label', t.name);
+          b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
+          if (t.later) b.classList.add('later');
+          b.innerHTML = `<svg class="i"><use href="#${TOOL_ICON[t.key]}"/></svg><span class="sr">${t.name}</span>`;
+          b.addEventListener('click', () => ws.setModeTool(t.key));
+          box.appendChild(b);
+        }
+      });
     }
     // Info and Error
     const errs = ws.errorList();
@@ -286,8 +322,10 @@ export class WorkspaceUI {
     badge.classList.toggle('bad', errs.length > 0);
     $('#wsInfoBtn').setAttribute('aria-expanded', String(this.drop === 'info'));
     $('#wsErrBtn').setAttribute('aria-expanded', String(this.drop === 'errors'));
-    const r = $('#wsRight').getBoundingClientRect();
-    for (const id of ['wsInfo', 'wsErrors']) $(`#${id}`).style.top = `${Math.round(Math.max(60, r.top))}px`;
+    // (Info and Error open beside their corner, upwards)
+    this.placeCorner();
+    const r = $('#wsCorner').getBoundingClientRect();
+    for (const id of ['wsInfo', 'wsErrors']) { const el = $(`#${id}`); el.style.top = 'auto'; el.style.bottom = `${Math.round(Math.max(10, innerHeight - r.bottom))}px`; el.style.maxHeight = `${Math.round(Math.max(160, Math.min(innerHeight * 0.6, r.bottom - 70)))}px`; }
     const ip = $('#wsInfo');
     ip.hidden = this.drop !== 'info';
     if (!ip.hidden) {

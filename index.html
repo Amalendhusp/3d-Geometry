@@ -450,7 +450,14 @@
   .ws-session button.unavailable { opacity: 0.5; }
   .ws-left, .ws-right { position: fixed; z-index: 7; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
   .ws-left { left: var(--gap); }
-  .ws-right { right: var(--gap); }
+  .ws-right { right: var(--gap); gap: 6px; transform: translateY(calc(-50% - var(--right-shift, 0px))); transition: transform 0.18s ease; }
+  /* Info and Error: the bottom-right corner (raised above a bar docked at the bottom). */
+  .ws-corner { position: fixed; z-index: 7; right: var(--gap); bottom: calc(env(safe-area-inset-bottom, 0px) + var(--corner-lift, 10px)); display: flex; flex-direction: column; }
+  /* Preview: one toggle for the 2D and 3D companion views, under the left toolbar (below the round controls). */
+  .ws-pvcol { align-self: center; }
+  .ws-pvcol button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-pv-tag { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; }
+  .ws-pvcol button svg.i { margin-top: -6px; }
   .ws-col { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
   /* Lift: a round toggle under the left toolbar (with Move or Rotate). */
   .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
@@ -740,6 +747,9 @@
   </div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
   <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a form up or down without turning it (tap again to turn or slide it)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
+  <div class="glass ws-col ws-pvcol">
+    <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the companion view beside the model (the 3D form of a flat net, the 2D net of a folded form)"><svg class="i"><use href="#t-3d"/></svg><span class="ws-pv-tag" aria-hidden="true">2D·3D</span><span class="sr">Preview</span></button>
+  </div>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
 <div class="glass pv-alt mirror-bar" id="delBar" hidden role="group" aria-label="Delete">
@@ -778,7 +788,10 @@
 </div>
 
 <aside class="ws-right" id="wsRight" aria-label="Tools">
-  <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Tools"></div>
+  <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Edit, Fold and Delete"></div>
+  <div class="glass ws-col" id="wsTools2" role="toolbar" aria-label="Move, Rotate, Cut &amp; Join and Mirror"></div>
+</aside>
+<aside class="ws-corner" id="wsCorner" aria-label="Info">
   <div class="glass ws-col">
     <button type="button" id="wsInfoBtn" aria-expanded="false" title="Info: counts in the workspace"><svg class="i"><use href="#i-info"/></svg><span class="sr">Info</span></button>
     <button type="button" id="wsErrBtn" aria-expanded="false" title="Error: issues in the current mode"><svg class="i"><use href="#i-warn"/></svg><span class="ws-badge" id="wsErrCount">0</span><span class="sr">Error</span></button>
