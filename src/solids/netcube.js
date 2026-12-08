@@ -575,7 +575,7 @@ W.netActText = function () {
         else if (net.kind === 'same') sub = 'Cut & Join: pull the yellow face off its hinge, then drag it to a free edge of another face.';
         else if (net.kind === 'many') sub = 'The yellow face is hinged on two edges: it needs one hinge. Undo the last join.';
         else if (net.kind === 'apart') sub = 'Part of the net is not hinged on any more: Undo, or join it back.';
-        else if (net.kind === 'missing') sub = 'A face of the net is gone: Undo brings it back.';
+        else if (net.kind === 'missing') sub = Object.values(a.ids).every((id) => !this.shell.panelById.get(id)) ? 'The cube net is gone (Undo took it away): Redo brings it back, or ✕ stops the activity.' : 'A face of the net is gone: Undo brings it back.';
       }
       if (net.F && net.others !== a.startOthers && net.kind !== 'missing') { sub = `${sub ? `${sub} ` : ''}Only the yellow face should move: Undo puts the other faces back.`; }
       buttons.push({ id: 'cut', label: 'Cut & Join', pressed: this.state.mtool === 'cut' });
