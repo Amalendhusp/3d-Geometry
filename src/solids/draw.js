@@ -159,17 +159,28 @@ W.drawFillAt = function (P, ptr) {
   if (!q) return;
   const r = this.artRegionAt(P.id, q.u, q.v);
   if (r.kind === 'none') { this.app.toast(r.onLine ? 'Tap inside the outline (not on the line itself).' : 'Tap on the face.', 2500); return; }
+  const t0 = performance.now();
   const before = this.snapshot();
   const all = d.scope === 'all';
+  const c = d.fill.c, o = d.fill.o;
   let n;
-  if (r.kind === 'region') n = this.artAddRegion(P.id, r, d.fill.c, d.fill.o, all);
-  else n = this.artSetBackground(P.id, d.fill.c, d.fill.o, all);
+  if (r.kind === 'region') n = this.artAddRegion(P.id, r, c, o, all);
+  else n = this.artSetBackground(P.id, c, o, all);
   this.pushHistory(before);
   this.drawLast = P.id;
-  const where = n > 1 ? ` on ${n} faces of the same shape and size` : '';
-  this.app.toast(r.kind === 'region'
-    ? `Outline filled${where}. Undo takes it back.`
-    : `Face P${P.no} filled beneath its artwork${where}; nothing there was closed in by a stroke. Undo takes it back.`, 3500);
+  // what changed, outlined for a moment: the enclosed region, or the face (less its filled regions)
+  const a = this.comp.art.get(P.id);
+  const g = r.kind === 'region' && a && a.g ? a.g[a.g.length - 1] : null;
+  this.artFlash?.(P.id, r.kind === 'region' ? 'region' : 'background', g);
+  const what = r.kind === 'region' ? 'Enclosed region filled' : 'Face filled';
+  const more = n > 1 ? ` (${n} faces)` : '';
+  const see = o < 1 ? ` · ${Math.round(o * 100)}%, see-through` : '';
+  this.app.toast(`${what}${more}${see}`, 2200);
+  // (Info, under Details: the face, what the tap reached, and how long it took to show)
+  const sync = performance.now() - t0;
+  const log = (first) => this.app.ui2?.logDetail?.(`Fill on P${P.no}: ${r.kind === 'region' ? 'the enclosed region tapped' : 'the face beneath its artwork (no outline closes in the spot tapped)'}${more}, ${c} at ${Math.round(o * 100)}%${o < 1 ? ' (see-through)' : ''}. Worked out in ${Math.round(sync)} ms${first != null ? `, on screen ${Math.round(first)} ms after the tap` : ''}. Undo takes it back.`);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => log(performance.now() - t0)));
+  else log(null);
   this.app.notify?.();
 };
 

@@ -19,11 +19,26 @@
 //    (drawing order 6 and up) still come after all of it, as before.
 //  - Taps are unchanged: a ray stops at the first face it meets, see-through
 //    or not, so the front face is the one tapped, painted or selected.
+//  - One shader for paper, see-through or not: every paper material carries
+//    a mask (plain white unless a fill cuts the paper), so a fill that makes
+//    a face see-through, or solid again, changes a texture and never the
+//    shader. (A new shader takes long to build on some phones: the picture
+//    would stop until it was ready.)
 
 import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
 
 const W = SolidsWorkspace.prototype;
+
+// Every paper material: a white mask to begin with (the paper whole).
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.needsUpdate = true;
+const material0 = W.material;
+W.material = function (...args) {
+  const m = material0.apply(this, args);
+  if (!m.userData.paperMasked) { m.alphaMap = WHITE; m.alphaTest = 0.5; m.userData.paperMasked = true; m.needsUpdate = true; }
+  return m;
+};
 
 // The paper's material with the face's mask (one per paper material and mask).
 const masked = new Map();
@@ -36,7 +51,7 @@ const withMask = (mat, tex) => {
     m = base.clone();
     m.alphaMap = tex;
     m.alphaTest = 0.5;
-    m.userData = { seeBase: base, seeTex: tex };
+    m.userData = { seeBase: base, seeTex: tex, paperMasked: true };
     masked.set(k, m);
   }
   return m;
@@ -74,7 +89,8 @@ W.artSync = function (ids = null, opts = {}) {
     if (want && !want.has(p.id)) continue;
     const tex = this.artPaperMask ? this.artPaperMask(p.id, this.comp.art.get(p.id)) : null;
     m.paperMask = tex;
-    if (tex) ensureUV(m.geometry, this.artFace(p.id).frame);
+    const f = this.artFace(p.id);
+    if (f) ensureUV(m.geometry, f.frame);   // (every face: its mask, white or not)
   }
   this.paperApply();
   this.seeOrder();

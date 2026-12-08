@@ -54,6 +54,8 @@ W.perfText = function () {
   const out = [];
   const p = this.app.perf;
   if (p) out.push(`Display ${p.fps || '…'} frames/s${p.level ? ` · reduced quality (${p.level === 1 ? 'no shadows' : 'no shadows, lower resolution'}) because frames were slow` : ''}`);
+  const r = this.app.renderer;
+  if (r) out.push(`Graphics: ${r.info.programs ? r.info.programs.length : '?'} shaders, ${r.info.memory.textures} textures${p && p.pauses ? ` · ${p.pauses} pause${p.pauses > 1 ? 's' : ''} (a single long frame)` : ''}${this.app.glLost ? ` · the 3D view stopped ${this.app.glLost}× (graphics memory)${this.app.glDown ? ', not back yet' : ', back again'}` : ''}`);
   for (const e of (this.perfLog || []).slice(-4).reverse()) {
     out.push(`${e.label}: ${Math.round(e.sync)} ms to start${e.first != null ? `, first change after ${Math.round(e.first)} ms` : ''}${e.total - e.sync > 5 ? `, done in ${(e.total / 1000).toFixed(1)} s` : ''}`);
   }

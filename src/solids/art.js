@@ -343,8 +343,50 @@ W.artPaperMask = function (id, a) {
   cx.fillRect(0, 0, wpx, hpx);
   t = new THREE.CanvasTexture(cv);
   this.artMasks.set(key, t);
-  if (this.artMasks.size > 80) { const k0 = this.artMasks.keys().next().value; const t0 = this.artMasks.get(k0); this.artMasks.delete(k0); this.paperMaskGone?.(t0); t0.dispose(); }
+  this.artTrim(this.artMasks, MASK_MAX, (t0) => this.paperMaskGone?.(t0));
   return t;
+};
+
+// Texture caches: at most `max` kept, the least recently used going first, but
+// never one that is on screen (a face's artwork or paper mask, here or on the
+// preview). A texture that goes takes its canvas's memory with it at once
+// (phones limit the memory all canvases may hold together).
+const freeTex = (t) => { t.dispose(); const c = t.image; if (c && c.getContext) { c.width = 0; c.height = 0; } };
+W.artTexInUse = function () {
+  const used = new Set();
+  for (const m of this.meshes.values()) {
+    if (m.art) for (const o of m.art) if (o.material.map) used.add(o.material.map);
+    if (m.paperMask) used.add(m.paperMask);
+  }
+  if (this.pvGroup) this.pvGroup.traverse((o) => { if (o.userData.art && o.material && o.material.map) used.add(o.material.map); });
+  if (this.artLive) used.add(this.artLive.tex);
+  return used;
+};
+W.artTrim = function (cache, max, gone = null) {
+  if (cache.size <= max) return;
+  const used = this.artTexInUse();
+  for (const [k, t] of cache) {
+    if (cache.size <= max) break;
+    if (used.has(t)) continue;
+    cache.delete(k);
+    if (gone) gone(t);
+    freeTex(t);
+  }
+};
+const TEX_MAX = 48, MASK_MAX = 24;
+
+// After the graphics context was lost and is back: every texture is made
+// again from the drawings (none is kept from before).
+W.artGpuReset = function () {
+  for (const t of (this.artTex || new Map()).values()) t.dispose();
+  for (const t of (this.artMasks || new Map()).values()) { this.paperMaskGone?.(t); t.dispose(); }
+  this.artTex = new Map();
+  this.artMasks = new Map();
+  if (this.artLive) { this.artLive.tex.dispose(); this.artLive = null; }
+  for (const m of this.meshes.values()) m.paperMask = null;
+  this.artSync();
+  this.refreshStyles?.();
+  if (this.previewIsOn?.() && this.previewRefresh) { this.pvSig = ''; this.previewRefresh(); }
 };
 
 // The face's artwork as a texture. `live` (a stroke being drawn): one canvas
@@ -389,7 +431,7 @@ W.artTextureFor = function (id, a, opts = {}) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   this.artTex.set(key, t);
-  if (this.artTex.size > 120) { const k0 = this.artTex.keys().next().value; this.artTex.get(k0).dispose(); this.artTex.delete(k0); }
+  this.artTrim(this.artTex, TEX_MAX);
   return t;
 };
 
@@ -567,8 +609,9 @@ W.artRegionAt = function (id, u, v) {
   const sc = FILL_RES / Math.max(fr.w, fr.h);
   const Wd = Math.ceil(fr.w * sc) + 3, Ht = Math.ceil(fr.h * sc) + 3;
   const VP = [sc, 0, 0, -sc, -fr.u0 * sc + 1, fr.v1 * sc + 1];
-  const cv = document.createElement('canvas'); cv.width = Wd; cv.height = Ht;
-  const cx = cv.getContext('2d', { willReadFrequently: true });
+  if (!this.artScratch) { const c = document.createElement('canvas'); this.artScratch = { cv: c, cx: c.getContext('2d', { willReadFrequently: true }) }; }
+  const { cv, cx } = this.artScratch;
+  if (cv.width !== Wd || cv.height !== Ht) { cv.width = Wd; cv.height = Ht; } else { cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1; cx.clearRect(0, 0, Wd, Ht); }
   const grab = (thr) => { const d = cx.getImageData(0, 0, Wd, Ht).data; const m = new Uint8Array(Wd * Ht); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > thr ? 1 : 0; cx.clearRect(0, 0, Wd, Ht); return m; };
   // the face
   cx.fillStyle = '#fff'; cx.beginPath();
@@ -695,6 +738,80 @@ W.artAddRegion = function (id, reg, colour, o = 1, all = false) {
   if (all) for (const sb of this.artSiblings(id)) apply(sb.id, sb.theta, sb.flip);
   this.artTouch(touched);
   return touched.length;
+};
+
+// A brief outline of the area a fill changed, so you can see what it was: the
+// face's background (the face less its filled regions, which stay on top of
+// it) or the enclosed region. Drawn just inside the area, clear of its edges
+// and hinges, in a colour that stands out against the fill; it fades within
+// about a second.
+W.artFlash = function (id, kind, g = null, colour = 'auto') {
+  const f = this.artFace(id);
+  const P = f && f.panel;
+  const m = P && this.meshes.get(P);
+  if (!m) return;
+  const a = this.comp.art.get(id);
+  const fr = f.frame;
+  const { wpx, hpx, VP } = texSize(fr);
+  const mk = () => { const c = document.createElement('canvas'); c.width = wpx; c.height = hpx; return c; };
+  const A = mk(), cx = A.getContext('2d');
+  cx.beginPath();
+  fr.uv.forEach(([u, v], i) => { const x = VP[0] * u + VP[4], y = VP[3] * v + VP[5]; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); });
+  cx.closePath();
+  const VL = a ? mul(VP, viewMat(a, fr)) : VP;
+  if (kind === 'region' && g) {
+    cx.save(); cx.clip(); cx.imageSmoothingEnabled = true;
+    cx.setTransform(...mul(VL, g.T)); cx.drawImage(maskCanvas(g, true), 0, 0);
+    cx.restore();
+  } else {
+    cx.fillStyle = '#fff'; cx.fill();
+    for (const r of (a && a.g) || []) { cx.save(); cx.globalCompositeOperation = 'destination-out'; cx.imageSmoothingEnabled = true; cx.setTransform(...mul(VL, r.T)); cx.drawImage(maskCanvas(r, true), 0, 0); cx.restore(); }
+  }
+  // the band, just inside the area (clear of its edges): a dark stripe then a
+  // light one, so it shows on any fill and beside the dark edge lines
+  const k = Math.max(4, Math.round(Math.max(wpx, hpx) * 0.032)), gap = Math.max(2, Math.round(k * 0.45)), kh = Math.max(2, Math.round(k / 2));
+  const ping = [mk(), mk()];
+  const erode = (src, r) => {   // the area taken in by r pixels, into a canvas of its own
+    let cur = src;
+    for (let i = 0; i < r; i++) {
+      const n = ping[i % 2], c = n.getContext('2d');
+      c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, wpx, hpx); c.drawImage(cur, 0, 0);
+      c.globalCompositeOperation = 'destination-in';
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) c.drawImage(cur, dx, dy);
+      cur = n;
+    }
+    const out = mk(); out.getContext('2d').drawImage(cur, 0, 0);
+    return out;
+  };
+  const E0 = erode(A, gap), E1 = erode(E0, kh), E2 = erode(E1, k - kh);
+  const stripe = (outer, inner, col) => { const c = outer.getContext('2d'); c.globalCompositeOperation = 'destination-out'; c.drawImage(inner, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = col; c.fillRect(0, 0, wpx, hpx); return outer; };
+  const R = mk(), rc = R.getContext('2d');
+  const lightC = colour === 'auto' ? '#fff6cf' : colour;
+  rc.drawImage(stripe(E1, E2, lightC), 0, 0);
+  rc.drawImage(stripe(E0, erode(A, gap + kh), '#16203a'), 0, 0);
+  for (const c of [A, E0, E2, ...ping]) { c.width = 0; c.height = 0; }
+  const tex = new THREE.CanvasTexture(R);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const ov = this.artOverlay(fr, P.verts, P.normal, tex, this.edgeLen * 0.0026);
+  for (const o of ov) { o.renderOrder = 6.4; o.userData.art = false; o.userData.flash = true; m.group.add(o); }
+  (this.artFlashes || (this.artFlashes = [])).push({ ov, m, tex, t0: performance.now() });
+};
+const FLASH_HOLD = 380, FLASH_FADE = 700;
+const updateArt0 = W.update;
+W.update = function (dt) {
+  const r = updateArt0.call(this, dt);
+  if (this.artFlashes && this.artFlashes.length) {
+    const now = performance.now();
+    this.artFlashes = this.artFlashes.filter((fl) => {
+      const t = now - fl.t0;
+      const gone = t > FLASH_HOLD + FLASH_FADE || !fl.ov[0].parent || !fl.m.group.parent;
+      if (gone) { for (const o of fl.ov) { o.parent?.remove(o); o.geometry.dispose(); o.material.dispose(); } freeTex(fl.tex); return false; }
+      const op = t < FLASH_HOLD ? 1 : 1 - (t - FLASH_HOLD) / FLASH_FADE;
+      for (const o of fl.ov) o.material.opacity = op;
+      return true;
+    });
+  }
+  return r;
 };
 
 W.artClearFace = function (id, all) {

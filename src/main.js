@@ -151,6 +151,23 @@ class App {
     document.getElementById('stage').appendChild(r.domElement);
     r.domElement.id = 'scene';
     this.renderer = r;
+    // The graphics context can be lost (a phone short of graphics memory):
+    // the 3D view stops while the buttons still answer. Say so, free what
+    // can be made again, and when it comes back draw everything afresh.
+    this.glLost = 0;
+    r.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.glLost++;
+      this.glDown = true;
+      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000);
+      this.notify?.();
+    });
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      this.glDown = false;
+      try { this.solids?.artGpuReset?.(); } catch (err) { console.warn(err); }
+      this.toast('The 3D view is back.', 2500);
+      this.notify?.();
+    });
   }
 
   initScene() {
@@ -1290,6 +1307,9 @@ class App {
   watchFrames(raw) {
     const p = this.perf || (this.perf = { ema: 0.016, slow: 0, fast: 0, level: 0, frames: 0, t0: performance.now(), fps: 0 });
     if (raw <= 0 || raw > 1) return;
+    // (a single long frame among quick ones, such as a shader being built or a
+    // texture sent, is a pause, not slowness: it changes nothing here)
+    if (raw > 0.2 && p.ema < 0.03) { p.pauses = (p.pauses || 0) + 1; return; }
     p.ema = p.ema * 0.9 + raw * 0.1;
     p.frames++;
     const now = performance.now();
