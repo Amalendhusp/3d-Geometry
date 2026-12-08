@@ -190,7 +190,13 @@ export class Composition {
     if (this.snaps.length) out.snaps = this.snaps.map((x) => x.slice());
     if (this.art.size) {
       const r5 = (x) => Math.round(x * 1e5) / 1e5;
-      out.art = [...this.art].map(([k, a]) => [k, { ...(a.f ? { f: a.f } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5), s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5) })) }]);
+      const r9 = (x) => Math.round(x * 1e9) / 1e9;
+      const r3 = (x) => Math.round(x * 1e3) / 1e3;
+      out.art = [...this.art].map(([k, a]) => [k, {
+        ...(a.f ? { f: a.f } : {}), ...(a.f && a.fo != null && a.fo < 1 ? { fo: r3(a.fo) } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5),
+        s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5), ...(st.k ? { k: st.k } : {}), ...(st.o != null && st.o < 1 ? { o: r3(st.o) } : {}) })),
+        ...(a.g && a.g.length ? { g: a.g.map((g) => ({ c: g.c, ...(g.o != null && g.o < 1 ? { o: r3(g.o) } : {}), m: { w: g.m.w, h: g.m.h, d: g.m.d.slice() }, T: g.T.map(r9) })) } : {}),
+      }]);
     }
     return out;
   }
@@ -230,8 +236,21 @@ export class Composition {
     if (Array.isArray(data.art)) {
       for (const [k, a] of data.art) {
         if (typeof k !== 'string' || !a || !Array.isArray(a.ref) || a.ref.length !== 2 || !a.ref.every(Number.isFinite) || !Array.isArray(a.s)) continue;
-        const s = a.s.filter((st) => st && typeof st.c === 'string' && Number.isFinite(st.w) && Array.isArray(st.p) && st.p.length >= 2 && st.p.every(Number.isFinite)).map((st) => ({ c: st.c, w: st.w, p: st.p.slice() }));
-        this.art.set(k, { f: typeof a.f === 'string' ? a.f : null, r: Number.isFinite(a.r) ? a.r : 0, ref: a.ref.slice(), s });
+        const op = (x) => (Number.isFinite(x) && x > 0 && x < 1 ? x : null);
+        const s = a.s.filter((st) => st && typeof st.c === 'string' && Number.isFinite(st.w) && Array.isArray(st.p) && st.p.length >= 2 && st.p.every(Number.isFinite)).map((st) => {
+          const o = { c: st.c, w: st.w, p: st.p.slice() };
+          if (st.k === 'brush') o.k = 'brush';
+          if (op(st.o)) o.o = st.o;
+          return o;
+        });
+        const g = Array.isArray(a.g) ? a.g.filter((x) => x && typeof x.c === 'string' && x.m && Number.isInteger(x.m.w) && Number.isInteger(x.m.h) && Array.isArray(x.m.d) && x.m.d.every(Number.isInteger) && Array.isArray(x.T) && x.T.length === 6 && x.T.every(Number.isFinite))
+          .map((x) => ({ c: x.c, ...(op(x.o) ? { o: x.o } : {}), m: { w: x.m.w, h: x.m.h, d: x.m.d.slice() }, T: x.T.slice() })) : [];
+        // (a turn saved to 5 decimals comes back as the exact multiple of 15° that Turn art snapped it to)
+        const q = Math.PI / 12, rs = Number.isFinite(a.r) ? a.r : 0, rq = Math.round(rs / q) * q;
+        const rec = { f: typeof a.f === 'string' ? a.f : null, r: Math.abs(rs - rq) < 2e-5 ? rq : rs, ref: a.ref.slice(), s };
+        if (rec.f && op(a.fo)) rec.fo = a.fo;
+        if (g.length) rec.g = g;
+        this.art.set(k, rec);
       }
     }
     this.artRev++;

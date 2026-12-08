@@ -477,7 +477,6 @@ class App {
     for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsSession', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
     // The bar at the bottom while adding (kept free all the time, so the view does not jump when it shows).
     if (document.body.classList.contains('ws')) bottom = Math.min(bottom, H - 76);
-    { const b = r('#wsDrawPanel'); if (b) bottom = Math.min(bottom, b.top - 8); }
     // The side toolbars are narrow; on a phone the geometry may pass
     // behind them rather than shrink to the strip between them.
     if (W > 640) {

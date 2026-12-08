@@ -208,7 +208,7 @@ export function netSVG(shell, opts = {}) {
     for (const p of shell.panels) {
       if (!drawn(p)) continue;
       const a = opts.art(p);
-      if (!a || (!a.fill && !(a.strokes && a.strokes.length))) continue;
+      if (!a || (!a.fill && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
       const poly = polys.get(p);
       // Rest coordinates of the face -> drawing (an affine map of its plane).
       const r0 = p.verts[0], e1 = p.verts[1].clone().sub(r0), e2 = p.verts[2].clone().sub(r0);
@@ -218,12 +218,31 @@ export function netSVG(shell, opts = {}) {
       const id = `art${n++}`;
       const pts = poly.map((q) => `${X(q)},${Y(q)}`).join(' ');
       artOut.push(`<clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})">`);
-      if (a.fill) artOut.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"/>`);
+      const op = (o) => (o != null && o < 1 ? ` opacity="${fmt(o)}"` : '');
+      if (a.fill) artOut.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
+      // filled regions: an image of each area, placed by the map of its pixel grid
+      for (const g of a.regions || []) {
+        const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
+        const x0 = +X(p0), y0 = +Y(p0);
+        artOut.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" href="${g.src}"${op(g.o)}/>`);
+      }
       for (const st of a.strokes || []) {
         const q = st.pts.map(map);
         const w = fmt(Math.max(0.1, st.w * MM));
-        if (q.length === 1) artOut.push(`<circle cx="${X(q[0])}" cy="${Y(q[0])}" r="${fmt(Math.max(0.05, st.w * MM / 2))}" fill="${st.c}"/>`);
-        else artOut.push(`<polyline points="${q.map((x) => `${X(x)},${Y(x)}`).join(' ')}" fill="none" stroke="${st.c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
+        if (st.brush && st.shapes && st.shapes.length) {
+          // Brush: the tapered mark as one shape (its circles and the quads between them)
+          const c = st.shapes.map((s0) => ({ p: map(s0.c), r: s0.r * MM }));
+          const d = [];
+          for (const { p, r } of c) { const x = +X(p), y = +Y(p); d.push(`M${fmt(x + r)} ${fmt(y)}a${fmt(r)} ${fmt(r)} 0 1 1 ${fmt(-2 * r)} 0a${fmt(r)} ${fmt(r)} 0 1 1 ${fmt(2 * r)} 0z`); }   // (clockwise, as the quads below: one winding, so their union fills)
+          for (let i = 1; i < c.length; i++) {
+            const x1 = +X(c[i - 1].p), y1 = +Y(c[i - 1].p), x2 = +X(c[i].p), y2 = +Y(c[i].p), L = Math.hypot(x2 - x1, y2 - y1);
+            if (L < 1e-9) continue;
+            const nx = -(y2 - y1) / L, ny = (x2 - x1) / L, r1 = c[i - 1].r, r2 = c[i].r;
+            d.push(`M${fmt(x1 - nx * r1)} ${fmt(y1 - ny * r1)}L${fmt(x2 - nx * r2)} ${fmt(y2 - ny * r2)}L${fmt(x2 + nx * r2)} ${fmt(y2 + ny * r2)}L${fmt(x1 + nx * r1)} ${fmt(y1 + ny * r1)}z`);
+          }
+          artOut.push(`<path d="${d.join('')}" style="fill:${st.c};stroke:none;fill-rule:nonzero"${op(st.o)}/>`);   // (a style: the sheet's path{fill:none} outranks a fill attribute)
+        } else if (q.length === 1) artOut.push(`<circle cx="${X(q[0])}" cy="${Y(q[0])}" r="${fmt(Math.max(0.05, st.w * MM / 2))}" fill="${st.c}"${op(st.o)}/>`);
+        else artOut.push(`<polyline points="${q.map((x) => `${X(x)},${Y(x)}`).join(' ')}" fill="none" stroke="${st.c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${op(st.o)}/>`);
       }
       artOut.push('</g>');
     }

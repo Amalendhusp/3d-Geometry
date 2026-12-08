@@ -24,7 +24,8 @@ const LIGHT = '#fbfbf7';
 W.paintTone = function (id) {
   const a = this.comp && this.comp.art && this.comp.art.get(id);
   if (!a || (this.artEmpty && this.artEmpty(a))) return null;
-  const c = new THREE.Color(a.f || PAPER);   // (linear values)
+  // (a background with less than full opacity: its colour over the paper)
+  const c = a.f ? new THREE.Color(PAPER).lerp(new THREE.Color(a.f), a.fo ?? 1) : new THREE.Color(PAPER);   // (linear values)
   const L = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
   return L > 0.18 ? 'light' : 'dark';
 };
@@ -197,12 +198,13 @@ W.refreshMaterials = function () { const r = mats0.call(this); this.paintTintSyn
 
 // Painting a face changes its look: rebuild its edges and tint.
 const sync0 = W.artSync;
-W.artSync = function (ids = null) {
-  const r = sync0.call(this, ids);
+W.artSync = function (ids = null, opts = {}) {
+  const r = sync0.call(this, ids, opts);
   if (this.meshes && this.meshes.size) {
     const want = ids ? new Set(ids) : null;
     const okEdges = this.paintOkEdges();
-    for (const [p, m] of this.meshes) if (!want || want.has(p.id)) this.buildRibbon(p, m, okEdges);
+    // (while a stroke is drawn, a face whose edges are already drawn over paint keeps them)
+    for (const [p, m] of this.meshes) if ((!want || want.has(p.id)) && !(opts.live && m.paintRib)) this.buildRibbon(p, m, okEdges);
     this.paintTintSync();
   }
   return r;

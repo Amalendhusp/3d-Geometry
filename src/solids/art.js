@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
 import { polyNormal } from './composition.js';
 
-// Draw: Pen and Fill artwork on faces.
+// Draw: Brush, Pen and Fill artwork on faces.
 //
 // A face carries its own artwork (comp.art, keyed by face id), in the face's
 // flat frame: origin at the middle of its corners, u along its first edge,
@@ -16,11 +16,23 @@ import { polyNormal } from './composition.js';
 // looking at the inside of a net therefore shows mirrored on the outside,
 // as it would on real paper.
 //
-// Strokes are stored un-turned, at the face's size when they were drawn; a
-// turn (r) and the face's later size changes (Edit) are applied on drawing.
+// A face's artwork, from the bottom up:
+//   f, fo   the face's background colour and its opacity (Fill on the
+//           background: "the face beneath the artwork");
+//   g       enclosed regions filled by Fill, each a mask in the face's own
+//           frame with its colour and opacity (drawn under every stroke, so
+//           the outline that closes a region stays visible);
+//   s       strokes, in the order drawn: Brush (k: 'brush', smooth and
+//           tapered at both ends, its width the widest point) or Pen (no k,
+//           an even width: drawings made before Brush look as they did).
+// Each stroke and fill keeps the opacity it was made with (o; 1 if absent).
+//
+// Strokes and regions are stored un-turned, at the face's size when they
+// were made; a turn (r) and the face's later size changes (Edit) are applied
+// on drawing.
 
 const W = SolidsWorkspace.prototype;
-export const ART_COLORS = ['#202026', '#e03a3a', '#f08a24', '#f2d024', '#3aa655', '#2f78d6', '#8a4fd0', '#ffffff'];
+export const ART_COLORS = ['#202026', '#8a8f99', '#ffffff', '#8a5a36', '#e03a3a', '#f08a24', '#f2d024', '#3aa655', '#2f78d6', '#8a4fd0'];
 export const ART_WIDTHS = [0.012, 0.024, 0.045];   // × edge length
 
 // ------------------------------------------------------------- face frames
@@ -109,7 +121,7 @@ W.artEnsure = function (id) {
   return a;
 };
 
-W.artEmpty = function (a) { return !a || (!a.f && !a.s.length); };
+W.artEmpty = function (a) { return !a || (!a.f && !a.s.length && !(a.g && a.g.length)); };
 
 W.artTouch = function (ids) {
   this.comp.artRev++;
@@ -132,46 +144,186 @@ const fromView = (a, fr, x, y) => {
 W.artToView = (a, fr, u, v) => toView(a, fr, u, v);
 W.artFromView = (a, fr, x, y) => fromView(a, fr, x, y);
 
-// ---------------------------------------------------------------- textures
+// ------------------------------------------------------------ the marks
 
-W.artTextureFor = function (id, a) {
+// 2D affine maps as canvas matrices [a, b, c, d, e, f]: (x, y) -> (a x + c y + e, b x + d y + f).
+const mul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+// stored -> view (the face's turn and size now), as a matrix
+const viewMat = (a, fr) => { const p = toView(a, fr, 1, 0), q = toView(a, fr, 0, 1); return [p[0], p[1], q[0], q[1], 0, 0]; };
+
+// A Brush stroke: smooth (corner-cutting) and tapered at both ends. Points
+// and width in one unit (texture pixels, or metres); returns the circles
+// along it ([x, y, r]) whose union, with the quads between neighbours, is
+// the mark. `fat` keeps the full width all along (where Fill looks for
+// outlines, so strokes that meet at their thin ends still close).
+const FMIN = 0.12;   // the width at the very tips (× the widest)
+export function brushSamples(pts, w, fat = false) {
+  if (!pts.length) return [];
+  let a = pts;
+  for (let it = 0; it < 2 && a.length > 2; it++) {
+    const b = [a[0]];
+    for (let i = 0; i < a.length - 1; i++) {
+      const p = a[i], q = a[i + 1];
+      b.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+    }
+    b.push(a[a.length - 1]);
+    a = b;
+  }
+  let L = 0;
+  for (let i = 1; i < a.length; i++) L += Math.hypot(a[i][0] - a[i - 1][0], a[i][1] - a[i - 1][1]);
+  // a dot (a tap, or a mark shorter than a third of the width): a round mark
+  if (a.length === 1 || L < w * 0.3) {
+    const c = a.reduce((m, p) => [m[0] + p[0] / a.length, m[1] + p[1] / a.length], [0, 0]);
+    return [[c[0], c[1], fat ? w / 2 : w * 0.4]];
+  }
+  const step = Math.max(w * 0.1, 1e-9);
+  const Lt = Math.min(2.5 * w, L / 2);   // the length over which each end tapers
+  const rad = (s) => (fat ? w / 2 : (w / 2) * Math.max(FMIN, Math.sin((Math.PI / 2) * Math.min(1, Math.min(s, L - s) / Lt))));
+  const out = [[a[0][0], a[0][1], rad(0)]];
+  let s = 0;
+  for (let i = 1; i < a.length; i++) {
+    const p = a[i - 1], q = a[i];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const n = Math.max(1, Math.ceil(d / step));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, rad(s + d * t)]);
+    }
+    s += d;
+  }
+  return out;
+}
+
+// The mark as one path (filled once, so a stroke with less than full
+// opacity has no darker overlaps): circles, and the quads between them, all
+// turning the same way.
+const brushPath = (cx, smp) => {
+  cx.beginPath();
+  for (const [x, y, r] of smp) { cx.moveTo(x + r, y); cx.arc(x, y, r, 0, Math.PI * 2); }
+  for (let i = 1; i < smp.length; i++) {
+    const [x1, y1, r1] = smp[i - 1], [x2, y2, r2] = smp[i];
+    const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
+    if (L < 1e-12) continue;
+    const nx = -dy / L, ny = dx / L;
+    cx.moveTo(x1 - nx * r1, y1 - ny * r1);
+    cx.lineTo(x2 - nx * r2, y2 - ny * r2);
+    cx.lineTo(x2 + nx * r2, y2 + ny * r2);
+    cx.lineTo(x1 + nx * r1, y1 + ny * r1);
+    cx.closePath();
+  }
+};
+
+// A region's mask (run lengths, alternating, starting with "out") as a
+// canvas in its colour (kept for the record: records never change).
+const maskCanvases = new WeakMap();
+const maskCanvas = (g) => {
+  let cv = maskCanvases.get(g);
+  if (cv) return cv;
+  const { w, h, d } = g.m;
+  cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d');
+  const img = cx.createImageData(w, h);
+  const hex = new THREE.Color(g.c).getHexString();   // (sRGB, as written)
+  const css = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+  let at = 0, on = false;
+  for (const run of d) {
+    if (on) for (let k = at; k < at + run; k++) { const o = k * 4; img.data[o] = css[0]; img.data[o + 1] = css[1]; img.data[o + 2] = css[2]; img.data[o + 3] = 255; }
+    at += run; on = !on;
+  }
+  cx.putImageData(img, 0, 0);
+  maskCanvases.set(g, cv);
+  return cv;
+};
+
+// Paint a face's artwork with the view -> canvas map VP (a matrix, no
+// shear). `walls`: only the strokes, opaque (Fill's search for outlines);
+// `fat`: strokes at full width all along.
+W.artPaint = function (cx, a, fr, VP, opts = {}) {
+  const { walls = false, fat = false } = opts;
+  const k = Math.abs(VP[0]);
+  const X = (u) => VP[0] * u + VP[4], Y = (v) => VP[3] * v + VP[5];
+  if (!walls) {
+    if (a.f) { cx.save(); cx.globalAlpha = a.fo ?? 1; cx.fillStyle = a.f; cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height); cx.restore(); }
+    if (a.g && a.g.length) {
+      const VL = mul(VP, viewMat(a, fr));
+      for (const g of a.g) {
+        cx.save();
+        cx.globalAlpha = g.o ?? 1;
+        cx.imageSmoothingEnabled = true;
+        cx.setTransform(...mul(VL, g.T));
+        cx.drawImage(maskCanvas(g), 0, 0);
+        cx.restore();
+      }
+    }
+  }
+  cx.lineCap = 'round'; cx.lineJoin = 'round';
+  for (const st of a.s) {
+    cx.save();
+    const col = walls ? '#000' : st.c;
+    cx.strokeStyle = col; cx.fillStyle = col;
+    cx.globalAlpha = walls ? 1 : (st.o ?? 1);
+    const pts = [];
+    for (let i = 0; i < st.p.length; i += 2) { const q = toView(a, fr, st.p[i], st.p[i + 1]); pts.push([X(q[0]), Y(q[1])]); }
+    if (st.k === 'brush') {
+      brushPath(cx, brushSamples(pts, Math.max(1, st.w * k), fat));
+      cx.fill();
+    } else {
+      cx.lineWidth = Math.max(1, st.w * k);
+      if (pts.length === 1) { cx.beginPath(); cx.arc(pts[0][0], pts[0][1], cx.lineWidth / 2, 0, Math.PI * 2); cx.fill(); }
+      else { cx.beginPath(); pts.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y))); cx.stroke(); }
+    }
+    cx.restore();
+  }
+};
+
+const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}`;
+
+// The face's artwork as a texture. `live` (a stroke being drawn): one canvas
+// and texture are reused for every step of the stroke, instead of a new one
+// each time.
+W.artTextureFor = function (id, a, opts = {}) {
   const f = this.artFace(id);
   if (!f) return null;
   const fr = f.frame;
   if (!this.artTex) this.artTex = new Map();
-  const key = `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.c}${st.w}${st.p.length}${st.p[st.p.length - 1]}`).join('/')}`;
-  let t = this.artTex.get(key);
+  const key = opts.live ? null : artKey(fr, a);
+  let t = key && this.artTex.get(key);
   if (t) { this.artTex.delete(key); this.artTex.set(key, t); return t; }
   const px = 2600;                                   // pixels per metre
-  const wpx = Math.min(1024, Math.max(48, Math.ceil(fr.w * px) + 2)), hpx = Math.min(1024, Math.max(48, Math.ceil(fr.h * px) + 2));
-  const cv = document.createElement('canvas');
-  cv.width = wpx; cv.height = hpx;
+  const wpx = Math.min(1024, Math.max(48, Math.ceil(fr.w * px - 1e-6) + 2)), hpx = Math.min(1024, Math.max(48, Math.ceil(fr.h * px - 1e-6) + 2));
+  let cv, live = null;
+  if (opts.live) {
+    live = this.artLive && this.artLive.id === id && this.artLive.cv.width === wpx && this.artLive.cv.height === hpx ? this.artLive : null;
+    if (!live) {
+      if (this.artLive) this.artLive.tex.dispose();
+      const c = document.createElement('canvas'); c.width = wpx; c.height = hpx;
+      const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+      live = this.artLive = { id, cv: c, tex: tx };
+    }
+    cv = live.cv;
+  } else {
+    cv = document.createElement('canvas');
+    cv.width = wpx; cv.height = hpx;
+  }
   const cx = cv.getContext('2d');
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.clearRect(0, 0, wpx, hpx);
   const sc = wpx / fr.w, sy = hpx / fr.h;
-  const X = (u) => (u - fr.u0) * sc, Y = (v) => (fr.v1 - v) * sy;
+  const VP = [sc, 0, 0, -sy, -fr.u0 * sc, fr.v1 * sy];
   cx.save();
   cx.beginPath();
-  fr.uv.forEach(([u, v], i) => (i ? cx.lineTo(X(u), Y(v)) : cx.moveTo(X(u), Y(v))));
+  fr.uv.forEach(([u, v], i) => (i ? cx.lineTo((u - fr.u0) * sc, (fr.v1 - v) * sy) : cx.moveTo((u - fr.u0) * sc, (fr.v1 - v) * sy)));
   cx.closePath();
   cx.clip();
-  if (a.f) { cx.fillStyle = a.f; cx.fillRect(0, 0, wpx, hpx); }
-  cx.lineCap = 'round'; cx.lineJoin = 'round';
-  for (const st of a.s) {
-    cx.strokeStyle = st.c; cx.fillStyle = st.c;
-    cx.lineWidth = Math.max(1, st.w * sc);
-    const pts = [];
-    for (let i = 0; i < st.p.length; i += 2) pts.push(toView(a, fr, st.p[i], st.p[i + 1]));
-    if (pts.length === 1) { cx.beginPath(); cx.arc(X(pts[0][0]), Y(pts[0][1]), cx.lineWidth / 2, 0, Math.PI * 2); cx.fill(); continue; }
-    cx.beginPath();
-    pts.forEach(([u, v], i) => (i ? cx.lineTo(X(u), Y(v)) : cx.moveTo(X(u), Y(v))));
-    cx.stroke();
-  }
+  this.artPaint(cx, a, fr, VP);
   cx.restore();
+  if (live) { live.tex.needsUpdate = true; return live.tex; }
   t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   this.artTex.set(key, t);
-  if (this.artTex.size > 160) { const k0 = this.artTex.keys().next().value; this.artTex.get(k0).dispose(); this.artTex.delete(k0); }
+  if (this.artTex.size > 120) { const k0 = this.artTex.keys().next().value; this.artTex.get(k0).dispose(); this.artTex.delete(k0); }
   return t;
 };
 
@@ -198,16 +350,21 @@ W.artOverlay = function (fr, pos, normal, tex, eps, opacity = 1) {
 };
 
 // Keep the overlay meshes of the shell's faces in step with comp.art (for
-// `ids`, or all faces).
-W.artSync = function (ids = null) {
+// `ids`, or all faces). `live`: a stroke being drawn (its texture is
+// redrawn in place; the overlay stays).
+W.artSync = function (ids = null, opts = {}) {
   const want = ids ? new Set(ids) : null;
   for (const [P, m] of this.meshes) {
     if (want && !want.has(P.id)) continue;
-    if (m.art) { for (const o of m.art) { m.group.remove(o); o.geometry.dispose(); o.material.dispose(); } m.art = null; }
     const a = this.comp.art.get(P.id);
+    if (opts.live && m.art && !this.artEmpty(a) && this.artLive && this.artLive.id === P.id && m.art[0].material.map === this.artLive.tex) {
+      const tex = this.artTextureFor(P.id, a, { live: true });
+      if (tex === this.artLive.tex) continue;
+    }
+    if (m.art) { for (const o of m.art) { m.group.remove(o); o.geometry.dispose(); o.material.dispose(); } m.art = null; }
     if (this.artEmpty(a)) continue;
     const f = this.artFace(P.id);
-    const tex = f && this.artTextureFor(P.id, a);
+    const tex = f && this.artTextureFor(P.id, a, { live: !!opts.live });
     if (!tex) continue;
     const ov = this.artOverlay(f.frame, P.verts, P.normal, tex, this.edgeLen * 0.0016);
     for (const o of ov) m.group.add(o);
@@ -270,8 +427,12 @@ W.artInside = function (fr, u, v) {
 };
 
 // Add a stroke (points in the face's view frame, as drawn) to `id`, and, when
-// `all`, to every face of the same shape and size.
-W.artAddStroke = function (id, viewPts, colour, width, all) {
+// `all`, to every face of the same shape and size. `extra`: the kind of mark
+// (k: 'brush') and its opacity (o), kept with it.
+W.artAddStroke = function (id, viewPts, colour, width, all, extra = {}) {
+  const more = {};
+  if (extra.k) more.k = extra.k;
+  if (extra.o != null && extra.o < 1) more.o = extra.o;
   const apply = (fid, theta, flip = false) => {
     const f = this.artFace(fid);
     if (!f) return;
@@ -280,7 +441,7 @@ W.artAddStroke = function (id, viewPts, colour, width, all) {
     // stored coordinates of the selected face (un-turned, at its size), carried onto this face
     const p = [];
     for (const [x, y0] of src) { const y = flip ? -y0 : y0; const q = [x * c - y * s, x * s + y * c]; p.push(q[0], q[1]); }
-    a.s.push({ c: colour, w: width, p });
+    a.s.push({ c: colour, w: width, p, ...more });
   };
   const fr0 = this.artFace(id).frame;
   const a0 = this.artEnsure(id);
@@ -292,15 +453,182 @@ W.artAddStroke = function (id, viewPts, colour, width, all) {
   return touched.length;
 };
 
+// Fill on the face's background: the face beneath its artwork takes this
+// colour and opacity (what was there before is replaced; strokes and filled
+// regions stay on top).
+W.artSetBackground = function (id, colour, o = 1, all = false) {
+  const touched = [];
+  const doit = (fid) => { const a = this.artEnsure(fid); a.f = colour; if (o < 1) a.fo = o; else delete a.fo; touched.push(fid); };
+  doit(id);
+  if (all) for (const sb of this.artSiblings(id)) doit(sb.id);
+  this.artTouch(touched);
+  return touched.length;
+};
+
+// (kept for older callers: a background fill, or clearing it with the same colour)
 W.artSetFill = function (id, colour, all) {
   const cur = this.artOf(id);
   const clear = cur && cur.f === colour;
   const touched = [];
-  const doit = (fid) => { const a = this.artEnsure(fid); a.f = clear ? null : colour; if (this.artEmpty(a)) this.comp.art.delete(fid); touched.push(fid); };
+  const doit = (fid) => { const a = this.artEnsure(fid); a.f = clear ? null : colour; delete a.fo; if (this.artEmpty(a)) this.comp.art.delete(fid); touched.push(fid); };
   doit(id);
   if (all) for (const sb of this.artSiblings(id)) doit(sb.id);
   this.artTouch(touched);
   return { cleared: clear, n: touched.length };
+};
+
+// ------------------------------------------------------------------ Fill
+
+const FILL_RES = 360;   // mask pixels along the face's longer side
+
+// What Fill reaches from a point of a face (its view frame): an area closed
+// off by strokes ({ kind: 'region', m, T, px }), or the face's background
+// ({ kind: 'background' }: no stroke closes the point in, so it is joined to
+// the face's edge, as inside an outline left open).
+//
+// The strokes are laid down at full width all along (so two strokes that
+// meet at their thin, tapered ends still close an outline, as does a gap of
+// about a pixel), the area is flooded from the point, and an area that
+// reaches the face's edge is the background. A closed area then takes back
+// the margin that full width took from it, up to the strokes as drawn (and
+// a pixel under them), so it fills right up to the outline.
+W.artRegionAt = function (id, u, v) {
+  const f = this.artFace(id);
+  if (!f) return { kind: 'none' };
+  const fr = f.frame;
+  const a = this.comp.art.get(id);
+  if (!a || !a.s.length) return { kind: 'background' };
+  const sc = FILL_RES / Math.max(fr.w, fr.h);
+  const Wd = Math.ceil(fr.w * sc) + 3, Ht = Math.ceil(fr.h * sc) + 3;
+  const VP = [sc, 0, 0, -sc, -fr.u0 * sc + 1, fr.v1 * sc + 1];
+  const cv = document.createElement('canvas'); cv.width = Wd; cv.height = Ht;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const grab = (thr) => { const d = cx.getImageData(0, 0, Wd, Ht).data; const m = new Uint8Array(Wd * Ht); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > thr ? 1 : 0; cx.clearRect(0, 0, Wd, Ht); return m; };
+  // the face
+  cx.fillStyle = '#fff'; cx.beginPath();
+  fr.uv.forEach(([x, y], i) => (i ? cx.lineTo(VP[0] * x + VP[4], VP[3] * y + VP[5]) : cx.moveTo(VP[0] * x + VP[4], VP[3] * y + VP[5])));
+  cx.closePath(); cx.fill();
+  const inside = grab(127);
+  // the strokes as drawn, and at full width
+  this.artPaint(cx, a, fr, VP, { walls: true });
+  const real = grab(90);
+  this.artPaint(cx, a, fr, VP, { walls: true, fat: true });
+  const fat0 = grab(30);
+  const N = Wd * Ht;
+  const fat = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!fat0[i]) continue;
+    fat[i] = 1;
+    const x = i % Wd;
+    if (x > 0) fat[i - 1] = 1;
+    if (x < Wd - 1) fat[i + 1] = 1;
+    if (i >= Wd) fat[i - Wd] = 1;
+    if (i < N - Wd) fat[i + Wd] = 1;
+  }
+  const wmax = Math.max(...a.s.map((st) => st.w)) * sc;
+  const blocked = (i) => fat[i] || !inside[i];
+  let sx = Math.floor(VP[0] * u + VP[4]), sy = Math.floor(VP[3] * v + VP[5]);
+  if (sx < 0 || sy < 0 || sx >= Wd || sy >= Ht || !inside[sy * Wd + sx]) return { kind: 'none' };
+  // a tap right on a line: the nearest open point
+  if (blocked(sy * Wd + sx)) {
+    const R = Math.ceil(wmax * 1.5) + 3;
+    let best = null;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = sx + dx, y = sy + dy, d2 = dx * dx + dy * dy;
+      if (x < 0 || y < 0 || x >= Wd || y >= Ht || d2 > R * R || (best && d2 >= best.d2)) continue;
+      if (!blocked(y * Wd + x)) best = { x, y, d2 };
+    }
+    if (!best) return { kind: 'none', onLine: true };
+    sx = best.x; sy = best.y;
+  }
+  // flood
+  const reg = new Uint8Array(N);
+  const stack = [sy * Wd + sx];
+  reg[stack[0]] = 1;
+  let edge = false, count = 0;
+  while (stack.length) {
+    const i = stack.pop();
+    count++;
+    const x = i % Wd, y = (i - x) / Wd;
+    if (x === 0 || y === 0 || x === Wd - 1 || y === Ht - 1) { edge = true; continue; }
+    for (const j of [i - 1, i + 1, i - Wd, i + Wd]) {
+      if (!inside[j]) { edge = true; continue; }
+      if (reg[j] || fat[j]) continue;
+      reg[j] = 1; stack.push(j);
+    }
+  }
+  if (edge) return { kind: 'background' };
+  // take back the margin, up to the strokes as drawn, then a pixel under them
+  const D = Math.ceil(wmax / 2) + 2;
+  let front = [];
+  for (let i = 0; i < N; i++) if (reg[i]) front.push(i);
+  for (let step = 0; step < D && front.length; step++) {
+    const next = [];
+    for (const i of front) {
+      const x = i % Wd;
+      for (const j of [x > 0 ? i - 1 : -1, x < Wd - 1 ? i + 1 : -1, i - Wd, i + Wd]) {
+        if (j < 0 || j >= N || reg[j] || !inside[j] || !fat[j] || real[j]) continue;
+        reg[j] = 1; next.push(j);
+      }
+    }
+    front = next;
+  }
+  const out = reg.slice();
+  for (let i = 0; i < N; i++) {
+    if (!reg[i]) continue;
+    const x = i % Wd;
+    for (const j of [x > 0 ? i - 1 : -1, x < Wd - 1 ? i + 1 : -1, i - Wd, i + Wd]) if (j >= 0 && j < N && inside[j]) out[j] = 1;
+  }
+  // and two pixels on under the strokes as drawn (they are painted over it),
+  // so no paper shows between a fill and its outline at any scale, as in an
+  // SVG net printed full size
+  front = [];
+  for (let i = 0; i < N; i++) if (out[i]) front.push(i);
+  for (let step = 0, K = 2; step < K && front.length; step++) {
+    const next = [];
+    for (const i of front) {
+      const x = i % Wd;
+      for (const j of [x > 0 ? i - 1 : -1, x < Wd - 1 ? i + 1 : -1, i - Wd, i + Wd]) {
+        if (j < 0 || j >= N || out[j] || !inside[j] || !real[j]) continue;
+        out[j] = 1; next.push(j);
+      }
+    }
+    front = next;
+  }
+  // run lengths, alternating "out" and "in", starting with "out"
+  const d = [];
+  let cur = 0, run = 0;
+  for (let i = 0; i < N; i++) { if (out[i] === cur) run++; else { d.push(run); cur = out[i]; run = 1; } }
+  d.push(run);
+  // mask pixel (i, j) -> the face's stored frame (un-turned, at its size when filled)
+  const u0 = fr.u0 - 1 / sc, v0 = fr.v1 + 1 / sc;
+  const e1 = fromView(a, fr, 1 / sc, 0), e2 = fromView(a, fr, 0, -1 / sc), o = fromView(a, fr, u0, v0);
+  return { kind: 'region', m: { w: Wd, h: Ht, d }, T: [e1[0], e1[1], e2[0], e2[1], o[0], o[1]], px: count };
+};
+
+// Fill an area closed off by strokes (from artRegionAt) on `id`, and, when
+// `all`, the same area on every face of the same shape and size. A region
+// filled again (the same area) takes the new colour and opacity in place of
+// the old.
+W.artAddRegion = function (id, reg, colour, o = 1, all = false) {
+  const touched = [];
+  const same = (g, m) => g.m.w === m.w && g.m.h === m.h && g.m.d.length === m.d.length && g.m.d.every((x, i) => x === m.d[i]);
+  const apply = (fid, theta, flip = false) => {
+    const a = this.artEnsure(fid);
+    if (!a.g) a.g = [];
+    const c = Math.cos(theta), sn = Math.sin(theta);
+    const Rf = [c, sn, flip ? sn : -sn, flip ? -c : c, 0, 0];   // turn, after a mirror (y -> -y) for a mirror image
+    const T = mul(Rf, reg.T);
+    const rec = { c: colour, m: reg.m, T };
+    if (o < 1) rec.o = o;
+    a.g = a.g.filter((g) => !(same(g, reg.m) && g.T.every((x, i) => Math.abs(x - T[i]) < 1e-9)));
+    a.g.push(rec);
+    touched.push(fid);
+  };
+  apply(id, 0);
+  if (all) for (const sb of this.artSiblings(id)) apply(sb.id, sb.theta, sb.flip);
+  this.artTouch(touched);
+  return touched.length;
 };
 
 W.artClearFace = function (id, all) {
@@ -314,18 +642,32 @@ W.artClearFace = function (id, all) {
 
 W.artCount = function () { let n = 0; for (const a of this.comp.art.values()) if (!this.artEmpty(a)) n++; return n; };
 
-// A face's artwork for an export: its fill and its pen strokes, as points in
-// the face's own (rest) coordinates.
+// A face's artwork for an export, in the face's own (rest) coordinates: its
+// background (colour, opacity), its filled regions (an image of each, with
+// the rest points of its corner pixel and the pixel steps along i and j), and
+// its strokes (Pen: points along the line; Brush: the outline of the mark).
 W.artForExport = function (P) {
   const a = this.comp.art.get(P.id);
   if (this.artEmpty(a)) return null;
   const f = this.artFace(P.id);
   if (!f) return null;
   const fr = f.frame;
+  const at = (x, y) => fr.O.clone().addScaledVector(fr.ux, x).addScaledVector(fr.vy, y);
   const strokes = a.s.map((st) => {
-    const pts = [];
-    for (let i = 0; i < st.p.length; i += 2) { const [x, y] = toView(a, fr, st.p[i], st.p[i + 1]); pts.push(fr.O.clone().addScaledVector(fr.ux, x).addScaledVector(fr.vy, y)); }
-    return { c: st.c, w: st.w, pts };
+    const view = [];
+    for (let i = 0; i < st.p.length; i += 2) view.push(toView(a, fr, st.p[i], st.p[i + 1]));
+    const out = { c: st.c, w: st.w, o: st.o ?? 1, pts: view.map(([x, y]) => at(x, y)) };
+    if (st.k === 'brush') {
+      out.brush = true;
+      out.shapes = brushSamples(view, st.w).map(([x, y, r]) => ({ c: at(x, y), r }));
+    }
+    return out;
   });
-  return { fill: a.f || null, strokes };
+  const VL = viewMat(a, fr);
+  const regions = (a.g || []).map((g) => {
+    const M = mul(VL, g.T);
+    const img = maskCanvas(g);
+    return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
+  });
+  return { fill: a.f || null, fillO: a.fo ?? 1, regions, strokes };
 };

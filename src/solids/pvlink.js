@@ -652,9 +652,9 @@ W.pvAltPlace = function (force = false) {
 // the view glides back to show the model with its preview (if the preview
 // is out of sight by then).
 const setDraw0 = W.setDraw;
-W.setDraw = function (on) {
+W.setDraw = function (on, tool = null) {
   const was = this.drawIsOn();
-  const r = setDraw0.call(this, on);
+  const r = setDraw0.call(this, on, tool);
   if (was && !on && this.previewIsOn() && this.pvItems && this.pvItems.length && this.state.mode === 'shape' && !this.previewInView()) {
     this.app.camAnim = null;
     this.previewGlide();

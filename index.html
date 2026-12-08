@@ -147,7 +147,6 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   body[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 222px); }
-  body.drawing[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 262px); }
 
   .overlay {
     position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
@@ -239,8 +238,7 @@
     .session button { padding: 0 10px; min-width: 40px; }
     #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 140px); }
     body[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 212px); }
-    body.drawing[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 262px); }
-  }
+    }
   @media (max-width: 440px) {
     .spaces button { padding: 0 8px; }
     .brand { padding: 6px; }
@@ -478,15 +476,31 @@
   .ws-badge.bad { background: #d8452f; }
   /* Info has a message the canvas showed only briefly */
   #wsInfoBtn.unread::after { content: ''; position: absolute; right: 5px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--saffron); box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85); }
-  .ws-drawpanel { position: fixed; z-index: 31; left: 10px; right: 10px; bottom: 84px; max-width: 460px; margin: 0 auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
-  .ws-drawpanel .dr-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; justify-content: space-between; }
-  .ws-drawpanel button { min-height: 36px; min-width: 36px; padding: 0 10px; border-radius: 10px; font-size: 13px; white-space: nowrap; }
-  .ws-drawpanel button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
-  .ws-drawpanel .dr-seg { display: inline-flex; gap: 3px; }
-  .ws-drawpanel .dr-seg button { min-width: 34px; }
-  .ws-drawpanel .dr-sw { width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); }
-  .ws-drawpanel .dr-sw[aria-pressed="true"] { border-color: var(--saffron); box-shadow: 0 0 0 2px var(--saffron); background-clip: padding-box; }
-  .ws-drawpanel .dr-done { margin-left: auto; }
+  /* Brush and Fill (left): each shows its colour in a chip; the active one is saffron. */
+  .ws-inkbtn .ink-chip { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; border-radius: 50%; pointer-events: none;
+    background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 6px 6px;
+    box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.6); }
+  .ws-inkbtn[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: inset 0 0 0 2px rgba(20, 24, 44, 0.35); }
+  /* The round control while drawing: its disc is the active tool's colour (over a check for opacity). */
+  .ws-ink { touch-action: none; position: relative; }
+  .ws-ink .ink-disc { width: 32px; height: 32px; border-radius: 50%; pointer-events: none;
+    background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 8px 8px;
+    box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.55); }
+  .ws-ink .ink-pct { position: absolute; right: -6px; bottom: -3px; min-width: 22px; padding: 1px 3px; border-radius: 7px; font-size: 9.5px; font-weight: 800; line-height: 1.2; color: var(--washi); background: var(--glass-strong); border: 1px solid var(--glass-edge); pointer-events: none; }
+  .ws-ink .ink-pct:empty { display: none; }
+  .ws-ink[aria-expanded="true"] { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); }
+  .ink-pal { position: fixed; z-index: 33; width: 232px; padding: 8px; display: flex; flex-direction: column; gap: 7px; }
+  .ink-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; font-weight: 700; padding: 0 2px; }
+  .ink-head #wsInkOp { font-weight: 600; opacity: 0.8; }
+  .ink-sw { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .ink-sw button { height: 36px; min-height: 36px; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); }
+  .ink-sw button[aria-pressed="true"] { border-color: var(--saffron); box-shadow: 0 0 0 2px var(--saffron); background-clip: padding-box; }
+  .ink-row { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+  .ink-row .ws-seg button { min-width: 32px; }
+  .ink-row .ws-seg button[aria-pressed="true"], .ink-opts button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .ink-opts button { flex: 1; min-height: 34px; padding: 0 6px; font-size: 12px; border-radius: 10px; white-space: nowrap; }
+  .ink-hint { margin: 0; font-size: 11px; opacity: 0.72; line-height: 1.3; }
+  .ink-tag { position: fixed; z-index: 34; padding: 5px 10px; border-radius: 10px; font-size: 13px; font-weight: 700; pointer-events: none; white-space: nowrap; }
   .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
   .pv-alt[hidden] { display: none; }
   .pv-alt.docked { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: min(560px, calc(100vw - 24px)); }
@@ -605,6 +619,8 @@
   <symbol id="p-dodeca" viewBox="0 0 24 24"><path d="M12 2.5 20.5 8.7 17.3 18.6H6.7L3.5 8.7Z"/><path d="M12 6.8 16.1 9.8 14.5 14.6h-5L7.9 9.8ZM12 2.5v4.3m8.5 1.9-4.4 1.1m1.2 8.8-2.8-4m-7.8 4 2.8-4M3.5 8.7l4.4 1.1"/></symbol>
   <symbol id="p-cubocta" viewBox="0 0 24 24"><path d="M8 3.5h8l4.5 8.5-4.5 8.5H8L3.5 12Z"/><path d="M8 3.5 12 8l4-4.5M3.5 12H20.5M8 20.5 12 16l4 4.5M12 8v8"/></symbol>
   <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.4 4.4a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.6 6.2l3.2 3.2"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20.5 3.5 11.8 12.2"/><path d="M13.6 14l-3.6-3.6"/><path d="M9.6 14.4c-1.7-.2-3.2.9-3.5 2.6-.2 1.3-.9 2.3-2.4 2.9 2.7 1 5.7.4 7-1.4.9-1.3.6-3-1.1-4.1z"/></symbol>
+  <symbol id="i-bucket" viewBox="0 0 24 24"><path d="M11 4.5 18.5 12l-6.5 6.5L4.5 11z"/><path d="M4.5 11h14"/><path d="M8.5 7.5 6 5"/><path d="M20 15.5c0 1.6-1.2 2.6-1.2 3.4a1.2 1.2 0 0 0 2.4 0c0-.8-1.2-1.8-1.2-3.4z"/></symbol>
   <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
   <symbol id="t-modify" viewBox="0 0 24 24"><path d="M4 18 10 6l8 4-6 10Z"/><circle cx="18" cy="10" r="2.2"/></symbol>
   <symbol id="t-remove" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></symbol>
@@ -741,13 +757,17 @@
   </div>
   <div class="glass ws-col">
     <button type="button" id="wsGallery" title="From Gallery: add a copy of a saved model beside yours"><svg class="i"><use href="#i-gallery"/></svg><span class="sr">From Gallery</span></button>
-    <button type="button" id="wsDraw" aria-pressed="false" aria-controls="wsDrawPanel" title="Draw: Pen and Fill on faces"><svg class="i"><use href="#i-draw"/></svg><span class="sr">Draw</span></button>
+  </div>
+  <div class="glass ws-col ws-inkcol" role="group" aria-label="Draw">
+    <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
+    <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
   </div>
   <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
   </div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
+  <button type="button" class="glass ws-lift ws-ink" id="wsInk" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPal" title="Colour: tap for the palette; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><span class="ink-pct" aria-hidden="true"></span><span class="sr" id="wsInkSr">Colour and opacity</span></button>
   <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a form up or down without turning it (tap again to turn or slide it)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
   <div class="glass ws-col ws-pvcol">
     <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the companion view beside the model (the 3D form of a flat net, the 2D net of a folded form)"><svg class="i"><use href="#t-3d"/></svg><span class="ws-pv-tag" aria-hidden="true">2D·3D</span><span class="sr">Preview</span></button>
@@ -769,20 +789,21 @@
   <button type="button" id="pvAltUse" class="pv-alt-use" disabled title="Use the net shown (one Undo step)">Use</button>
   <button type="button" id="pvAltClose" aria-label="Stop browsing" title="Back to the current net">✕</button>
 </div>
-<div class="glass ws-drawpanel pop" id="wsDrawPanel" hidden role="group" aria-label="Draw">
-  <div class="dr-row">
-    <button type="button" data-draw-kind="pen" aria-pressed="true">Pen</button>
-    <button type="button" data-draw-kind="fill" aria-pressed="false">Fill</button>
-    <button type="button" data-draw-kind="turn" aria-pressed="false">Turn art</button>
-    <button type="button" id="wsDrawDone" class="dr-done" aria-label="Done drawing">Done</button>
+<div class="glass ink-pal pop" id="wsInkPal" hidden role="dialog" aria-label="Colour and options">
+  <div class="ink-head"><span id="wsInkName">Brush</span><span id="wsInkOp">100%</span></div>
+  <div class="ink-sw" id="wsInkSw" role="group" aria-label="Colour"></div>
+  <div class="ink-row" id="wsInkBrushRow">
+    <span class="ws-seg" role="group" aria-label="Stroke"><button type="button" data-ink-style="brush" aria-pressed="true" title="Brush: smooth, tapered at both ends">Brush</button><button type="button" data-ink-style="pen" aria-pressed="false" title="Pen: an even width">Pen</button></span>
+    <span class="ws-seg" role="group" aria-label="Width"><button type="button" data-ink-width="0" aria-label="Thin">·</button><button type="button" data-ink-width="1" aria-label="Medium">●</button><button type="button" data-ink-width="2" aria-label="Thick">⬤</button></span>
   </div>
-  <div class="dr-row" id="wsDrawColours" role="group" aria-label="Colour"></div>
-  <div class="dr-row">
-    <span class="dr-seg" role="group" aria-label="Pen width"><button type="button" data-draw-width="0" aria-label="Thin">·</button><button type="button" data-draw-width="1" aria-label="Medium">●</button><button type="button" data-draw-width="2" aria-label="Thick">⬤</button></span>
-    <span class="dr-seg" role="group" aria-label="Scope"><button type="button" data-draw-scope="one" aria-pressed="true">Only this</button><button type="button" data-draw-scope="all" aria-pressed="false">All instances</button></span>
-    <button type="button" id="wsDrawClear" title="Clear the artwork on the selected face">Clear</button>
+  <div class="ink-row ink-opts">
+    <button type="button" id="wsInkScope" aria-pressed="false" title="Repeat each stroke or fill on every face of the same shape and size">All matching</button>
+    <button type="button" id="wsInkTurn" aria-pressed="false" title="Drag around a face to turn its artwork">Turn art</button>
+    <button type="button" id="wsInkClear" title="Clear the artwork of the face drawn on last">Clear</button>
   </div>
+  <p class="ink-hint">Drag the round colour control up or down to change opacity.</p>
 </div>
+<div class="glass ink-tag" id="wsInkTag" hidden aria-live="polite"></div>
 
 <aside class="ws-right" id="wsRight" aria-label="Tools">
   <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Edit, Fold and Delete"></div>
@@ -1172,6 +1193,8 @@
       <dd>One finger on empty space turns (orbits) the view, all the way round the table (the terrace is open on every side); two fingers moving together pan it, and a pinch zooms toward the point between them (pan and pinch work in the same gesture). A second finger that lands while one finger is moving, folding or cutting something cancels that (nothing changes) and the view takes over. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. With Move or Rotate, the round ↕ Lift button under the left toolbar raises or lowers the form you press without turning it: drag it up or down (it stops at the table and at anything in its way). Tap ↕ again to go back to turning or sliding. To look under a lifted form, orbit down as low as the view goes, then pan with two fingers until its underside comes into view. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
       <dt>One workspace</dt>
       <dd>Flat nets, folded forms and 3D objects share one table; there are no Shape and Solid modes. Shapes (2D) and 3D Objects are the two pickers at the top of the left toolbar (the small arrow, or a long press, chooses which). The tools on the right, in two groups (Edit / Modify, Fold, Delete; then Move, Rotate, Cut &amp; Join, Mirror), work on whatever you press, flat or folded. Preview (2D·3D) is at the bottom left under the round controls and Info at the bottom right. Unfold, Refold, Arrange and Alternate at the top act on everything (or on the object you selected).</dd>
+      <dt>Brush and Fill</dt>
+      <dd>Brush and Fill have their own buttons on the left; each button shows its colour (Brush starts black, Fill white, both at 100%), and the one in use is highlighted. While one is on, the round control below shows its colour: tap it for a small palette, or drag it up or down to set the opacity of the next stroke or fill (earlier marks keep theirs). Brush: drag on a face to draw a smooth stroke that tapers at both ends (the width you choose is the widest part); a tap leaves a dot. Pen, in the palette, draws an even line, as drawings from earlier versions do. A stroke stays on the face it started on, even if you carry on across an edge. Fill: tap inside a closed outline to fill it, even one made of several strokes that meet; the outline stays on top. An outline with a gap is not closed, so the tap fills the face beneath the artwork instead, as does a tap on bare background. Each stroke or fill is one Undo step. Tap the tool again, or empty workspace, to stop; with the palette open, a tap outside only closes it. Artwork stays on its face through Fold and Unfold and shows the same on the preview, and the edges between faces of the same colour stay visible.</dd>
       <dt>Adding a panel</dt>
       <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber means the edge is joined now (a seam of a folded form): release, then confirm with Open seam &amp; add (or press the same edge again), one Undo step. Red means it would overlap a face (outlined), so nothing is added. A release away from every edge adds nothing; adding stays on and the last proposal stays shown, so tap it or try again. A shape on its own needs Loose in the bar at the bottom (or an empty table). Done, Esc or the picker again stops adding.</dd>
       <dt>Previews and reshaping</dt>

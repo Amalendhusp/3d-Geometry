@@ -119,28 +119,154 @@ export class WorkspaceUI {
     on('#wsPlaceOk', () => ws.confirmPlace());
     on('#wsPlaceNo', () => ws.cancelConfirm());
     on('#wsGallery', () => (ws.addFromSaved ? sui.openGallery('add') : app.toast('From Gallery is not available in this build.', 4000)));
-    // Draw (left): one button; its strip holds Pen, Fill, Turn art, colour, width, scope
-    on('#wsDraw', () => ws.setDraw(!ws.drawIsOn()));
+    // Brush and Fill (left), and the round colour control while drawing
+    on('#wsBrush', () => ws.drawButton('brush'));
+    on('#wsFill', () => ws.drawButton('fill'));
     on('#wsLift', () => ws.setLift(!ws.liftOn));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
-    on('#wsDrawDone', () => ws.setDraw(false));
-    on('#wsDrawClear', () => ws.drawClear());
-    $$('[data-draw-kind]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('kind', b.dataset.drawKind === 'turn' ? 'rotate' : b.dataset.drawKind)));
-    $$('[data-draw-width]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('width', Number(b.dataset.drawWidth))));
-    $$('[data-draw-scope]').forEach((b) => b.addEventListener('click', () => ws.setDrawOption('scope', b.dataset.drawScope)));
-    const sw = $('#wsDrawColours');
-    ART_COLORS.forEach((c) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'dr-sw'; b.dataset.drawColour = c; b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`);
-      b.addEventListener('click', () => ws.setDrawOption('colour', c));
-      sw.appendChild(b);
-    });
+    this.initInk();
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Right: Info and Error
     on('#wsPreview', () => ws.setModeTool('preview'));
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
     on('#wsErrBtn', () => { this.drop = this.drop === 'errors' ? null : 'errors'; this.render(); app.layoutChanged?.(); });
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  // The round control while drawing: a tap opens the palette, a drag up or
+  // down sets the opacity of the next stroke or fill. A tap outside the open
+  // palette only closes it (on the canvas it paints nothing and does not stop
+  // drawing).
+  initInk() {
+    const ws = this.app.solids;
+    const btn = $('#wsInk'), pal = $('#wsInkPal'), tag = $('#wsInkTag');
+    const sw = $('#wsInkSw');
+    ART_COLORS.forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.inkColour = c; b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`); b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => { ws.setInk('c', c); this.inkClose(); });
+      sw.appendChild(b);
+    });
+    $$('[data-ink-style]').forEach((b) => b.addEventListener('click', () => ws.setInk('style', b.dataset.inkStyle, 'brush')));
+    $$('[data-ink-width]').forEach((b) => b.addEventListener('click', () => ws.setInk('width', Number(b.dataset.inkWidth), 'brush')));
+    $('#wsInkScope').addEventListener('click', () => ws.setDrawOption('scope', ws.state.draw.scope === 'all' ? 'one' : 'all'));
+    $('#wsInkTurn').addEventListener('click', () => { ws.setDrawOption('turn', !ws.state.draw.turn); this.inkClose(); });
+    $('#wsInkClear').addEventListener('click', () => { this.inkClose(); ws.drawClear(); });
+    let drag = null, tagT = 0;
+    const showTag = () => {
+      const d = ws.state.draw, ink = ws.drawInk();
+      tag.textContent = `${d.tool === 'brush' ? 'Brush' : 'Fill'} opacity ${Math.round(ink.o * 100)}%`;
+      tag.hidden = false;
+      const r = btn.getBoundingClientRect();
+      tag.style.left = `${Math.round(r.right + 10)}px`;
+      tag.style.top = `${Math.round(r.top + r.height / 2 - tag.offsetHeight / 2)}px`;
+      clearTimeout(tagT);
+    };
+    const hideTag = (ms = 900) => { clearTimeout(tagT); tagT = setTimeout(() => { tag.hidden = true; }, ms); };
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, moved: false };
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = e.clientY - drag.y0;
+      if (!drag.moved && Math.abs(dy) < 7) return;
+      if (!drag.moved) { drag.moved = true; this.inkClose(); }
+      ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
+      showTag();
+    });
+    const up = (e, cancel) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null;
+      if (d.moved) { hideTag(); ws.app.toast(`${ws.state.draw.tool === 'brush' ? 'Brush' : 'Fill'} opacity ${Math.round(ws.drawInk().o * 100)}% for the next ${ws.state.draw.tool === 'brush' ? 'strokes' : 'fills'} (earlier ones keep theirs).`, 2500); }
+      else if (!cancel) this.inkToggle();
+    };
+    btn.addEventListener('pointerup', (e) => up(e, false));
+    btn.addEventListener('pointercancel', (e) => up(e, true));
+    // keyboard: Enter / Space open the palette, the arrow keys step the opacity
+    btn.addEventListener('click', (e) => { if (e.detail === 0) this.inkToggle(); });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      ws.setInk('o', ws.drawInk().o + (e.key === 'ArrowUp' ? 0.05 : -0.05));
+      showTag(); hideTag(1200);
+    });
+    const swallow = new Set();
+    addEventListener('pointerdown', (e) => {
+      if (pal.hidden || pal.contains(e.target) || btn.contains(e.target)) return;
+      this.inkClose();
+      if (e.target === this.app.renderer.domElement) { swallow.add(e.pointerId); e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+    for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
+      addEventListener(type, (e) => {
+        if (!swallow.has(e.pointerId)) return;
+        if (type !== 'pointermove') swallow.delete(e.pointerId);
+        e.stopImmediatePropagation();
+      }, true);
+    }
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pal.hidden) { this.inkClose(); btn.focus(); } });
+    addEventListener('resize', () => { if (!pal.hidden) this.inkPlace(); });
+  }
+
+  inkToggle() { if ($('#wsInkPal').hidden) this.inkOpen(); else this.inkClose(); }
+  inkOpen() {
+    const ws = this.app.solids;
+    if (!ws.drawIsOn?.()) return;
+    $('#wsInkPal').hidden = false;
+    $('#wsInk').setAttribute('aria-expanded', 'true');
+    this.renderInk();
+    this.inkPlace();
+  }
+  inkClose() {
+    const pal = $('#wsInkPal');
+    if (pal.hidden) return;
+    pal.hidden = true;
+    $('#wsInk').setAttribute('aria-expanded', 'false');
+  }
+  // beside the round control, inside the window
+  inkPlace() {
+    const pal = $('#wsInkPal'), r = $('#wsInk').getBoundingClientRect();
+    const w = pal.offsetWidth, h = pal.offsetHeight;
+    let left = r.right + 10;
+    if (left + w > innerWidth - 8) left = Math.max(8, innerWidth - w - 8);
+    const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), Math.max(8, innerHeight - h - 8));
+    pal.style.left = `${Math.round(left)}px`;
+    pal.style.top = `${Math.round(top)}px`;
+  }
+
+  renderInk() {
+    const ws = this.app.solids;
+    const d = ws.state.draw;
+    if (!d) return;
+    const rgba = (c, o) => { const n = parseInt(c.slice(1), 16); return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${o})`; };
+    const pct = (o) => `${Math.round(o * 100)}%`;
+    for (const t of ['brush', 'fill']) {
+      const b = $(t === 'brush' ? '#wsBrush' : '#wsFill');
+      const on = d.on && d.tool === t;
+      if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+      b.style.setProperty('--ink-col', rgba(d[t].c, d[t].o));
+      b.title = `${t === 'brush' ? `Brush (${d.brush.style === 'pen' ? 'Pen' : 'tapered'})` : 'Fill'}: ${d[t].c}, ${pct(d[t].o)}${on ? ' (tap again to finish)' : ''}`;
+    }
+    const btn = $('#wsInk');
+    btn.hidden = !d.on;
+    if (!d.on) { this.inkClose(); $('#wsInkTag').hidden = true; return; }
+    const ink = d[d.tool];
+    btn.style.setProperty('--ink-col', rgba(ink.c, ink.o));
+    btn.querySelector('.ink-pct').textContent = ink.o < 1 ? pct(ink.o) : '';
+    $('#wsInkSr').textContent = `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)}`;
+    $('#wsInkName').textContent = d.tool === 'brush' ? 'Brush colour' : 'Fill colour';
+    $('#wsInkOp').textContent = `Opacity ${pct(ink.o)}`;
+    $$('[data-ink-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inkColour === ink.c)));
+    $('#wsInkBrushRow').hidden = d.tool !== 'brush';
+    $$('[data-ink-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inkStyle === d.brush.style)));
+    $$('[data-ink-width]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.inkWidth) === d.brush.width)));
+    $('#wsInkScope').setAttribute('aria-pressed', String(d.scope === 'all'));
+    $('#wsInkTurn').setAttribute('aria-pressed', String(!!d.turn));
+    if (!$('#wsInkPal').hidden) this.inkPlace();
   }
 
   // The Info corner (bottom right) rises above a bar docked at the bottom
@@ -152,13 +278,13 @@ export class WorkspaceUI {
     if (!this.cornerObs) {
       const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
       this.cornerObs = new MutationObserver(again);
-      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #wsDrawPanel')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
       addEventListener('resize', again);
     }
     const H = innerHeight, cw = corner.getBoundingClientRect();
     const x0 = innerWidth - Math.max(cw.width, 50) - 14;
     let lift = 10;
-    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #wsDrawPanel')) {
+    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar')) {
       if (el.hidden || !el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
@@ -306,20 +432,9 @@ export class WorkspaceUI {
         msg.dataset.tone = m.tone;
       }
     }
-    const dr = ws.state.draw;
-    $('#wsDraw').setAttribute('aria-pressed', String(!!(dr && dr.on)));
+    this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
     { const lb = $('#wsLift'); const ok = !!ws.liftApplies?.(); if (!ok && ws.liftOn) ws.liftOn = false; lb.hidden = !ok; lb.setAttribute('aria-pressed', String(!!ws.liftOn)); }
-    const dp = $('#wsDrawPanel');
-    document.body.classList.toggle('drawing', !!(dr && dr.on));
-    if (dr) {
-      dp.hidden = !dr.on;
-      $$('[data-draw-kind]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.drawKind === 'turn' ? 'rotate' : b.dataset.drawKind) === dr.kind)));
-      $$('[data-draw-width]').forEach((b) => { b.setAttribute('aria-pressed', String(Number(b.dataset.drawWidth) === dr.width)); b.style.display = dr.kind === 'pen' ? '' : 'none'; });
-      $$('[data-draw-scope]').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.drawScope === dr.scope)); b.style.display = dr.kind === 'rotate' ? 'none' : ''; });
-      $$('[data-draw-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.drawColour === dr.colour)));
-      $('#wsDrawColours').style.display = dr.kind === 'rotate' ? 'none' : '';
-    }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
     // Tools: Edit · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
