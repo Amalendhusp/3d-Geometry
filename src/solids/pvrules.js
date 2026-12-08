@@ -71,6 +71,8 @@ for (const name of ['topUnfold', 'unfoldNets', 'topRefold', 'arrangeAll', 'alter
   if (!f0) continue;
   W[name] = function (...args) {
     this.previewOff(name);
+    if (this.delPending) this.delClear();   // a tap outside the green target: nothing deleted
+
     if (name !== 'alternateNet') return f0.apply(this, args);
     this.altBusy = true;
     try { return f0.apply(this, args); } finally { this.altBusy = false; }
