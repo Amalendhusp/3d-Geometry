@@ -3,12 +3,14 @@ import * as THREE from 'three';
 // Surroundings, kept separate from the work surface: changing one never
 // moves the other.
 //
-//  terrace - a quiet wooden terrace with a glass railing, looking over
-//            layered mountain ridges in soft haze (default)
+//  terrace - a quiet wooden terrace with a glass railing all round, looking
+//            over layered mountain ridges in soft haze, and behind, open
+//            onto a forested valley with a small waterfall far off (default)
 //  studio  - the plain studio floor
 //
-// Everything here is generated in code (a few thousand triangles, one small
-// texture) so it stays light on a standalone headset. Local frame: you
+// Everything here is generated in code (a few tens of thousands of
+// triangles in a handful of draw calls, a few small textures) so it stays
+// light on a standalone headset. Local frame: you
 // stand at the origin looking toward -z, with the view ahead.
 
 export const ENV_LABELS = { terrace: 'Mountain terrace', studio: 'Studio' };
@@ -103,7 +105,7 @@ function buildStudio() {
 function buildTerrace() {
   const g = new THREE.Group();
   g.name = 'terrace';
-  g.add(buildSky(), buildMountains(), buildValley());
+  g.add(buildSky(), buildMountains(), buildValley(), buildForestValley());
 
   // Deck: you stand near the back; the railing is about three metres ahead.
   const deckTex = makePlankTexture();
@@ -142,21 +144,16 @@ function buildTerrace() {
     pane.renderOrder = 1;
     g.add(pane);
   };
+  // The railing runs all round: the back is open too (no wall), onto the
+  // forested valley behind, so nothing opaque stands between you and the
+  // table from any side.
   railLine(-3.45, -3.2, 3.45, -3.2);
-  railLine(-3.45, -3.2, -3.45, 0.6);
-  railLine(3.45, -3.2, 3.45, 0.6);
-
-  // Back wall with a door, so the space feels like a balcony.
-  const plaster = new THREE.MeshStandardMaterial({ color: '#e9e2d5', roughness: 0.95 });
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(7, 3.2, 0.2), plaster);
-  wall.position.set(0, 1.6, 2.15);
-  g.add(wall);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.04), new THREE.MeshStandardMaterial({ color: '#6e5843', roughness: 0.7 }));
-  door.position.set(1.6, 1.05, 2.04);
-  g.add(door);
-  const win = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 0.03), new THREE.MeshStandardMaterial({ color: '#b9c9d4', roughness: 0.1, metalness: 0.3 }));
-  win.position.set(-1.5, 1.55, 2.04);
-  g.add(win);
+  railLine(-3.45, -3.2, -3.45, 2.05);
+  railLine(3.45, -3.2, 3.45, 2.05);
+  railLine(-3.45, 2.05, 3.45, 2.05);
+  const fasciaBack = fascia.clone();
+  fasciaBack.position.set(0, -0.15, 2.1);
+  g.add(fasciaBack);
 
   // Planters at the front corners.
   const concrete = new THREE.MeshStandardMaterial({ color: '#8d8f93', roughness: 0.95 });
@@ -230,6 +227,210 @@ function buildValley() {
   m.rotation.x = -Math.PI / 2;
   m.position.y = -90;
   return m;
+}
+
+// ------------------------------------------------- the valley behind
+//
+// Behind the terrace (+z) the view opens onto a valley: forested slopes on
+// both sides, a pale river on its floor and, at its head about 800 m away,
+// a small waterfall. Colours are soft and hazy (light sage, blue-grey) so
+// panels, edges and fold lines in front of it stay easy to read.
+
+const HAZE = new THREE.Color('#dfe1d8');
+const FLOOR = -85;
+const HEAD = 790;   // the cliff at the valley's head (a ramp from HEAD - 10 to HEAD + 10)
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const valleyAxis = (z) => 70 * Math.sin(z / 230) * smooth(0, 220, z);
+const lumpy = (x, z) => 0.5 * Math.sin(x * 0.011 + Math.sin(z * 0.007) * 2.1) + 0.3 * Math.sin(z * 0.017 + x * 0.006 + 1.3) + 0.2 * Math.sin((x + z) * 0.031 + 0.7);
+function valleyHeight(x, z) {
+  const u = Math.abs(x - valleyAxis(z));
+  const wall = 215 * Math.pow(smooth(28, 430, u), 1.25);
+  const lumps = 26 * lumpy(x, z) * smooth(40, 120, u);
+  // a cliff across the valley floor only (where the waterfall drops); up the sides it eases into slopes
+  const w = 10 + Math.max(0, u - 40) * 1.8;
+  const head = 100 * smooth(HEAD - w, HEAD + w, z) + 150 * smooth(HEAD + 40, 1350, z) * (0.6 + 0.4 * lumpy(x * 0.7, z * 0.7));
+  const h = Math.max(wall + lumps, head + lumps * 0.5);
+  // near the terrace everything falls away to the valley floor below it
+  return FLOOR + h * smooth(60, 240, Math.hypot(x, z));
+}
+// A small seeded random generator, so the forest is the same every time.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const hazed = (c, d, max = 0.8, min = 0.18) => c.clone().lerp(HAZE, min + (max - min) * smooth(120, 1700, d));
+
+function buildForestValley() {
+  const g = new THREE.Group();
+  g.name = 'forest-valley';
+  // Ground: a height field from just behind the terrace to the far ridges
+  // (rows every 20 m, so the cliff at the head is one steep row).
+  const x0 = -1000, x1 = 1000, z0 = 20, z1 = 1520, nx = 70, nz = 75;
+  const pos = [], col = [], idx = [];
+  const floorC = new THREE.Color('#b0bd9f'), forestC = new THREE.Color('#8fa585'), highC = new THREE.Color('#a9b3a2'), rockC = new THREE.Color('#a3a69c');
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz;
+    const h = valleyHeight(x, z);
+    pos.push(x, h, z);
+    const t = (h - FLOOR) / 230;
+    const steep = Math.abs(valleyHeight(x, z + 10) - valleyHeight(x, z - 10)) / 20;
+    const c = (t < 0.04 ? floorC.clone().lerp(forestC, t / 0.04) : forestC.clone().lerp(highC, smooth(0.35, 0.8, t))).lerp(rockC, smooth(1.2, 3, steep));
+    const k = hazed(c, Math.hypot(x, z));
+    col.push(k.r, k.g, k.b);
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  ground.name = 'valley-ground';
+  g.add(ground);
+
+  // Forest: simple cones on the slopes, one draw call.
+  const rnd = seeded(20261208);
+  const tones = ['#7f987b', '#89a184', '#93aa8c', '#829c7f'].map((c) => new THREE.Color(c));
+  const trees = [];
+  for (let n = 0; n < 9000 && trees.length < 1500; n++) {
+    const z = 120 + rnd() * 1000, x = (rnd() * 2 - 1) * 720;
+    const d = Math.hypot(x, z), u = Math.abs(x - valleyAxis(z)), h = valleyHeight(x, z);
+    if (d < 240 || u < 26 || h > FLOOR + 175) continue;
+    if (Math.abs(z - HEAD) < 30 && u < 60) continue;   // (the cliff stays bare)
+    const steep = Math.abs(valleyHeight(x, z + 8) - valleyHeight(x, z - 8)) / 16 + Math.abs(valleyHeight(x + 8, z) - valleyHeight(x - 8, z)) / 16;
+    if (steep > 1.6) continue;
+    trees.push({ x, z, h, d, s: 9 + rnd() * 9, w: 0.28 + rnd() * 0.1, c: tones[Math.floor(rnd() * tones.length)] });
+  }
+  const cone = new THREE.ConeGeometry(1, 1, 7, 1).translate(0, 0.5, 0);
+  const forest = new THREE.InstancedMesh(cone, new THREE.MeshLambertMaterial({ flatShading: true }), trees.length);
+  forest.name = 'valley-forest';
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  trees.forEach((t, i) => {
+    q.setFromAxisAngle(up, rnd() * Math.PI * 2);
+    m.compose(new THREE.Vector3(t.x, t.h - 1, t.z), q, new THREE.Vector3(t.s * t.w, t.s, t.s * t.w));
+    forest.setMatrixAt(i, m);
+    forest.setColorAt(i, hazed(t.c, t.d, 0.75, 0.28));
+  });
+  forest.instanceMatrix.needsUpdate = true;
+  if (forest.instanceColor) forest.instanceColor.needsUpdate = true;
+  g.add(forest);
+
+  // The river on the valley floor, up to a pool under the waterfall.
+  const rp = [], ri = [];
+  const zs = []; for (let z = 200; z <= HEAD - 12; z += 12) zs.push(z);
+  zs.forEach((z, k) => {
+    const x = valleyAxis(z), w = 3.5 + 2 * smooth(200, HEAD, z);
+    const dx = valleyAxis(z + 1) - valleyAxis(z - 1), L = Math.hypot(dx, 2);
+    const nxr = 2 / L, nzr = -dx / L;   // across the river
+    rp.push(x - nxr * w, FLOOR + 0.6, z - nzr * w, x + nxr * w, FLOOR + 0.6, z + nzr * w);
+    if (k < zs.length - 1) { const a = k * 2; ri.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  });
+  const rgeo = new THREE.BufferGeometry();
+  rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+  rgeo.setIndex(ri);
+  const water = new THREE.MeshBasicMaterial({ color: '#c6d5d8' });
+  const river = new THREE.Mesh(rgeo, water);
+  river.name = 'valley-river';
+  g.add(river);
+
+  // The waterfall: a narrow veil of falling water down the cliff at the
+  // head of the valley, with a little mist and a pool at its foot.
+  const wx = valleyAxis(HEAD - 11), top = valleyHeight(wx, HEAD + 12), fall = top - FLOOR;
+  const veilTex = makeWaterTexture();
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(8, fall), new THREE.MeshBasicMaterial({ map: veilTex, color: '#f3f6f6', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  veil.name = 'waterfall';
+  veil.position.set(wx, FLOOR + fall / 2, HEAD - 11.5);
+  veil.rotation.y = Math.PI;
+  veil.renderOrder = 2;
+  // (the water runs down: a slow scroll of the texture, nothing else per frame)
+  veil.onBeforeRender = () => { veilTex.offset.y = ((typeof performance !== 'undefined' ? performance.now() : 0) / 1000 * 0.32) % 1; };
+  g.add(veil);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(13, 24), water);
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(wx, FLOOR + 0.7, HEAD - 20);
+  g.add(pool);
+  const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeMistTexture(), color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }));
+  mist.position.set(wx, FLOOR + 7, HEAD - 16);
+  mist.scale.set(34, 18, 1);
+  mist.renderOrder = 3;
+  mist.raycast = () => {};   // (scenery: never picked)
+  g.add(mist);
+
+  // Far ridges closing the valley, pale in the haze.
+  g.add(ridgeArc([
+    { r: 1650, base: 60, amp: 260, color: '#afbcc4', seed: 5.2, freq: 3.4 },
+    { r: 2300, base: 150, amp: 420, color: '#c4ced4', seed: 8.6, freq: 2.8, snow: 0.75 },
+  ], 1.7, Math.PI * 2 - 1.7));
+  return g;
+}
+
+// Ridge strips on an arc (angles measured from straight ahead, -z).
+function ridgeArc(layers, a0, a1) {
+  const g = new THREE.Group();
+  for (const L of layers) {
+    const seg = 120;
+    const pos = [], col = [], idx = [];
+    const base = new THREE.Color(L.color), snow = new THREE.Color('#f1f4f6');
+    for (let i = 0; i <= seg; i++) {
+      const a = a0 + (a1 - a0) * i / seg;
+      const h = L.base + L.amp * ridge(a * L.freq + L.seed);
+      const x = L.r * Math.sin(a), z = -L.r * Math.cos(a);
+      pos.push(x, -90, z, x, h, z);
+      const top = L.snow && (h - L.base) / L.amp > L.snow ? snow : base;
+      col.push(base.r, base.g, base.b, top.r, top.g, top.b);
+      if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  }
+  return g;
+}
+
+function makeWaterTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 256;
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, 64, 256);
+  const rnd = seeded(7);
+  for (let k = 0; k < 46; k++) {
+    const px = 4 + rnd() * 56, w = 1 + rnd() * 2.5;
+    const edge = Math.min(px, 64 - px) / 32;   // thinner at the sides
+    let y = rnd() * 256;
+    for (let s = 0; s < 3; s++) {
+      const len = 30 + rnd() * 90;
+      x.fillStyle = `rgba(255, 255, 255, ${(0.35 + rnd() * 0.55) * (0.4 + 0.6 * edge)})`;
+      x.fillRect(px, y, w, len);
+      if (y + len > 256) x.fillRect(px, y - 256, w, len);
+      y = (y + len + 10 + rnd() * 40) % 256;
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 1.6);
+  return t;
+}
+
+function makeMistTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const grd = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+  grd.addColorStop(0.5, 'rgba(255, 255, 255, 0.35)');
+  grd.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  x.fillStyle = grd;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 // Smooth ridge profile in [0, 1].
