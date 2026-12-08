@@ -420,7 +420,8 @@ W.openGluedSeam = function (P, i, pair) {
 // A release (or tap) while adding: attach, ask, or keep going after a miss.
 W.placeFromPlan = function (plan) {
   if (!this.placing || !plan) return false;
-  if (plan.kind === 'solid') {
+  // (a refusal while adding a 3D object carries only its reason, not its kind)
+  if (plan.kind === 'solid' || (this.placing.kind === 'solid' && plan.error)) {
     if (plan.error) {
       if (plan.blockPanel) this.flashPanel(plan.blockPanel);
       this.setPlaceMsg(plan.error.replace(/\.$/, ''), 'bad');
