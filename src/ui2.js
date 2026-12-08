@@ -216,13 +216,13 @@ export class WorkspaceUI {
     if (!this.cornerObs) {
       const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
       this.cornerObs = new MutationObserver(again);
-      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
       addEventListener('resize', again);
     }
     const H = innerHeight, cw = corner.getBoundingClientRect();
     const x0 = innerWidth - Math.max(cw.width, 50) - 14;
     let lift = 10;
-    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar')) {
+    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) {
       if (el.hidden || !el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
@@ -317,6 +317,78 @@ export class WorkspaceUI {
     }
     this.importIssue = { text: `${f.name}: ${r.ok ? `valid ${r.kind}, not imported yet (missing: ${r.missing.join('; ')})` : `rejected: ${r.errors.join(' ')}`}`, ids: [] };
     this.render();
+  }
+
+  // Info → an optional activity: Make another net for this cube.
+  activityCard() {
+    const ws = this.ws, app = this.app;
+    const box = document.createElement('div');
+    box.className = 'ws-act';
+    box.id = 'wsAct';
+    const h = document.createElement('h3');
+    h.textContent = 'Try: Make another net for this cube';
+    box.appendChild(h);
+    const s = ws.netActSummary ? ws.netActSummary() : { state: 'off' };
+    const btns = document.createElement('div');
+    btns.className = 'act-btns';
+    const button = (label, fn, main = false, act = '') => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      if (main) b.className = 'pb-ok';
+      if (act) b.dataset.actInfo = act;
+      b.addEventListener('click', fn);
+      btns.appendChild(b);
+    };
+    const start = () => {
+      this.actConfirm = false;
+      ws.netActStart();
+      // on a phone the model needs the room: the activity bar takes over
+      if (innerWidth < 700) this.drop = null;
+      this.render();
+      app.layoutChanged?.();
+    };
+    const p = document.createElement('p');
+    if (s.state === 'on') {
+      p.textContent = 'Follow the bar at the bottom of the screen. Steps:';
+      box.appendChild(p);
+      const ol = document.createElement('ol');
+      for (const st of s.steps) {
+        const li = document.createElement('li');
+        li.textContent = `${st.label}${st.done ? ' ✓' : ''}`;
+        if (st.done) li.className = 'done';
+        if (st.now) li.className = 'now';
+        ol.appendChild(li);
+      }
+      box.appendChild(ol);
+      if (innerWidth < 700) button('Back to the model', () => { this.drop = null; this.render(); app.layoutChanged?.(); }, true, 'back');
+      button('Stop', () => { ws.netActStop(false); this.render(); }, false, 'stop');
+    } else if (this.actConfirm) {
+      p.textContent = 'Starting lays out a new cube net and takes what is on the table away. Undo brings it back.';
+      box.appendChild(p);
+      button('Start', start, true, 'start');
+      button('Cancel', () => { this.actConfirm = false; this.render(); }, false, 'cancel');
+    } else {
+      if (s.state === 'done') {
+        const bits = [`Done in ${s.tries} tr${s.tries === 1 ? 'y' : 'ies'}.`];
+        if (s.predOk !== null && s.predOk !== undefined) bits.push(s.predOk ? 'Your prediction was right.' : 'Your prediction was not quite right.');
+        if (s.hint) bits.push('You used the hint.');
+        p.textContent = bits.join(' ');
+        box.appendChild(p);
+        const q = document.createElement('p');
+        q.textContent = `${s.question} ${s.answer ? `Your answer: “${s.answer}”` : '(no answer written)'}`;
+        box.appendChild(q);
+      } else {
+        p.textContent = 'An optional activity: start with a cube net whose top face is yellow, move only the yellow face to a different edge, predict where its edges will meet, then fold to check.';
+        box.appendChild(p);
+      }
+      button(s.state === 'done' ? 'Start again' : 'Start', () => {
+        if (!ws.comp.isEmpty()) { this.actConfirm = true; this.render(); return; }
+        start();
+      }, true, 'start');
+    }
+    box.appendChild(btns);
+    return box;
   }
 
   render() {
@@ -421,6 +493,16 @@ export class WorkspaceUI {
       ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} on the table</div>`;
       this.unread = false;
       $('#wsInfoBtn').classList.remove('unread');
+      // An activity to try (optional), then the technical reports under Details.
+      ip.appendChild(this.activityCard());
+      const det = document.createElement('details');
+      det.className = 'ws-details';
+      det.id = 'wsInfoDetails';
+      det.open = !!this.infoDetailsOpen;
+      const ds = document.createElement('summary');
+      ds.textContent = 'Details';
+      det.appendChild(ds);
+      det.addEventListener('toggle', () => { this.infoDetailsOpen = det.open; });
       // Latest messages: the full text of what the canvas showed briefly.
       if (this.details && this.details.length) {
         const mb = document.createElement('div');
@@ -436,7 +518,7 @@ export class WorkspaceUI {
           row.textContent = d.text;
           mb.appendChild(row);
         });
-        ip.appendChild(mb);
+        det.appendChild(mb);
       }
       // Last layout check (after Arrange, Unfold and the like): the details.
       const ll = ws.lastLayout;
@@ -449,7 +531,7 @@ export class WorkspaceUI {
         lt.style.cssText = 'font-size:12px;line-height:1.5';
         lt.innerHTML = ll.rows.map((t) => `<div style="margin-top:3px">${t}</div>`).join('');
         lb.append(lh, lt);
-        ip.appendChild(lb);
+        det.appendChild(lb);
       }
       // Last Unfold: one row per assembly (tap a row to look at it).
       const lu = ws.lastUnfold;
@@ -471,7 +553,7 @@ export class WorkspaceUI {
           row.addEventListener('click', () => ws.focusObject && ws.focusObject(x.ids));
           ub.appendChild(row);
         });
-        ip.appendChild(ub);
+        det.appendChild(ub);
       }
       // Last Alternate: one row per object, whether its net changed (tap a row to look at it).
       const la = ws.lastAlternate;
@@ -489,7 +571,7 @@ export class WorkspaceUI {
           row.addEventListener('click', () => ws.focusObject && ws.focusObject(x.ids));
           ab.appendChild(row);
         });
-        ip.appendChild(ab);
+        det.appendChild(ab);
       }
       // Previews: which object each is, and why one is missing.
       const rep = ws.pvReport;
@@ -511,7 +593,7 @@ export class WorkspaceUI {
           ul.appendChild(li);
         }
         pb.append(ph, ul);
-        ip.appendChild(pb);
+        det.appendChild(pb);
       }
       // Speed on this device (what the last few actions took).
       const pt = ws.perfText ? ws.perfText() : [];
@@ -524,7 +606,7 @@ export class WorkspaceUI {
         pl.style.cssText = 'opacity:.85;font-size:12px;line-height:1.5';
         pl.innerHTML = pt.map((t) => `<div>${t}</div>`).join('');
         pb.append(ph, pl);
-        ip.appendChild(pb);
+        det.appendChild(pb);
       }
       // Last Refold: the full report. Tapping a row shows its edges (orange)
       // and the faces in the way (red, numbered) on the model.
@@ -560,8 +642,9 @@ export class WorkspaceUI {
           }
           box.append(t, ul);
         }
-        ip.appendChild(box);
+        det.appendChild(box);
       }
+      if (det.children.length > 1) ip.appendChild(det);
     }
     const ep = $('#wsErrors');
     ep.hidden = this.drop !== 'errors';

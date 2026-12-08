@@ -525,6 +525,30 @@
   .ws-placebar .pb-row > button[hidden] { display: none; }
   .ws-placebar .pb-ok { background: var(--saffron); color: var(--ink); }
   .ws-placebar .pb-done { margin-left: auto; }
+  /* Activity (Info → Make another net for this cube): one step at a time */
+  .act-bar .act-msg { font-weight: 600; }
+  .act-bar .act-sub { font-size: 12.5px; line-height: 1.35; color: var(--washi); opacity: 0.92; padding: 0 4px; max-height: 6.8em; overflow: auto; }
+  .act-bar .act-sub[hidden], .act-bar .act-answer[hidden] { display: none; }
+  .act-bar .act-sub[data-tone="ok"] { color: #8ff0b8; opacity: 1; }
+  .act-bar .act-sub[data-tone="bad"] { color: #ff9a8c; opacity: 1; }
+  .act-bar .act-sub[data-tone="miss"] { color: #ffd27a; opacity: 1; }
+  .act-bar .act-answer { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.35; border-radius: 10px; padding: 6px 8px; background: rgba(255, 255, 255, 0.08); color: var(--washi); border: 1px solid rgba(255, 255, 255, 0.2); resize: none; }
+  .act-bar .act-row { flex-wrap: wrap; }
+  .act-bar .pb-row > button { min-height: 40px; padding: 0 12px; }
+  .act-bar .pb-row > button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .act-bar .act-x { margin-left: auto; min-width: 40px; }
+  body.placing #actBar { display: none; }
+  .ws-act { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 210, 63, 0.1); border: 1px solid rgba(255, 210, 63, 0.35); }
+  .ws-act h3 { margin: 0 0 4px; }
+  .ws-act p { margin: 0 0 6px; font-size: 12.5px; line-height: 1.4; }
+  .ws-act ol { margin: 4px 0 6px; padding-left: 20px; font-size: 12.5px; line-height: 1.45; }
+  .ws-act ol li.done { opacity: 0.6; }
+  .ws-act ol li.now { font-weight: 700; }
+  .ws-act .act-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ws-act .act-btns button { min-height: 38px; padding: 0 12px; font-size: 13px; font-weight: 600; border-radius: 10px; }
+  .ws-act .act-btns .pb-ok { background: var(--saffron); color: var(--ink); }
+  .ws-details { margin-top: 10px; }
+  .ws-details > summary { cursor: pointer; font-weight: 700; font-size: 13px; padding: 6px 0; list-style-position: inside; }
   .ws-pick { position: relative; }
   .ws-pick .ws-pick-tag { position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.7; line-height: 1; }
   body.ws #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); }
@@ -800,6 +824,12 @@
     <button type="button" id="wsPlaceNo" hidden>Cancel</button>
     <button type="button" id="wsPlaceDone" class="pb-done" title="Stop adding (Esc)">Done</button>
   </div>
+</div>
+<div class="glass ws-placebar act-bar" id="actBar" hidden role="group" aria-label="Activity: Make another net for this cube">
+  <div class="pb-msg act-msg" id="actMsg" role="status" aria-live="polite"></div>
+  <div class="act-sub" id="actSub" hidden></div>
+  <textarea id="actAnswer" class="act-answer" rows="2" hidden placeholder="Your answer (optional)" aria-label="Your answer"></textarea>
+  <div class="pb-row act-row" id="actRow"></div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -1192,7 +1222,9 @@
       <dt>View</dt>
       <dd>The toolbar on the right works in every tab: Fit all (F), Focus selected (.), Rotate (I: drag the form to turn it; Alt+drag any time) and Reset view (0); More has quarter turns, and the last button shows or hides the labels. Drag empty space to orbit (all the way round the table), right-drag to pan, wheel to zoom toward the pointer; to look under a lifted form, orbit down as low as the view goes, then right-drag to pan. The view is framed in the part of the screen no panel covers. Undo and Redo sit above the tools (Ctrl+Z, Ctrl+Shift+Z).</dd>
       <dt>Info and Errors</dt>
-      <dd>The canvas keeps messages short; when there is more to say (counts, geometry details), the short message ends with ⓘ, Info gets a dot, and the full text is kept in Info under Latest messages. ⓘ Info lists the composition (modules, panels, internal faces removed, hinges, cuts). Errors counts the layout issues (folds left, overlaps, warped panels, tilted pieces); an overlap is listed only where faces share area or pass through each other (not a shared edge or corner, nor a face that only looks over another from the camera), and says whether it is inside one piece, between pieces or between objects; open it to see the list, tap an issue to highlight it, then Focus to bring it into view. The SVG export uses the same check.</dd>
+      <dd>The canvas keeps messages short; when there is more to say (counts, geometry details), the short message ends with ⓘ, Info gets a dot, and the full text is kept in Info under Details → Latest messages. Info opens with the counts and the activity; the technical reports (Latest messages, the last layout check, Unfold, Alternate and Refold, Preview, Speed on this device) are under <em>Details</em>, collapsed until you open it. ⓘ Info lists the composition (modules, panels, internal faces removed, hinges, cuts). Errors counts the layout issues (folds left, overlaps, warped panels, tilted pieces); an overlap is listed only where faces share area or pass through each other (not a shared edge or corner, nor a face that only looks over another from the camera), and says whether it is inside one piece, between pieces or between objects; open it to see the list, tap an issue to highlight it, then Focus to bring it into view. The SVG export uses the same check.</dd>
+      <dt>Activity: Make another net for this cube</dt>
+      <dd>Info offers an optional activity. <em>Start</em> lays out a cube net of six squares whose top face is yellow (if the table has a model on it, Info asks first; Undo brings it back). Move only the yellow face to a different edge with Cut &amp; Join: pull it off its hinge, then drag it to a free edge of another face. Then, before folding, tap the new hinge, tap one free edge of the yellow face, and tap the edge of another face where you think it will meet; <em>Hint</em> gives one hint. <em>Fold it</em> or <em>Preview</em> checks: the app folds the net with the bottom face held still. If every face lands in its own place with yellow on top, the edges that meet are shown in matching colours and numbers (1 is the yellow edge you chose) and the bar says whether your prediction was right. If two faces land in one place, both are outlined in red and named; <em>Revise</em> takes you back to moving the yellow face. <em>Compare with Alternate</em> lays out a net the program found (<em>Yours</em> and <em>Program’s</em> switch between them), and one question ends it. A bar at the bottom shows each step (✕ stops; the model stays); Info shows the steps and how it went. On a phone the whole net is kept clear of the side toolbars while the activity runs.</dd>
       <dt>VR panel</dt>
       <dd>The same tabs and names: Solid Modeling, Surface Modeling, Net with its sub-tools, then Undo, Redo, Info, Errors and Focus issue, and a view row (Rotate, Closer, Zoom −/+, Focus selected, Fit all, Reset view). ☰ Project saves, starts new projects and opens saved ones. Magnifying never changes real sizes or exports.</dd>
       <dt>Layers</dt>

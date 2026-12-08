@@ -36,6 +36,7 @@ import './solids/paintedges.js';
 import './solids/pvsteady.js';
 import './solids/pvrules.js';
 import './solids/seethrough.js';
+import './solids/netcube.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, briefOf } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -119,7 +120,7 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');
@@ -496,9 +497,12 @@ class App {
     for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsSession', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
     // The bar at the bottom while adding (kept free all the time, so the view does not jump when it shows).
     if (document.body.classList.contains('ws')) bottom = Math.min(bottom, H - 76);
+    // The activity bar (Info → an activity) while it shows.
+    { const b = r('#actBar'); if (b) bottom = Math.min(bottom, b.top - 8); }
     // The side toolbars are narrow; on a phone the geometry may pass
-    // behind them rather than shrink to the strip between them.
-    if (W > 640) {
+    // behind them rather than shrink to the strip between them (not during
+    // an activity, where every edge has to be there to tap).
+    if (W > 640 || document.body.classList.contains('act-on')) {
       // (the picker arrows stick out to the right of the left toolbar)
       { const b = r('#wsLeft'); if (b) left = Math.max(left, b.right + 8, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right + 8)); }
       { const b = r('#wsRight'); if (b) right = Math.min(right, b.left - 8); }
