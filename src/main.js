@@ -25,6 +25,7 @@ import './solids/altcustom.js';
 import './solids/foldclose.js';
 import './solids/workspace1.js';
 import './solids/tapfold.js';
+import './solids/tapopen.js';
 import './solids/turnlift.js';
 import './solids/snapopen.js';
 import './solids/delete.js';

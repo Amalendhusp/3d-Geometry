@@ -468,7 +468,8 @@ W.tapMove = function (plan, fold, opts = {}) {
   // a tap's own motion (folding toward the form, laying flat) does not go
   // down through the table; Reverse and a fold back to an angle set before
   // go where they were asked to
-  const hit = this.tapSweep(plan, fold, opts.verb === 'fold' || opts.verb === 'flat');
+  // (a tap that opens a form has checked its swing already: tapopen.js)
+  const hit = opts.swept ? null : this.tapSweep(plan, fold, opts.verb === 'fold' || opts.verb === 'flat' || opts.verb === 'open');
   if (hit) {
     const to = Math.abs(fold) >= FLAT ? ` on its way to ${angleText(fold)} ${dir}` : ' on its way to flat';
     if (hit.table) {
@@ -497,7 +498,7 @@ W.tapMove = function (plan, fold, opts = {}) {
   if (plan.rebase) this.shell.setBase(plan.rebase);
   this.pushHistory(before);
   if (opts.remember != null) mem(this).set(keyOf(e), opts.remember);
-  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, released: rel.keys.length, names: rel.names, from: this.foldOf(e) };
+  plan.tap = { key: keyOf(e), fold, verb: opts.verb, why: opts.why, dir, released: rel.keys.length, names: rel.names, from: this.foldOf(e), tapped: opts.tapped || null, n: plan.moving.length };
   this.moving = new Set(plan.moving);
   const from = this.shell.angle(e, plan.P, plan.Q);
   this.anim = { kind: 'hinge', plan, from, to: this.planAngleFor(plan, fold), t: 0, dur: 0.45 };
@@ -566,7 +567,10 @@ W.endTurn = function (plan, snap = true) {
   const uses = this.openUses(comp);
   const pairs = [];
   const taken = new Set();
-  for (const m of uses) {
+  // (a tap that opens the form joins nothing: edges it passes or lands
+  // beside are left as they are)
+  const opening = tap.verb === 'open';
+  for (const m of opening ? [] : uses) {
     if (!moved.has(m.p.id) || taken.has(useKey(m.p, m.i))) continue;
     const f = uses.find((x) => !moved.has(x.p.id) && !taken.has(useKey(x.p, x.i)) && this.usesMeet(m, x, this.edgeLen * 1e-4));
     if (f) { pairs.push([m, f]); taken.add(useKey(m.p, m.i)); taken.add(useKey(f.p, f.i)); }
@@ -575,7 +579,7 @@ W.endTurn = function (plan, snap = true) {
   // edge, a snap released before) is shut by the edge itself: it is a snap
   // now, like the edges that met above
   const shut = [];
-  for (const e of sh.edges) {
+  for (const e of opening ? [] : sh.edges) {
     if (!e.shared || e.uses.length !== 2 || e.type === 'hinge' || !sh.intact(e)) continue;
     const [u, v] = e.uses;
     if (moved.has(u.panel.id) === moved.has(v.panel.id)) continue;
@@ -599,7 +603,8 @@ W.endTurn = function (plan, snap = true) {
   const r = tap.released || 0;
   const opened = r ? ` Released the ${r === 1 ? 'join' : `${r} joins`} that held it shut (${tap.names.slice(0, 4).join(', ')}${r > 4 ? ' …' : ''}); its hinge stays.` : '';
   let msg;
-  if (tap.verb === 'flat') msg = `P${P ? P.no : '?'} swung ${angleText(tap.from)} ${tap.dir === 'in' ? 'out' : tap.dir === 'out' ? 'in' : tap.dir === 'up' ? 'down' : 'up'} and lies flat on P${Q ? Q.no : '?'} (hinge ${no} at 0°).${opened} Tap it again to fold it back ${angleText(tap.from)} ${tap.dir}${r ? ' and snap it shut' : ''}.`;
+  if (tap.verb === 'open') msg = this.tapOpenText ? this.tapOpenText(plan, tap, no, opened, joined) : `P${P ? P.no : '?'} opened ${angleText(tap.from)} about hinge ${no}.${opened}`;
+  else if (tap.verb === 'flat') msg = `P${P ? P.no : '?'} swung ${angleText(tap.from)} ${tap.dir === 'in' ? 'out' : tap.dir === 'out' ? 'in' : tap.dir === 'up' ? 'down' : 'up'} and lies flat on P${Q ? Q.no : '?'} (hinge ${no} at 0°).${opened} Tap it again to fold it back ${angleText(tap.from)} ${tap.dir}${r ? ' and snap it shut' : ''}.`;
   else if (tap.verb === 'reverse') msg = `Hinge ${no} reversed: P${P ? P.no : '?'} is folded ${angleText(tap.fold)} ${tap.dir}.${opened}${joined}`;
   else msg = `P${P ? P.no : '?'} folded ${angleText(tap.fold)} ${tap.dir} about hinge ${no}${tap.verb === 'back' ? ' (back to where it was)' : tap.why ? ` (${tap.why})` : ''}.${opened}${joined} Tap it again to lay it flat.`;
   if (said && !closed) msg += ` ${said}`;

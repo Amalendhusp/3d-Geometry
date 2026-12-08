@@ -143,12 +143,28 @@ export class WorkspaceUI {
     const ws = this.app.solids;
     const btn = $('#wsInk'), pal = $('#wsInkPal'), tag = $('#wsInkTag');
     const sw = $('#wsInkSw');
+    const NAMES = { '#202026': 'Black', '#8a8f99': 'Grey', '#ffffff': 'White', '#8a5a36': 'Brown', '#e03a3a': 'Red', '#f08a24': 'Orange', '#f2d024': 'Yellow', '#3aa655': 'Green', '#2f78d6': 'Blue', '#8a4fd0': 'Purple' };
+    const light = (c) => { const n = parseInt(c.slice(1), 16); return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150; };
     ART_COLORS.forEach((c) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.dataset.inkColour = c; b.style.background = c; b.setAttribute('aria-label', `Colour ${c}`); b.setAttribute('aria-pressed', 'false');
+      b.type = 'button'; b.dataset.inkColour = c; b.style.background = c; b.setAttribute('aria-label', NAMES[c] || `Colour ${c}`); b.title = NAMES[c] || c; b.setAttribute('aria-pressed', 'false');
+      b.style.setProperty('--mark', light(c) ? '#202026' : '#ffffff');
       b.addEventListener('click', () => { ws.setInk('c', c); this.inkClose(); });
       sw.appendChild(b);
     });
+    // ⋯: the rest (Brush or Pen, width, All matching, Turn art, Clear), in the same box
+    const more = document.createElement('button');
+    more.type = 'button'; more.id = 'wsInkMoreBtn'; more.className = 'ink-morebtn';
+    more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', 'wsInkMore');
+    more.title = 'More: Brush or Pen, width, All matching, Turn art, Clear';
+    more.innerHTML = '<span aria-hidden="true">⋯</span><span class="sr">More options</span>';
+    more.addEventListener('click', () => {
+      const box = $('#wsInkMore');
+      box.hidden = !box.hidden;
+      more.setAttribute('aria-expanded', String(!box.hidden));
+      this.inkPlace();
+    });
+    sw.appendChild(more);
     $$('[data-ink-style]').forEach((b) => b.addEventListener('click', () => ws.setInk('style', b.dataset.inkStyle, 'brush')));
     $$('[data-ink-width]').forEach((b) => b.addEventListener('click', () => ws.setInk('width', Number(b.dataset.inkWidth), 'brush')));
     $('#wsInkScope').addEventListener('click', () => ws.setDrawOption('scope', ws.state.draw.scope === 'all' ? 'one' : 'all'));
@@ -217,6 +233,8 @@ export class WorkspaceUI {
     const ws = this.app.solids;
     if (!ws.drawIsOn?.()) return;
     $('#wsInkPal').hidden = false;
+    $('#wsInkMore').hidden = true;   // opens as the colour grid alone
+    $('#wsInkMoreBtn')?.setAttribute('aria-expanded', 'false');
     $('#wsInk').setAttribute('aria-expanded', 'true');
     this.renderInk();
     this.inkPlace();
@@ -259,6 +277,7 @@ export class WorkspaceUI {
     btn.querySelector('.ink-pct').textContent = ink.o < 1 ? pct(ink.o) : '';
     $('#wsInkSr').textContent = `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)}`;
     $('#wsInkName').textContent = d.tool === 'brush' ? 'Brush colour' : 'Fill colour';
+    $('#wsInkPal').setAttribute('aria-label', d.tool === 'brush' ? 'Brush colour' : 'Fill colour');
     $('#wsInkOp').textContent = `Opacity ${pct(ink.o)}`;
     $$('[data-ink-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inkColour === ink.c)));
     $('#wsInkBrushRow').hidden = d.tool !== 'brush';
