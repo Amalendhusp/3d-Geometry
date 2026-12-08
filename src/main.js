@@ -35,7 +35,7 @@ import './solids/paintedges.js';
 import './solids/pvsteady.js';
 import './solids/pvrules.js';
 import { SolidsUI } from './solids/ui.js';
-import { WorkspaceUI } from './ui2.js';
+import { WorkspaceUI, briefOf } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
@@ -561,6 +561,11 @@ class App {
 
   toast(msg, ms = 2600) {
     this.statusText = msg;
+    // In the workspace the canvas shows the brief form; the full text is in Info.
+    if (this.ui2 && document.body.classList.contains('ws') && !this.renderer?.xr?.isPresenting) {
+      const b = briefOf(msg);
+      if (b !== String(msg).replace(/\s+/g, ' ').trim()) { this.ui2.logDetail(msg); this.ui?.toast(`${b} ⓘ`, Math.min(ms, 5000)); this.panel?.invalidate(); return; }
+    }
     this.ui?.toast(msg, ms);
     this.panel?.invalidate();
   }

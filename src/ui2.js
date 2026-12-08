@@ -14,6 +14,24 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const TOOL_ICON = { modify: 't-modify', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
 const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta', icosa: 'p-icosa', dodeca: 'p-dodeca' };
 
+// The brief form of a message for the canvas: its first sentence, or the
+// first clause of a long one. The full text goes to Info (Latest messages).
+export function briefOf(msg) {
+  const s = String(msg ?? '').replace(/\s+/g, ' ').trim();
+  if (s.length <= 100) return s;
+  const m = /[.!?](?=\s+[A-Z0-9(“"‘'↕⊕✓✕‹›]|\s*$)/.exec(s);
+  const first = m ? s.slice(0, m.index + 1) : s;
+  if (first.length <= 110) return first;
+  // the last clause break within 100 characters (a stronger break first)
+  let cut = -1;
+  for (const sep of ['; ', ' — ', ' (', ': ', ', ']) {
+    const i = first.lastIndexOf(sep, 100);
+    if (i >= 30) { cut = i; break; }
+  }
+  if (cut < 0) { cut = first.lastIndexOf(' ', 96); if (cut < 30) cut = 96; }
+  return `${first.slice(0, cut).replace(/[,;:—\s]+$/, '')}…`;
+}
+
 export class WorkspaceUI {
   constructor(app) {
     this.app = app;
@@ -155,6 +173,19 @@ export class WorkspaceUI {
     const shift = Math.max(0, Math.min(natBottom - cb.top + 8, natTop - 64));
     const sv = `${Math.round(shift)}px`;
     if ((right.style.getPropertyValue('--right-shift') || '0px') !== sv) right.style.setProperty('--right-shift', sv);
+  }
+
+  // A long message in full, for Info (newest first). The Info button shows a
+  // dot until Info is opened.
+  logDetail(text) {
+    const t = String(text ?? '').trim();
+    if (!t) return;
+    this.details = this.details || [];
+    if (this.details[0] && this.details[0].text === t) { this.details[0].at = Date.now(); }
+    else this.details.unshift({ text: t, at: Date.now() });
+    if (this.details.length > 12) this.details.length = 12;
+    if (this.drop === 'info') this.render();
+    else { this.unread = true; $('#wsInfoBtn')?.classList.add('unread'); }
   }
 
   closePicker() {
@@ -332,6 +363,25 @@ export class WorkspaceUI {
       const c = ws.infoCounts();
       const objs = ws.infoObjects();
       ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} on the table</div>`;
+      this.unread = false;
+      $('#wsInfoBtn').classList.remove('unread');
+      // Latest messages: the full text of what the canvas showed briefly.
+      if (this.details && this.details.length) {
+        const mb = document.createElement('div');
+        mb.id = 'wsInfoMsgs';
+        const mh = document.createElement('h3');
+        mh.textContent = 'Latest messages';
+        mh.style.marginTop = '10px';
+        mb.appendChild(mh);
+        this.details.slice(0, 8).forEach((d, i) => {
+          const row = document.createElement('div');
+          row.className = 'ws-msg';
+          row.style.cssText = `font-size:12px;line-height:1.45;margin-top:4px;${i ? 'opacity:.72' : ''}`;
+          row.textContent = d.text;
+          mb.appendChild(row);
+        });
+        ip.appendChild(mb);
+      }
       // Last layout check (after Arrange, Unfold and the like): the details.
       const ll = ws.lastLayout;
       if (ll) {
