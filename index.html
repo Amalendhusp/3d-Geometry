@@ -538,6 +538,7 @@
   .act-bar .pb-row > button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
   .act-bar .act-x { margin-left: auto; min-width: 40px; }
   body.placing #actBar { display: none; }
+  body.ws.act-on:not(.placing) #toast { bottom: var(--act-lift, 230px); }
   .ws-act { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 210, 63, 0.1); border: 1px solid rgba(255, 210, 63, 0.35); }
   .ws-act h3 { margin: 0 0 4px; }
   .ws-act p { margin: 0 0 6px; font-size: 12.5px; line-height: 1.4; }

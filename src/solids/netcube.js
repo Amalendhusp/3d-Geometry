@@ -629,6 +629,14 @@ W.netActRender = function () {
   bar.hidden = !show;
   document.body.classList.toggle('act-on', show);
   if (!show) return;
+  // Brief messages (toasts) sit just above the bar, not behind it.
+  if (typeof requestAnimationFrame !== 'undefined') {
+    requestAnimationFrame(() => {
+      if (bar.hidden) return;
+      const lift = Math.round(innerHeight - bar.getBoundingClientRect().top + 10);
+      document.body.style.setProperty('--act-lift', `${Math.max(0, lift)}px`);
+    });
+  }
   const t = this.netActText();
   const sig = JSON.stringify([a.step, t]);
   if (bar.dataset.sig === sig) return;
