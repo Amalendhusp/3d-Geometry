@@ -260,6 +260,9 @@ export class WorkspaceUI {
 
   openPicker(kind = 'shape') {
     const ws = this.ws;
+    // Choosing a shape or object takes the model: Brush or Fill goes off now
+    // and stays off when the picker closes (tap it to paint again).
+    ws.drawPutAway?.();
     const pk = $('#wsPickerPanel');
     pk.replaceChildren();
     this.closePicker();

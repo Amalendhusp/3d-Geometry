@@ -18,7 +18,13 @@ import { ART_WIDTHS } from './art.js';
 //
 // Each stroke or fill is one Undo step and keeps the opacity it was made
 // with. Tap the active tool again, or tap empty space, to stop drawing; a
-// drag on empty space still turns the view. Marks go on the face touched
+// drag on empty space still turns the view.
+//
+// Brush and Fill share the model with the other tools, one at a time:
+// choosing Shapes or 3D Objects (or opening their picker), or a tool on the
+// right, puts drawing away at once (closing the picker leaves it off); a tap
+// on Brush or Fill ends any adding of shapes or objects. Brush and Fill keep
+// their colours and opacities meanwhile. Marks go on the face touched
 // only. (The options "All matching faces", "Turn art" and "Clear" are no
 // longer offered on screen; their code stays for drawings and tests.)
 
@@ -43,14 +49,17 @@ W.drawInk = function () { const d = this.state.draw; return d ? d[d.tool] : null
 
 const NAME = { brush: 'Brush', fill: 'Fill' };
 
-// Turn drawing on (with Brush or Fill) or off. On: any right-toolbar tool is put away.
+// Turn drawing on (with Brush or Fill) or off. On: any right-toolbar tool is
+// put away and any adding of shapes or objects ends (with its pending
+// confirm and its outline). Off: quietly when another tool takes over.
 W.setDraw = function (on, tool = null) {
   if (!this.state.draw) this.initDraw();
   const d = this.state.draw;
   if (on && tool && d.on && d.tool !== tool) { this.drawUse(tool); return; }
   if (!!on === d.on) return;
   this.tools.finishAll();
-  this.placing = null; this.hidePlacePreview?.(); this.showPlaceZone?.(false);
+  if (on && this.placing) this.cancelPlacing?.();
+  this.placing = null; this.placeConfirm = null; this.hidePlacePreview?.(); this.showPlaceZone?.(false);
   this.clearDetach?.(false);
   this.linkClear?.();
   d.on = !!on;
@@ -63,10 +72,20 @@ W.setDraw = function (on, tool = null) {
   } else {
     this.state.tool = 'select';
     this.drawSel = null;
-    this.app.toast(`${NAME[d.tool]} put away.`, 1800);
+    if (!this.drawQuiet) this.app.toast(`${NAME[d.tool]} put away.`, 1800);
   }
   this.refreshStyles();
   this.app.notify?.();
+};
+
+// Another tool takes the model (adding shapes or objects, or their picker
+// opening): drawing is put away without a message of its own, so the
+// button's highlight and the round control go at once.
+W.drawPutAway = function () {
+  if (!this.drawIsOn()) return false;
+  this.drawQuiet = true;
+  try { this.setDraw(false); } finally { this.drawQuiet = false; }
+  return true;
 };
 
 // The Brush or Fill button: start that tool, switch to it, or (the active
@@ -282,7 +301,9 @@ W.tap = function (ptr) {
   return tap0.call(this, ptr);
 };
 
-// Choosing a right-toolbar tool, the picker or the Edit/Modify families puts drawing away.
+// Choosing a right-toolbar tool puts drawing away (Preview, a view toggle, does not).
+// (Shapes, 3D Objects and their picker put it away too: see startPlacing in
+// workspace1.js and openPicker in ui2.js.)
 const setModeTool0 = W.setModeTool;
 W.setModeTool = function (key) {
   if (this.state.draw && this.state.draw.on && key !== 'preview') this.setDraw(false);

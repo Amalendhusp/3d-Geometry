@@ -76,6 +76,8 @@ const kindName = (ws, kind) => (kind === 'solid' ? TEMPLATES[ws.state.solidType]
 
 W.startPlacing = function (kind) {
   kind = kind || this.lastPlaceKind || 'shape';
+  // Adding takes the model: Brush or Fill is put away first (tap it to paint again).
+  this.drawPutAway?.();
   this.tools.finishAll();
   if (this.placing && this.placing.kind === kind) { this.cancelPlacing(); return; }
   if (this.state.mtool) {
