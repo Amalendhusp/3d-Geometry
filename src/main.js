@@ -35,6 +35,7 @@ import './solids/linkhl.js';
 import './solids/paintedges.js';
 import './solids/pvsteady.js';
 import './solids/pvrules.js';
+import './solids/seethrough.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, briefOf } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

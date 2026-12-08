@@ -21,11 +21,16 @@ import { polyNormal } from './composition.js';
 //           background: "the face beneath the artwork");
 //   g       enclosed regions filled by Fill, each a mask in the face's own
 //           frame with its colour and opacity (drawn under every stroke, so
-//           the outline that closes a region stays visible);
+//           the outline that closes a region stays visible). A region takes
+//           the place of what is under it (the background, an earlier fill);
 //   s       strokes, in the order drawn: Brush (k: 'brush', smooth and
 //           tapered at both ends, its width the widest point) or Pen (no k,
 //           an even width: drawings made before Brush look as they did).
 // Each stroke and fill keeps the opacity it was made with (o; 1 if absent).
+// A fill's opacity is how solid the paper is there: below 100% the paper is
+// cut away under it (artPaperMask) and the fill's colour is all there is, so
+// you see through the face (into a closed form, at its far wall) as through
+// tinted glass; at 100% it is opaque. A stroke's opacity is its ink's alone.
 //
 // Strokes and regions are stored un-turned, at the face's size when they
 // were made; a turn (r) and the face's later size changes (Edit) are applied
@@ -215,16 +220,18 @@ const brushPath = (cx, smp) => {
 
 // A region's mask (run lengths, alternating, starting with "out") as a
 // canvas in its colour (kept for the record: records never change).
-const maskCanvases = new WeakMap();
-const maskCanvas = (g) => {
-  let cv = maskCanvases.get(g);
+const maskCanvases = new WeakMap(), whiteMasks = new WeakMap();
+// a region's mask in its colour (or in white: the paper's mask)
+const maskCanvas = (g, white = false) => {
+  const cache = white ? whiteMasks : maskCanvases;
+  let cv = cache.get(g);
   if (cv) return cv;
   const { w, h, d } = g.m;
   cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const cx = cv.getContext('2d');
   const img = cx.createImageData(w, h);
-  const hex = new THREE.Color(g.c).getHexString();   // (sRGB, as written)
+  const hex = white ? 'ffffff' : new THREE.Color(g.c).getHexString();   // (sRGB, as written)
   const css = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
   let at = 0, on = false;
   for (const run of d) {
@@ -232,7 +239,7 @@ const maskCanvas = (g) => {
     at += run; on = !on;
   }
   cx.putImageData(img, 0, 0);
-  maskCanvases.set(g, cv);
+  cache.set(g, cv);
   return cv;
 };
 
@@ -249,9 +256,14 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
       const VL = mul(VP, viewMat(a, fr));
       for (const g of a.g) {
         cx.save();
-        cx.globalAlpha = g.o ?? 1;
         cx.imageSmoothingEnabled = true;
         cx.setTransform(...mul(VL, g.T));
+        // the region takes the place of what is under it: its opacity is how
+        // much of the face shows through it, not a mix with the colour beneath
+        cx.globalCompositeOperation = 'destination-out';
+        cx.drawImage(maskCanvas(g), 0, 0);
+        cx.globalCompositeOperation = 'source-over';
+        cx.globalAlpha = g.o ?? 1;
         cx.drawImage(maskCanvas(g), 0, 0);
         cx.restore();
       }
@@ -279,6 +291,62 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
 
 const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}`;
 
+// A face's texture size (pixels) and the view -> canvas map, the same for its
+// artwork and for its paper's mask (so the two line up).
+const texSize = (fr) => {
+  const px = 2600;                                   // pixels per metre
+  const wpx = Math.min(1024, Math.max(48, Math.ceil(fr.w * px - 1e-6) + 2)), hpx = Math.min(1024, Math.max(48, Math.ceil(fr.h * px - 1e-6) + 2));
+  const sc = wpx / fr.w, sy = hpx / fr.h;
+  return { wpx, hpx, VP: [sc, 0, 0, -sy, -fr.u0 * sc, fr.v1 * sy] };
+};
+
+// Whether any fill on the face lets you see through it (less than 100%).
+W.artSeeThrough = function (a) {
+  return !!a && ((!!a.f && (a.fo ?? 1) < 1) || (a.g || []).some((g) => (g.o ?? 1) < 1));
+};
+
+// The face's paper as a mask (an alpha map, read in its green): white where
+// the paper is, black where it is cut away because the fill on top there is
+// less than 100% (the background's, or a region's, whichever is uppermost).
+// null when the whole face is paper.
+const maskKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f && (a.fo ?? 1) < 1 ? 'cut' : ''}|${a.r || 0}|${a.ref.join(',')}|${(a.g || []).map((g) => `${(g.o ?? 1) < 1 ? 0 : 1}${g.m.d.length}:${g.m.d.slice(0, 6).join(',')}:${g.T.join(',')}`).join('/')}`;
+W.artPaperMask = function (id, a) {
+  if (!this.artSeeThrough(a)) return null;
+  const f = this.artFace(id);
+  if (!f) return null;
+  const fr = f.frame;
+  if (!this.artMasks) this.artMasks = new Map();
+  const key = maskKey(fr, a);
+  let t = this.artMasks.get(key);
+  if (t) { this.artMasks.delete(key); this.artMasks.set(key, t); return t; }
+  const { wpx, hpx, VP } = texSize(fr);
+  const cv = document.createElement('canvas');
+  cv.width = wpx; cv.height = hpx;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#fff';
+  cx.fillRect(0, 0, wpx, hpx);
+  if (a.f && (a.fo ?? 1) < 1) cx.clearRect(0, 0, wpx, hpx);
+  if (a.g && a.g.length) {
+    const VL = mul(VP, viewMat(a, fr));
+    for (const g of a.g) {
+      cx.save();
+      cx.imageSmoothingEnabled = true;
+      cx.setTransform(...mul(VL, g.T));
+      cx.globalCompositeOperation = (g.o ?? 1) < 1 ? 'destination-out' : 'source-over';
+      cx.drawImage(maskCanvas(g, true), 0, 0);
+      cx.restore();
+    }
+  }
+  // (cut away = black, not merely empty)
+  cx.globalCompositeOperation = 'destination-over';
+  cx.fillStyle = '#000';
+  cx.fillRect(0, 0, wpx, hpx);
+  t = new THREE.CanvasTexture(cv);
+  this.artMasks.set(key, t);
+  if (this.artMasks.size > 80) { const k0 = this.artMasks.keys().next().value; const t0 = this.artMasks.get(k0); this.artMasks.delete(k0); this.paperMaskGone?.(t0); t0.dispose(); }
+  return t;
+};
+
 // The face's artwork as a texture. `live` (a stroke being drawn): one canvas
 // and texture are reused for every step of the stroke, instead of a new one
 // each time.
@@ -290,8 +358,7 @@ W.artTextureFor = function (id, a, opts = {}) {
   const key = opts.live ? null : artKey(fr, a);
   let t = key && this.artTex.get(key);
   if (t) { this.artTex.delete(key); this.artTex.set(key, t); return t; }
-  const px = 2600;                                   // pixels per metre
-  const wpx = Math.min(1024, Math.max(48, Math.ceil(fr.w * px - 1e-6) + 2)), hpx = Math.min(1024, Math.max(48, Math.ceil(fr.h * px - 1e-6) + 2));
+  const { wpx, hpx, VP } = texSize(fr);
   let cv, live = null;
   if (opts.live) {
     live = this.artLive && this.artLive.id === id && this.artLive.cv.width === wpx && this.artLive.cv.height === hpx ? this.artLive : null;
@@ -309,8 +376,7 @@ W.artTextureFor = function (id, a, opts = {}) {
   const cx = cv.getContext('2d');
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.clearRect(0, 0, wpx, hpx);
-  const sc = wpx / fr.w, sy = hpx / fr.h;
-  const VP = [sc, 0, 0, -sy, -fr.u0 * sc, fr.v1 * sy];
+  const sc = VP[0], sy = -VP[3];
   cx.save();
   cx.beginPath();
   fr.uv.forEach(([u, v], i) => (i ? cx.lineTo((u - fr.u0) * sc, (fr.v1 - v) * sy) : cx.moveTo((u - fr.u0) * sc, (fr.v1 - v) * sy)));
