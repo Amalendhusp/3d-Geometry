@@ -32,6 +32,7 @@ import './solids/units.js';
 import './solids/cubefold.js';
 import './solids/linkhl.js';
 import './solids/paintedges.js';
+import './solids/pvsteady.js';
 import './solids/pvrules.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI } from './ui2.js';
