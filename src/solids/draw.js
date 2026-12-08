@@ -3,14 +3,14 @@ import { ART_WIDTHS } from './art.js';
 
 // Drawing: Brush and Fill, two buttons on the left (in every view of the
 // workspace). Each keeps its own colour and opacity: Brush starts black,
-// Fill white, both at 100%. The round control under the left toolbar is the
-// active tool's colour: tap it for a compact palette, or drag it up or down
-// to set the opacity of the next stroke or fill.
+// Fill white, both at 100%. The round control under the left toolbar shows
+// the active tool's colour: tap it to choose a colour in the system's colour
+// picker, or drag it up or down to set the opacity of the next stroke or fill.
 //
 //  - Brush: drag on a face to draw on it. The stroke stays on the face where
 //    it started (it is clipped at that face's edges). Brush strokes are
-//    smooth and taper at both ends (the width chosen is the widest point; a
-//    tap leaves a dot); Pen (in the palette) draws an even line.
+//    smooth and taper at both ends, at the default width (a tap leaves a
+//    dot). Pen strokes from earlier versions keep their even line.
 //  - Fill: tap inside an outline closed by strokes (one stroke, or several
 //    that meet) to fill it; the outline stays on top. Tap the face's
 //    background (anywhere not closed in, which includes the inside of an
@@ -18,10 +18,9 @@ import { ART_WIDTHS } from './art.js';
 //
 // Each stroke or fill is one Undo step and keeps the opacity it was made
 // with. Tap the active tool again, or tap empty space, to stop drawing; a
-// drag on empty space still turns the view. "All matching faces" repeats a
-// mark on every face of the same shape and size; "Turn art" turns a face's
-// artwork by a drag around it; "Clear" removes the artwork of the face drawn
-// on last.
+// drag on empty space still turns the view. Marks go on the face touched
+// only. (The options "All matching faces", "Turn art" and "Clear" are no
+// longer offered on screen; their code stays for drawings and tests.)
 
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
@@ -43,7 +42,6 @@ W.drawIsOn = function () { return !!(this.state.draw && this.state.draw.on); };
 W.drawInk = function () { const d = this.state.draw; return d ? d[d.tool] : null; };
 
 const NAME = { brush: 'Brush', fill: 'Fill' };
-const pct = (o) => `${Math.round(o * 100)}%`;
 
 // Turn drawing on (with Brush or Fill) or off. On: any right-toolbar tool is put away.
 W.setDraw = function (on, tool = null) {
@@ -93,11 +91,9 @@ W.drawUse = function (tool) {
 W.drawSay = function () {
   const d = this.state.draw;
   if (d.turn) { this.app.toast('Turn art: drag around a face to turn its artwork (only that face turns). Tap Turn art again to draw.', 4500); return; }
-  const ink = d[d.tool];
-  const scope = d.scope === 'all' ? ' Each mark is repeated on every face of the same shape and size.' : '';
   this.app.toast(d.tool === 'brush'
-    ? `Brush (${d.brush.style === 'pen' ? 'Pen, even width' : 'tapered'}, ${pct(ink.o)}): drag on a face to draw. Tap the round control for colours, or drag it up or down for opacity. Tap Brush again, or empty space, to finish.${scope}`
-    : `Fill (${pct(ink.o)}): tap inside a closed outline to fill it, or on a face's background to colour the face beneath the artwork. Tap Fill again, or empty space, to finish.${scope}`, 6000);
+    ? 'Brush: drag on a face to draw. Tap Brush again, or empty space, to finish.'
+    : 'Fill: tap inside a closed outline to fill it, or on a face\'s background to colour the face beneath the artwork. Tap Fill again, or empty space, to finish.', 5000);
 };
 
 // Colour, opacity, and Brush's kind and width (for the active tool unless named).
@@ -151,8 +147,8 @@ W.drawFillAt = function (P, ptr) {
   this.drawLast = P.id;
   const where = n > 1 ? ` on ${n} faces of the same shape and size` : '';
   this.app.toast(r.kind === 'region'
-    ? `Outline filled${where} (${pct(d.fill.o)}). Undo takes it back.`
-    : `Face P${P.no} filled beneath its artwork${where} (${pct(d.fill.o)}); nothing there was closed in by a stroke. Undo takes it back.`, 3500);
+    ? `Outline filled${where}. Undo takes it back.`
+    : `Face P${P.no} filled beneath its artwork${where}; nothing there was closed in by a stroke. Undo takes it back.`, 3500);
   this.app.notify?.();
 };
 

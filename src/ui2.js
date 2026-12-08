@@ -2,7 +2,6 @@ import { SHAPES, shapeByKey } from './solids/pieces.js';
 import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
-import { ART_COLORS } from './solids/art.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -118,7 +117,6 @@ export class WorkspaceUI {
     on('#wsPlaceDone', () => ws.cancelPlacing());
     on('#wsPlaceOk', () => ws.confirmPlace());
     on('#wsPlaceNo', () => ws.cancelConfirm());
-    on('#wsGallery', () => (ws.addFromSaved ? sui.openGallery('add') : app.toast('From Gallery is not available in this build.', 4000)));
     // Brush and Fill (left), and the round colour control while drawing
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
@@ -135,125 +133,55 @@ export class WorkspaceUI {
 
   // ---------------------------------------------------------------- drawing
 
-  // The round control while drawing: a tap opens the palette, a drag up or
-  // down sets the opacity of the next stroke or fill. A tap outside the open
-  // palette only closes it (on the canvas it paints nothing and does not stop
-  // drawing).
+  // The round control while drawing: its disc is the active tool's colour
+  // (over a check, so a lower opacity shows). A native colour input covers
+  // it, so a tap opens the system's colour picker directly; the colour chosen
+  // is the active tool's (Brush and Fill each keep their own). A drag up or
+  // down sets the opacity of the next stroke or fill; the disc follows it.
   initInk() {
     const ws = this.app.solids;
-    const btn = $('#wsInk'), pal = $('#wsInkPal'), tag = $('#wsInkTag');
-    const sw = $('#wsInkSw');
-    const NAMES = { '#202026': 'Black', '#8a8f99': 'Grey', '#ffffff': 'White', '#8a5a36': 'Brown', '#e03a3a': 'Red', '#f08a24': 'Orange', '#f2d024': 'Yellow', '#3aa655': 'Green', '#2f78d6': 'Blue', '#8a4fd0': 'Purple' };
-    const light = (c) => { const n = parseInt(c.slice(1), 16); return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150; };
-    ART_COLORS.forEach((c) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.dataset.inkColour = c; b.style.background = c; b.setAttribute('aria-label', NAMES[c] || `Colour ${c}`); b.title = NAMES[c] || c; b.setAttribute('aria-pressed', 'false');
-      b.style.setProperty('--mark', light(c) ? '#202026' : '#ffffff');
-      b.addEventListener('click', () => { ws.setInk('c', c); this.inkClose(); });
-      sw.appendChild(b);
+    const box = $('#wsInk'), pick = $('#wsInkPick');
+    const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
+    let drag = null, dragEnd = -1e9, forTool = null;
+    const dragged = () => performance.now() - dragEnd < 450;
+    // a tap: the picker opens on the active tool's colour (the end of a drag opens nothing)
+    pick.addEventListener('click', (e) => {
+      if (drag?.moved || dragged()) { e.preventDefault(); e.stopPropagation(); return; }
+      const d = ws.state.draw;
+      if (!d || !d.on) { e.preventDefault(); return; }
+      forTool = d.tool;
+      if (pick.value !== d[forTool].c) pick.value = d[forTool].c;
     });
-    // ⋯: the rest (Brush or Pen, width, All matching, Turn art, Clear), in the same box
-    const more = document.createElement('button');
-    more.type = 'button'; more.id = 'wsInkMoreBtn'; more.className = 'ink-morebtn';
-    more.setAttribute('aria-expanded', 'false'); more.setAttribute('aria-controls', 'wsInkMore');
-    more.title = 'More: Brush or Pen, width, All matching, Turn art, Clear';
-    more.innerHTML = '<span aria-hidden="true">⋯</span><span class="sr">More options</span>';
-    more.addEventListener('click', () => {
-      const box = $('#wsInkMore');
-      box.hidden = !box.hidden;
-      more.setAttribute('aria-expanded', String(!box.hidden));
-      this.inkPlace();
-    });
-    sw.appendChild(more);
-    $$('[data-ink-style]').forEach((b) => b.addEventListener('click', () => ws.setInk('style', b.dataset.inkStyle, 'brush')));
-    $$('[data-ink-width]').forEach((b) => b.addEventListener('click', () => ws.setInk('width', Number(b.dataset.inkWidth), 'brush')));
-    $('#wsInkScope').addEventListener('click', () => ws.setDrawOption('scope', ws.state.draw.scope === 'all' ? 'one' : 'all'));
-    $('#wsInkTurn').addEventListener('click', () => { ws.setDrawOption('turn', !ws.state.draw.turn); this.inkClose(); });
-    $('#wsInkClear').addEventListener('click', () => { this.inkClose(); ws.drawClear(); });
-    let drag = null, tagT = 0;
-    const showTag = () => {
-      const d = ws.state.draw, ink = ws.drawInk();
-      tag.textContent = `${d.tool === 'brush' ? 'Brush' : 'Fill'} opacity ${Math.round(ink.o * 100)}%`;
-      tag.hidden = false;
-      const r = btn.getBoundingClientRect();
-      tag.style.left = `${Math.round(r.right + 10)}px`;
-      tag.style.top = `${Math.round(r.top + r.height / 2 - tag.offsetHeight / 2)}px`;
-      clearTimeout(tagT);
-    };
-    const hideTag = (ms = 900) => { clearTimeout(tagT); tagT = setTimeout(() => { tag.hidden = true; }, ms); };
-    btn.addEventListener('pointerdown', (e) => {
+    const take = () => { const c = hex(pick.value); if (c && ws.state.draw) ws.setInk('c', c, forTool || ws.state.draw.tool); };
+    pick.addEventListener('input', take);
+    pick.addEventListener('change', () => { take(); forTool = null; });
+    // a drag up or down: opacity
+    box.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      e.preventDefault();
-      try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (!ws.drawIsOn?.()) return;
       drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, moved: false };
     });
-    btn.addEventListener('pointermove', (e) => {
+    box.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const dy = e.clientY - drag.y0;
       if (!drag.moved && Math.abs(dy) < 7) return;
-      if (!drag.moved) { drag.moved = true; this.inkClose(); }
+      if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+      e.preventDefault();
       ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
-      showTag();
     });
-    const up = (e, cancel) => {
+    const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const d = drag; drag = null;
-      if (d.moved) { hideTag(); ws.app.toast(`${ws.state.draw.tool === 'brush' ? 'Brush' : 'Fill'} opacity ${Math.round(ws.drawInk().o * 100)}% for the next ${ws.state.draw.tool === 'brush' ? 'strokes' : 'fills'} (earlier ones keep theirs).`, 2500); }
-      else if (!cancel) this.inkToggle();
+      if (drag.moved) dragEnd = performance.now();
+      drag = null;
     };
-    btn.addEventListener('pointerup', (e) => up(e, false));
-    btn.addEventListener('pointercancel', (e) => up(e, true));
-    // keyboard: Enter / Space open the palette, the arrow keys step the opacity
-    btn.addEventListener('click', (e) => { if (e.detail === 0) this.inkToggle(); });
-    btn.addEventListener('keydown', (e) => {
+    box.addEventListener('pointerup', end);
+    box.addEventListener('pointercancel', end);
+    // keyboard: Enter or Space opens the picker (the input's own), the arrow keys step the opacity
+    pick.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
       ws.setInk('o', ws.drawInk().o + (e.key === 'ArrowUp' ? 0.05 : -0.05));
-      showTag(); hideTag(1200);
     });
-    const swallow = new Set();
-    addEventListener('pointerdown', (e) => {
-      if (pal.hidden || pal.contains(e.target) || btn.contains(e.target)) return;
-      this.inkClose();
-      if (e.target === this.app.renderer.domElement) { swallow.add(e.pointerId); e.stopImmediatePropagation(); e.preventDefault(); }
-    }, true);
-    for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
-      addEventListener(type, (e) => {
-        if (!swallow.has(e.pointerId)) return;
-        if (type !== 'pointermove') swallow.delete(e.pointerId);
-        e.stopImmediatePropagation();
-      }, true);
-    }
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pal.hidden) { this.inkClose(); btn.focus(); } });
-    addEventListener('resize', () => { if (!pal.hidden) this.inkPlace(); });
-  }
-
-  inkToggle() { if ($('#wsInkPal').hidden) this.inkOpen(); else this.inkClose(); }
-  inkOpen() {
-    const ws = this.app.solids;
-    if (!ws.drawIsOn?.()) return;
-    $('#wsInkPal').hidden = false;
-    $('#wsInkMore').hidden = true;   // opens as the colour grid alone
-    $('#wsInkMoreBtn')?.setAttribute('aria-expanded', 'false');
-    $('#wsInk').setAttribute('aria-expanded', 'true');
-    this.renderInk();
-    this.inkPlace();
-  }
-  inkClose() {
-    const pal = $('#wsInkPal');
-    if (pal.hidden) return;
-    pal.hidden = true;
-    $('#wsInk').setAttribute('aria-expanded', 'false');
-  }
-  // beside the round control, inside the window
-  inkPlace() {
-    const pal = $('#wsInkPal'), r = $('#wsInk').getBoundingClientRect();
-    const w = pal.offsetWidth, h = pal.offsetHeight;
-    let left = r.right + 10;
-    if (left + w > innerWidth - 8) left = Math.max(8, innerWidth - w - 8);
-    const top = Math.min(Math.max(8, r.top + r.height / 2 - h / 2), Math.max(8, innerHeight - h - 8));
-    pal.style.left = `${Math.round(left)}px`;
-    pal.style.top = `${Math.round(top)}px`;
   }
 
   renderInk() {
@@ -267,25 +195,16 @@ export class WorkspaceUI {
       const on = d.on && d.tool === t;
       if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
       b.style.setProperty('--ink-col', rgba(d[t].c, d[t].o));
-      b.title = `${t === 'brush' ? `Brush (${d.brush.style === 'pen' ? 'Pen' : 'tapered'})` : 'Fill'}: ${d[t].c}, ${pct(d[t].o)}${on ? ' (tap again to finish)' : ''}`;
+      b.title = `${t === 'brush' ? 'Brush: drag on a face to draw' : 'Fill: tap inside a closed outline, or a face\'s background'}${on ? ' (tap again to finish)' : ''}`;
     }
-    const btn = $('#wsInk');
-    btn.hidden = !d.on;
-    if (!d.on) { this.inkClose(); $('#wsInkTag').hidden = true; return; }
+    const box = $('#wsInk');
+    box.hidden = !d.on;
+    if (!d.on) return;
     const ink = d[d.tool];
-    btn.style.setProperty('--ink-col', rgba(ink.c, ink.o));
-    btn.querySelector('.ink-pct').textContent = ink.o < 1 ? pct(ink.o) : '';
-    $('#wsInkSr').textContent = `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)}`;
-    $('#wsInkName').textContent = d.tool === 'brush' ? 'Brush colour' : 'Fill colour';
-    $('#wsInkPal').setAttribute('aria-label', d.tool === 'brush' ? 'Brush colour' : 'Fill colour');
-    $('#wsInkOp').textContent = `Opacity ${pct(ink.o)}`;
-    $$('[data-ink-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inkColour === ink.c)));
-    $('#wsInkBrushRow').hidden = d.tool !== 'brush';
-    $$('[data-ink-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.inkStyle === d.brush.style)));
-    $$('[data-ink-width]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.inkWidth) === d.brush.width)));
-    $('#wsInkScope').setAttribute('aria-pressed', String(d.scope === 'all'));
-    $('#wsInkTurn').setAttribute('aria-pressed', String(!!d.turn));
-    if (!$('#wsInkPal').hidden) this.inkPlace();
+    box.style.setProperty('--ink-col', rgba(ink.c, ink.o));
+    const pick = $('#wsInkPick');
+    if (pick.value !== ink.c) pick.value = ink.c;
+    pick.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)} (drag up or down to change it)`);
   }
 
   // The Info corner (bottom right) rises above a bar docked at the bottom
