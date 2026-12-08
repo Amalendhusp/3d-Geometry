@@ -1,33 +1,33 @@
-// Delete (Remove, right toolbar) takes away what you mean to delete.
+// Delete (right toolbar) takes away what you mean to delete, in two taps:
+// the first tap shows the exact target in green, a second tap on the green
+// target deletes it, and a tap anywhere else keeps it (nothing changes).
 //
 //  - A net lying flat (loose shapes, a net on the table or raised level):
-//    a tap removes the panel tapped. A tap right on the edge between two
-//    flat faces still merges them into one face.
+//    the target is the panel tapped. A tap right on the edge between two
+//    flat faces targets that edge instead: both faces turn green and the
+//    second tap merges them into one face.
 //  - A 3D form made of several constituent solids (3D Objects joined face
-//    to face, or a form of shapes joined to them): a tap highlights the one
-//    solid under it (red) and the bar asks; a second tap on it, or ✓ Delete,
-//    removes that solid as a unit. The others stay where they are, and a
-//    face that was hidden where it met them (a mating face) shows again,
-//    so they stay closed. Which solid a face belongs to comes from where
-//    the faces are now (units.js), so a face added later to repair a solid
-//    takes the same solid as its original faces.
+//    to face, or a form of shapes joined to them): the target is the one
+//    solid under the tap. Deleting it removes it as a unit; the others stay
+//    where they are, and a face that was hidden where it met them (a mating
+//    face) shows again, so they stay closed. Which solid a face belongs to
+//    comes from where the faces are now (units.js), so a face added later to
+//    repair a solid takes the same solid as its original faces.
 //  - A 3D form with no separate solids (one 3D object, or a form folded from
-//    shapes by hand or with Refold): the tap highlights the whole form and
-//    the bar asks; the second tap or ✓ removes it. To take one face off a
-//    folded form, Unfold it and tap that face.
-// Each deletion is one Undo step; a highlight that is not confirmed changes
-// nothing. Another tap elsewhere, another tool or Undo drops the highlight.
+//    shapes by hand or with Refold): the target is the whole form. To take
+//    one face off a folded form, Unfold it and tap that face.
+// Each deletion is one Undo step. The Preview, if on, stays on while a
+// target is shown or dropped, and follows the deletion.
 
 import { SolidsWorkspace } from './workspace.js';
 import { MODE_TOOLS } from './modes.js';
 import { TEMPLATES } from './polyhedra.js';
 
 const W = SolidsWorkspace.prototype;
-const $ = (s) => (typeof document === 'undefined' ? null : document.querySelector(s));
 
 {
   const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'remove');
-  if (t) t.tip = 'Tap a panel of a flat net to remove it (tap right on the edge between two flat faces to merge them). On a 3D form, a tap shows what goes in red (the one solid of a joined group that the face belongs to, including a face added to repair it, or the whole form) and a second tap or ✓ removes it';
+  if (t) t.tip = 'Tap what to delete: it turns green (a panel of a flat net, or the solid under your finger on a 3D form). Tap the green target again to delete it; tap anywhere else to keep it. On a flat net, a tap right on the edge between two faces targets that edge, and the second tap merges the two faces';
 }
 
 const shapeName = (n) => (n === 3 ? 'Triangle' : n === 4 ? 'Square' : n === 5 ? 'Pentagon' : n === 6 ? 'Hexagon' : `${n}-sided face`);
@@ -59,31 +59,41 @@ W.removeAt = function (hit) {
   if (this.state.mode !== 'shape') return removeAt0.call(this, hit);
   const P = hit.panel;
   if (!P) return;
+  // The second tap: on the green target, delete it; anywhere else, keep it.
+  const d = this.delPending;
+  if (d) {
+    if (d.panelIds.has(P.id)) { this.deleteConfirm(); return; }
+    this.delClear();
+    this.app.toast('Nothing deleted.', 1500);
+    return;
+  }
   const comp = this.componentOf(P);
   const level = comp.every((p) => this.lyingFlat(p)) || (this.levelForm ? this.levelForm(comp) : false);
   if (level) {
-    this.delClear(false);
-    // right on an edge between two faces: merge them (as before)
+    // right on an edge between two faces: that edge (the two faces merge)
     const e = hit.local ? this.edgeNear(P, hit.local, 0.1) : null;
-    if (e && e.shared && e.uses.length === 2) return removeAt0.call(this, hit);
+    if (e && e.shared && e.uses.length === 2) {
+      const [a, b] = e.uses.map((u) => u.panel);
+      this.delPending = { kind: 'merge', panelIds: new Set([a.id, b.id]), hitId: P.id, local: hit.local.clone(), name: 'edge', faces: 2, nos: [a.no, b.no] };
+      this.refreshStyles();
+      this.app.toast(`Merge P${a.no} and P${b.no}: tap the green faces again to merge them into one; tap elsewhere to keep them.`, 6000);
+      return;
+    }
     if (!this.isPiecePanel(P)) return removeAt0.call(this, hit);
-    const before = this.snapshot();
-    const n = P.verts.length, no = P.no;
-    this.rebuildKeep(() => { this.comp.removePiece(P.solidId); });
-    this.pushHistory(before);
-    this.app.toast(`${shapeName(n)} P${no} removed. Undo brings it back.`, 4000);
+    const n = P.verts.length;
+    this.delPending = { kind: 'panel', panelIds: new Set([P.id]), pieceIds: [P.solidId], name: shapeName(n).toLowerCase(), faces: 1, no: P.no, n };
+    this.refreshStyles();
+    this.app.toast(`${shapeName(n)} P${P.no}: tap it again to delete it; tap elsewhere to keep it.`, 6000);
     return;
   }
-  // 3D: show what goes first; the second tap (or ✓) removes it
-  const d = this.delPending;
-  if (d && d.panelIds.has(P.id)) { this.deleteConfirm(); return; }
+  // 3D: the solid under the tap, or the whole form
   const s = this.deleteScope(P);
-  this.delPending = { panelIds: new Set(s.panels.map((p) => p.id)), pieceIds: s.pieces.map((x) => x.id), kind: s.kind, name: s.name, faces: s.panels.length };
+  this.delPending = { kind: s.kind, panelIds: new Set(s.panels.map((p) => p.id)), pieceIds: s.pieces.map((x) => x.id), name: s.name, faces: s.panels.length };
   this.refreshStyles();
   const what = s.kind === 'solid'
-    ? `This ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}, red) goes as a unit; ${s.others === 1 ? 'the solid joined to it stays where it is' : 'the solids joined to it stay where they are'}, and the faces where they met show again.`
-    : `This whole ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}, red) goes${s.own ? ': it is one form, not separate solids. To take off one face only, Unfold it and tap that face' : ''}.`;
-  this.app.toast(`${what} Tap it again or ✓ Delete; ✕ keeps it.`, 7000);
+    ? `It goes as a unit; ${s.others === 1 ? 'the solid joined to it stays where it is' : 'the solids joined to it stay where they are'}, and the faces where they met show again.`
+    : `${s.own ? 'It is one form, not separate solids. To take off one face only, Unfold it and tap that face.' : 'The whole object goes.'}`;
+  this.app.toast(`${s.kind === 'solid' ? 'This' : 'This whole'} ${s.name} (${s.panels.length} face${s.panels.length === 1 ? '' : 's'}): tap the green ${s.kind === 'solid' ? 'solid' : 'form'} again to delete it; tap elsewhere to keep it. ${what}`, 7000);
 };
 
 W.deleteConfirm = function () {
@@ -91,6 +101,22 @@ W.deleteConfirm = function () {
   if (!d) return;
   this.delPending = null;
   const sh = this.shell;
+  if (d.kind === 'merge') {
+    // (as a tap right on the edge always did)
+    const P = sh.panelById.get(d.hitId);
+    if (P) removeAt0.call(this, { panel: P, local: d.local });
+    this.refreshStyles();
+    return;
+  }
+  if (d.kind === 'panel') {
+    const P = sh.panelById.get([...d.panelIds][0]);
+    if (!P) { this.refreshStyles(); return; }
+    const before = this.snapshot();
+    this.rebuildKeep(() => { this.comp.removePiece(P.solidId); });
+    this.pushHistory(before);
+    this.app.toast(`${shapeName(d.n)} P${d.no} deleted. Undo brings it back.`, 4000);
+    return;
+  }
   const before = this.snapshot();
   const oldIds = new Set(sh.panels.map((p) => p.id));
   const gone = new Set(d.pieceIds);
@@ -163,29 +189,18 @@ W.dressNewFaces = function (oldIds, shows = new Map()) {
   }
 };
 
-// The scope in red while it waits.
+// The target in green while it waits.
 const panelState1 = W.panelState;
 W.panelState = function (p) {
-  if (this.delPending && this.delPending.panelIds.has(p.id) && this.state.tool === 'remove') return 'overlap';
+  if (this.delPending && this.delPending.panelIds.has(p.id) && this.state.tool === 'remove') return 'snap';
   return panelState1.call(this, p);
 };
 
-// The bar: what goes, ✓ Delete, ✕.
-W.delBarSync = function () {
-  const bar = $('#delBar');
-  if (!bar) return;
-  const d = this.state.tool === 'remove' ? this.delPending : null;
-  if (!d && this.delPending) this.delPending = null;
-  bar.hidden = !d;
-  if (!d) return;
-  $('#delText').textContent = `Delete this ${d.name} (${d.faces} face${d.faces === 1 ? '' : 's'}, red)?`;
-};
-
+// (a target left from another tool is dropped)
 const refreshStyles2 = W.refreshStyles;
 W.refreshStyles = function () {
-  const r = refreshStyles2.call(this);
-  this.delBarSync();
-  return r;
+  if (this.delPending && this.state.tool !== 'remove') this.delPending = null;
+  return refreshStyles2.call(this);
 };
 
 // A tap on nothing, another tool, Undo: the highlight goes.
@@ -207,16 +222,4 @@ W.restoreSnapshot = function (snap) {
   this.delPending = null;
   return restoreSnapshot2.call(this, snap);
 };
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('click', (ev) => {
-    const t = ev.target && ev.target.closest && ev.target.closest('#delBar button');
-    if (!t) return;
-    ev.stopPropagation();
-    const w = window.app && window.app.solids;
-    if (!w) return;
-    if (t.id === 'delOk') w.deleteConfirm();
-    else if (t.id === 'delCancel') { w.delClear(); w.app.toast('Nothing deleted.', 1500); }
-  }, true);
-}
 

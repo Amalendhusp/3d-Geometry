@@ -118,3 +118,35 @@ W.pvAltPlace = function () {
   for (const id of ['pvAltBtn', 'pvAltBar']) { const el = document.getElementById(id); if (el && !el.hidden) el.hidden = true; }
   this.pvAltOpen = false;
 };
+
+// Delete's second tap comes first: on the green target it deletes; anywhere
+// else (empty space, another face, the preview in front) nothing is deleted.
+// Delete's taps light no face on the preview (the target is shown in green).
+const tapD = W.tap;
+W.tap = function (ptr) {
+  const d = this.delPending;
+  if (d && this.state.tool === 'remove' && !this.anim && !this.placing && ptr && ptr.pick) {
+    const hit = ptr.pick();
+    const pv = this.previewIsOn() && this.pvItems && this.pvItems.length && ptr.ray && this.pvPick ? this.pvPick(ptr.ray) : null;
+    const onTarget = !!(hit && hit.panel && d.panelIds.has(hit.panel.id) && !(pv && hit.distance > pv.dist));
+    if (onTarget) this.deleteConfirm();
+    else { this.delClear(); this.app.toast('Nothing deleted.', 1500); }
+    this.app.notify?.();
+    return;
+  }
+  return tapD.call(this, ptr);
+};
+const linkFace0 = W.linkFace;
+W.linkFace = function (id, from) {
+  if (id && this.state.tool === 'remove') return;
+  return linkFace0.call(this, id, from);
+};
+// (a tap on the preview itself reaches here, not W.tap: it is outside the target too)
+const pvTapped0 = W.pvTapped;
+W.pvTapped = function (pv) {
+  if (this.state.tool === 'remove') {
+    if (this.delPending) { this.delClear(); this.app.toast('Nothing deleted.', 1500); this.app.notify?.(); }
+    return;
+  }
+  return pvTapped0.call(this, pv);
+};
