@@ -12,9 +12,11 @@
 //    before (a region takes the place of what is under it), with the strokes
 //    on top.
 //  - Edges, hinges, highlight frames and the artwork of a see-through face
-//    are drawn after everything behind it, see-through faces from the back
-//    to the front, so lines seen through one keep their places (a far
-//    edge never crosses a near stroke) and its own edges stay on top.
+//    are drawn after the other faces' (which are behind it or hidden by
+//    paper), see-through faces from the back to the front, so lines seen
+//    through one keep their places (a far edge never crosses a near stroke)
+//    and its own edges stay on top. Tool highlights, previews and labels
+//    (drawing order 6 and up) still come after all of it, as before.
 //  - Taps are unchanged: a ray stops at the first face it meets, see-through
 //    or not, so the front face is the one tapped, painted or selected.
 
@@ -92,7 +94,9 @@ const layers = (m) => [
 ];
 
 // See-through faces, from the farthest to the nearest, are drawn after the
-// rest (order 8 to 8.9), each face's parts in their usual order.
+// other faces' parts (orders 3 to 5) and before tool highlights, previews
+// and labels (6 and up): orders 5.05 to 5.95, each face's parts in their
+// usual order.
 W.seeOrder = function () {
   if (!this.meshes) return;
   const list = [];
@@ -112,7 +116,7 @@ W.seeOrder = function () {
   list.forEach(([, m], i) => {
     for (const [o, k] of layers(m)) {
       if (o.userData.ro0 === undefined) o.userData.ro0 = o.renderOrder;
-      o.renderOrder = 8 + i * step + k * step / 4;
+      o.renderOrder = 5.05 + i * step + k * step / 4;
     }
     m.seeOrdered = true;
   });
