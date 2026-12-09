@@ -43,6 +43,7 @@ import './solids/pvblue.js';
 import './solids/quiet.js';
 import './solids/topbar.js';
 import './solids/tapmark.js';
+import './solids/joystick.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -129,7 +130,7 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsSession', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');
@@ -521,7 +522,7 @@ class App {
     // (offsetParent is always null for fixed elements, so use client rects.)
     const vis = (el) => el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const r = (sel) => { const el = document.querySelector(sel); return vis(el) ? el.getBoundingClientRect() : null; };
-    for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsSession', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
+    for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsTopRight', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
     // The bar at the bottom while adding (kept free all the time, so the view does not jump when it shows).
     if (document.body.classList.contains('ws')) bottom = Math.min(bottom, H - 76);
     // The activity bar (Info → an activity) while it shows.

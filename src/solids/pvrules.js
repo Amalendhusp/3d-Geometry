@@ -1,6 +1,6 @@
 // When the Preview is on and when it goes off.
 //
-// Preview is one toggle (under the left toolbar) for the 2D and 3D companion
+// Preview is one toggle (the ghost at the top right) for the 2D and 3D companion
 // views. It stays as you set it while you Edit, Fold or Delete, and while you
 // add shapes or 3D objects (it follows each addition once it is made). It goes
 // off, and stays off until you turn it on again, when you:

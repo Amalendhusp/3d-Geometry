@@ -287,17 +287,17 @@
   /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
      icons with a faint shadow so they read over the bright table and the darker scenery alike;
      the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass {
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
     -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
   }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
-  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
   }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
@@ -472,25 +472,56 @@
   .ws-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
   .ws-seg button { flex: 1; min-height: 36px; font-size: 12.5px; padding: 0 6px; }
   .ws-top { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 2px; padding: 4px; }
-  .ws-top button, .ws-session button { min-height: 40px; min-width: 40px; padding: 0 10px; gap: 6px; font-size: 13px; }
-  .ws-session { position: fixed; z-index: 7; right: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 2px; padding: 4px; }
-  .ws-session button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.14); color: var(--washi); }
-  .ws-session button.unavailable { opacity: 0.5; }
+  .ws-top button, .ws-session button, .ws-ghostbar button { min-height: 40px; min-width: 40px; padding: 0 10px; gap: 6px; font-size: 13px; position: relative; }
+  /* Unfold and Refold: a small 2D or 3D under the icon (what each leaves on the table) */
+  .ws-act-tag { position: absolute; left: 10px; width: 20px; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; pointer-events: none; }
+  .ws-top button:has(.ws-act-tag) svg.i { margin-top: -6px; }
+  /* Top right: the ghost (Preview) and the view mode (Web, AR or VR), each its own small bar */
+  .ws-topright { position: fixed; z-index: 7; right: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 6px; align-items: flex-start; }
+  .ws-ghostbar, .ws-session { display: flex; gap: 2px; padding: 4px; }
+  .ws-ghostbar button { padding: 0; }
+  .ws-ghostbar button svg.i { margin-top: -6px; }
+  .ws-ghostbar button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  #wsSessionBtn { padding: 0 4px 0 8px; gap: 1px; }
+  #wsSessionBtn .ws-chev { width: 12px; height: 12px; transform: rotate(180deg); opacity: 0.8; }
+  #wsSessionBtn[aria-expanded="true"] { background: rgba(255, 255, 255, 0.14); }
+  /* the view-mode menu, under its button at the right */
+  .ws-menu.ws-sessmenu { left: auto; right: var(--gap); width: max-content; min-width: 210px; }
+  .ws-sessmenu > button { display: grid; grid-template-columns: 22px auto 1fr 16px; align-items: center; column-gap: 10px; text-align: left; }
+  .ws-sessmenu .sm-name { font-weight: 700; }
+  .ws-sessmenu .sm-note { font-size: 12px; opacity: 0.7; }
+  .ws-sessmenu .sm-tick { visibility: hidden; font-weight: 800; color: var(--saffron); text-align: right; }
+  .ws-sessmenu > button[aria-checked="true"] { background: rgba(255, 255, 255, 0.1); }
+  .ws-sessmenu > button[aria-checked="true"] .sm-tick { visibility: visible; }
+  .ws-sessmenu > button.unavailable :is(.sm-name, .sm-note, .i) { opacity: 0.55; }
   .ws-left, .ws-right { position: fixed; z-index: 7; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
   .ws-left { left: var(--gap); }
   .ws-right { right: var(--gap); gap: 6px; transform: translateY(calc(-50% - var(--right-shift, 0px))); transition: transform 0.18s ease; }
   /* Info and Error: the bottom-right corner (raised above a bar docked at the bottom). */
   .ws-corner { position: fixed; z-index: 7; right: var(--gap); bottom: calc(env(safe-area-inset-bottom, 0px) + var(--corner-lift, 10px)); display: flex; flex-direction: column; }
-  /* Preview: one toggle for the 2D and 3D companion views, under the left toolbar (below the round controls). */
-  .ws-pvcol { align-self: center; }
-  .ws-pvcol button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
-  .ws-pv-tag { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; }
-  .ws-pvcol button svg.i { margin-top: -6px; }
+  /* Preview: the ghost at the top right; its tag says what it shows (3D beside a flat net, 2D beside a folded form). */
+  .ws-pv-tag { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; pointer-events: none; }
   .ws-col { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
-  /* Lift: a round toggle under the left toolbar (with Move or Rotate). */
+  /* Round controls under Brush and Fill: the colour (while drawing), the joystick (Move or Rotate), Select several. */
   .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
   .ws-lift[hidden] { display: none; }
   .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  /* The joystick: a small dark thumb cap in the middle of the round control; drag it, and it springs back on release. */
+  .ws-joy { position: relative; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
+  .ws-joy .joy-ring { position: absolute; inset: 9px; border-radius: 50%; border: 1px dashed rgba(250, 248, 240, 0.3); pointer-events: none; }
+  .ws-joy .joy-tick { position: absolute; width: 0; height: 0; border: 4px solid transparent; opacity: 0.6; pointer-events: none; }
+  .ws-joy .joy-tick.up { left: 50%; top: 2px; margin-left: -4px; border-top-width: 0; border-bottom-color: var(--washi); }
+  .ws-joy .joy-tick.down { left: 50%; bottom: 2px; margin-left: -4px; border-bottom-width: 0; border-top-color: var(--washi); }
+  .ws-joy .joy-tick.left { top: 50%; left: 2px; margin-top: -4px; border-left-width: 0; border-right-color: var(--washi); }
+  .ws-joy .joy-tick.right { top: 50%; right: 2px; margin-top: -4px; border-right-width: 0; border-left-color: var(--washi); }
+  .ws-joy .joy-cap { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 38% 32%, #4a4d5c 0, #23252f 45%, #111218 100%);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1.5px rgba(250, 248, 240, 0.35);
+    transition: transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1); }
+  .ws-joy.held { cursor: grabbing; box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.45); }
+  .ws-joy.held .joy-cap { transition: none; }
+  .ws-joy:focus-visible { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); }
+  @media (prefers-reduced-motion: reduce) { .ws-joy .joy-cap { transition: none; } }
   .ws-col button { min-width: 44px; min-height: 44px; padding: 0; position: relative; }
   .ws-col button svg.i { width: 22px; height: 22px; }
   .ws-col button.later, .ws-col button[aria-disabled="true"] { opacity: 0.42; }
@@ -629,9 +660,12 @@
   .fold-bar button { font-size: 13px; font-weight: 600; }
   body.ws.folding #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + var(--foldbar, 44px) + 22px); }
   @media (max-width: 640px) {
-    .ws-top .lbl, .ws-session .lbl { display: none; }
+    .ws-top .lbl { display: none; }
     .ws-top { left: calc(var(--gap) + 54px); transform: none; }
-    .ws-top button, .ws-session button { padding: 0; min-width: 38px; min-height: 38px; }
+    .ws-top button, .ws-ghostbar button { padding: 0; min-width: 38px; min-height: 38px; }
+    .ws-act-tag { left: 9px; }
+    #wsSessionBtn { min-height: 38px; min-width: 0; padding: 0 2px 0 6px; }
+    .ws-topright { gap: 4px; }
     .ws-name { max-width: 80px; font-size: 12px; }
     .ws-menubar { max-width: none; }
     .ws-name { display: none; }
@@ -643,6 +677,17 @@
     .ws-pickerpanel button { min-width: 0; }
     .ws-pop { right: calc(var(--gap) + 58px); }
     body.ws #toast { max-width: calc(100vw - 130px); font-size: 13px; }
+  }
+  /* the narrowest phones (320 px): slimmer top buttons so the row still fits */
+  @media (max-width: 359px) {
+    .ws-top { left: calc(var(--gap) + 52px); }
+    .ws-top button, .ws-ghostbar button { min-width: 34px; }
+    .ws-act-tag { left: 7px; }
+    #wsSessionBtn { padding: 0 1px 0 4px; }
+    #wsSessionBtn .ws-chev { width: 10px; height: 10px; }
+    .ws-topright { right: 8px; gap: 3px; }
+    .ws-top { padding: 3px; gap: 1px; }
+    .ws-ghostbar, .ws-session { padding: 3px; }
   }
   @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel { animation: none; } }
 </style>
@@ -715,6 +760,7 @@
   <symbol id="a-refold" viewBox="0 0 24 24"><path d="M5 18 12 5l7 13Z"/><path d="M12 5v13"/></symbol>
   <symbol id="a-arrange" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
   <symbol id="a-alt" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+  <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5l-2.33-1.75-2.34 1.75L12 18.75l-2.33 1.75-2.34-1.75Z"/><path d="M9.6 10.6h.01M14.4 10.6h.01" stroke-width="2.6"/></symbol>
   <symbol id="w-web" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8M12 17v3"/></symbol>
   <symbol id="w-ar" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M12 7l4.5 2.5v5L12 17l-4.5-2.5v-5Z"/></symbol>
 </svg>
@@ -811,16 +857,24 @@
 </div>
 
 <div class="glass ws-top" id="wsTop" role="toolbar" aria-label="Net">
-  <button type="button" id="wsUnfold" title="Unfold: lay every object flat as its net"><svg class="i"><use href="#a-unfold"/></svg><span class="lbl">Unfold</span></button>
-  <button type="button" id="wsRefold" title="Refold: fold every net that can close into its solid"><svg class="i"><use href="#a-refold"/></svg><span class="lbl">Refold</span></button>
+  <button type="button" id="wsUnfold" title="Unfold: lay every object flat as its 2D net"><svg class="i"><use href="#a-unfold"/></svg><span class="ws-act-tag" aria-hidden="true">2D</span><span class="lbl">Unfold</span></button>
+  <button type="button" id="wsRefold" title="Refold: fold every net that can close into its 3D solid"><svg class="i"><use href="#a-refold"/></svg><span class="ws-act-tag" aria-hidden="true">3D</span><span class="lbl">Refold</span></button>
   <button type="button" id="wsArrange" title="Arrange: lay the net out in order on the surface, for printing or SVG"><svg class="i"><use href="#a-arrange"/></svg><span class="lbl">Arrange</span></button>
   <button type="button" id="wsAlternate" title="Alternate: switch the net to another valid arrangement"><svg class="i"><use href="#a-alt"/></svg><span class="lbl">Alternate</span></button>
 </div>
 
-<div class="glass ws-session" id="wsSession" role="group" aria-label="Web, AR or VR">
-  <button type="button" data-session="web" aria-pressed="true" title="Web: this screen (phone or desktop)"><svg class="i"><use href="#w-web"/></svg><span class="lbl">Web</span></button>
-  <button type="button" data-session="ar" title="AR: show the object in augmented reality"><svg class="i"><use href="#w-ar"/></svg><span class="lbl">AR</span></button>
-  <button type="button" data-session="vr" title="VR: open on a connected VR headset"><svg class="i"><use href="#i-vr"/></svg><span class="lbl">VR</span></button>
+<div class="ws-topright" id="wsTopRight">
+  <div class="glass ws-ghostbar" id="wsGhostBar">
+    <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the ghost of each object beside it (the folded 3D form of a flat net, the 2D net of a folded form). The tool you are using stays on."><svg class="i"><use href="#i-ghost"/></svg><span class="ws-pv-tag" id="wsPreviewTag" aria-hidden="true"></span><span class="sr">Preview</span></button>
+  </div>
+  <div class="glass ws-session" id="wsSession" role="group" aria-label="View mode">
+    <button type="button" id="wsSessionBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsSessionMenu" title="View mode: Web (this screen). Tap to choose Web, AR or VR"><svg class="i" id="wsSessionIcon"><use href="#w-web"/></svg><svg class="i ws-chev" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr" id="wsSessionName">View mode: Web</span></button>
+  </div>
+</div>
+<div class="glass ws-menu ws-sessmenu pop" id="wsSessionMenu" role="menu" aria-label="View mode" hidden>
+  <button type="button" role="menuitemradio" aria-checked="true" data-session="web" title="Web: this screen (phone or desktop)"><svg class="i"><use href="#w-web"/></svg><span class="sm-name">Web</span><span class="sm-note">This screen</span><span class="sm-tick" aria-hidden="true">✓</span></button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-session="ar" title="AR: show the object in augmented reality"><svg class="i"><use href="#w-ar"/></svg><span class="sm-name">AR</span><span class="sm-note">Augmented reality</span><span class="sm-tick" aria-hidden="true">✓</span></button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-session="vr" title="VR: open on a connected VR headset"><svg class="i"><use href="#i-vr"/></svg><span class="sm-name">VR</span><span class="sm-note">VR headset</span><span class="sm-tick" aria-hidden="true">✓</span></button>
 </div>
 
 <div class="ws-hint" id="wsHint" role="status" aria-live="polite" hidden></div>
@@ -838,15 +892,12 @@
     <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
     <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
   </div>
+  <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
+  <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide: drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
+  <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
   <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
-  </div>
-  <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
-  <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
-  <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a form up or down without turning it (tap again to turn or slide it)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
-  <div class="glass ws-col ws-pvcol">
-    <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the companion view beside the model (the 3D form of a flat net, the 2D net of a folded form)"><svg class="i"><use href="#t-3d"/></svg><span class="ws-pv-tag" aria-hidden="true">2D·3D</span><span class="sr">Preview</span></button>
   </div>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
@@ -1267,9 +1318,9 @@
     <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
       <dt>The screen</dt>
-      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold, Refold, Arrange and Alternate. Top right: Web, AR and VR. Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, Undo and Redo, and Preview (2D·3D) at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
       <dt>Tools on and off</dt>
-      <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, Web, AR, VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off.</dd>
+      <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
       <dt>Messages</dt>
       <dd>No text appears over the workspace while you work. What a tool says (what it did, why it refused, what it is waiting for) goes to Info, on its <em>Latest action</em> line, and the Info button shows a yellow dot; a larger pulsing coral dot means something needs you (a refusal or a question). What you are pointing at still shows on the geometry: the chosen hinge, Delete's green target, the Mirror image (green fits, red is blocked), the edge and shape when adding.</dd>
       <dt>Moving the view</dt>
@@ -1277,13 +1328,13 @@
       <dt>Adding shapes and objects</dt>
       <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber is a seam of a folded form: release, then confirm with Open seam &amp; add (or press the same edge again). Red would overlap a face, so nothing is added. A shape on its own needs Loose in the bar at the bottom (or an empty table). 3D Objects go on the table, or flush on a matching face of a closed form. Done, Esc or the picker again stops adding; keys 1 and 2 start adding shapes or objects.</dd>
       <dt>Edit</dt>
-      <dd>Drag a corner or an edge; edges that can move now are drawn green. ⊕ under the left toolbar selects several corners and edges: tap to add or remove, drag one to move them all.</dd>
+      <dd>Drag a corner or an edge; edges that can move now are drawn green. ⊕ on the left (below Brush and Fill) selects several corners and edges: tap to add or remove, drag one to move them all.</dd>
       <dt>Fold</dt>
       <dd>Tap a panel to fold it about its hinge (with several hinges, choose one in the bar or tap near it); tap again to lay it flat, and again to fold it back to the same angle. Reverse turns it the other way; drag for any angle. On a closed or partly opened 3D form, each tap swings a face outward toward its net, so face after face you reach a flat net. A face that cannot open yet stays put: what is in the way is red, and the face to open first is green. Edges that meet snap together; drag a snapped panel about 15° away to open it again. Each tap is one Undo step.</dd>
       <dt>Delete</dt>
       <dd>The first tap shows the target in green (a panel of a flat net, one solid of a joined group, or the whole form); a second tap on the green target deletes it. A tap anywhere else deletes nothing.</dd>
-      <dt>Move, Rotate and Lift</dt>
-      <dd>Move slides what you press. Rotate turns a folded form in any direction (a face within 10° of face down settles flat) and a flat net on the table. With either, the round ↕ under the left toolbar raises or lowers the form without turning it; tap ↕ again to go back. Each drag is one Undo step.</dd>
+      <dt>Move, Rotate and the joystick</dt>
+      <dd>Move slides what you press. Rotate turns a folded form in any direction (a face within 10° of face down settles flat) and a flat net on the table. With either, the round control below Brush and Fill becomes a joystick with a small dark cap: tap an object to select it, then drag the cap up to lift it, down to lower it, or sideways to slide it across the table. The further you push, the faster it goes, up to a gentle top speed, so a small push makes a fine adjustment. Let go and the cap springs back and the object stops at once. It never goes below the table or through another form. Each drag of the model, and each joystick gesture, is one Undo step. (Keyboard: focus the joystick and hold an arrow key.)</dd>
       <dt>Cut &amp; Join</dt>
       <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to detach it, and drag it to a matching face to join it face to face (green joins; red says what is in the way).</dd>
       <dt>Mirror</dt>
@@ -1291,11 +1342,11 @@
       <dt>Brush and Fill</dt>
       <dd>Brush draws tapered strokes on the face you start on; Fill fills a closed outline, or the face itself. Each keeps its own colour and opacity. While one is on, the round control shows its colour: tap it to open the colour picker (swatches, Hue and Shade sliders for any colour, and Opacity), or drag it up or down to set the opacity. A tap outside the picker or Esc closes it, keeps the colour and paints nothing. Below 100%, a fill makes the paper see-through. Each stroke or fill is one Undo step, and artwork stays on its face through folding and in exports.</dd>
       <dt>Preview</dt>
-      <dd>Preview (2D·3D) shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
+      <dd>The ghost at the top right turns Preview on and off; its small tag says what it shows (3D, 2D, or 2D·3D for both). Preview shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Tapping the ghost keeps Edit, Fold or Delete on. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
       <dt>Info and Error</dt>
       <dd>Info always opens at the top, on the geometry of the selection (or the whole workspace): objects, faces, edges, vertices and symmetry. Below are <em>Show face tags</em>, the optional activity (<em>Make another net for this cube</em>), <em>Details</em> and the <em>Latest action</em> line. A tap outside closes it. Error lists the layout issues (folds left, overlaps, warped panels); tap one to highlight it.</dd>
       <dt>Unfold, Refold, Arrange, Alternate</dt>
-      <dd>Unfold lays every object flat as its net, and Refold folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
+      <dd>Unfold (2D) lays every object flat as its net, and Refold (3D) folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
       <dt>Projects and Export</dt>
       <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) offers four files: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (.svg, full size in millimetres with cut and fold lines and your artwork), <em>3D model</em> (GLB in metres, or OBJ + MTL in millimetres in one .zip) and <em>View image</em> (.png, the object alone or with the scene). Choose one to see its options. A net is drawn only when everything is flat: if something is folded or the form is closed, Export says why and offers Unfold or Show on the net. In the Claude app, the app asks you to confirm each file, and a GLB model comes inside a .zip.</dd>
       <dt>AR and VR</dt>

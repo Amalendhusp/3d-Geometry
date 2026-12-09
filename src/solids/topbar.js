@@ -1,16 +1,18 @@
 // The top bar puts the active tool down.
 //
 //  - Any action in the top bar (☰ and its menu, Unfold, Refold, Arrange,
-//    Alternate, Web / AR / VR) first turns off whichever left or right tool
-//    is on: adding 2D Shapes or 3D Objects (and its catalogue), Brush or
-//    Fill, Lift, Select several, and Edit, Fold, Delete, Move, Rotate,
-//    Cut & Join or Mirror. Its button is no longer highlighted, and the tool
-//    stays off until it is chosen again.
+//    Alternate, the view-mode button and its Web / AR / VR menu) first turns
+//    off whichever left or right tool is on: adding 2D Shapes or 3D Objects
+//    (and its catalogue), Brush or Fill, the joystick, Select several, and
+//    Edit, Fold, Delete, Move, Rotate, Cut & Join or Mirror. Its button is no
+//    longer highlighted, and the tool stays off until it is chosen again.
 //  - Anything not yet done is dropped, not completed: a drag in progress, a
 //    piece waiting to be placed, the green Delete target, Mirror's image, a
 //    hinge being chosen in Fold.
 //  - Preview is a view, not a tool: it stays as it is (Unfold, Refold,
-//    Arrange and Alternate turn it off themselves, see pvrules.js).
+//    Arrange and Alternate turn it off themselves, see pvrules.js). Its ghost
+//    button, at the top right, is not one of these actions: a tap shows or
+//    hides the Preview and leaves Edit, Fold or Delete on.
 
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
 
@@ -51,7 +53,7 @@ W.toolsOff = function () {
 if (typeof document !== 'undefined') {
   // (before the button's own action, so that action starts with no tool on)
   document.addEventListener('click', (e) => {
-    const b = e.target && e.target.closest && e.target.closest('#wsMenuBar button, #wsMenu button, #wsTop button, #wsSession button');
+    const b = e.target && e.target.closest && e.target.closest('#wsMenuBar button, #wsMenu button, #wsTop button, #wsSession button, #wsSessionMenu button');
     if (!b || b.disabled) return;
     const ws = window.app && window.app.solids;
     if (!ws || window.app.space !== 'solids' || !document.body.classList.contains('ws')) return;

@@ -24,7 +24,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const MODE_TOOLS = {
   // (group: the right toolbar's two groups, Edit · Fold · Delete and Move ·
-  // Rotate · Cut & Join · Mirror; Preview is its own toggle under the left toolbar)
+  // Rotate · Cut & Join · Mirror; Preview is its own ghost toggle at the top right)
   shape: [
     { key: 'modify', group: 1, name: 'Edit', tip: 'Tap an edge between two faces to switch it between hinge and cut; drag a corner to change its angle, or an edge to make the face deeper or narrower (flat or folded; it stops at the last valid position)' },
     { key: 'fold', group: 1, name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },

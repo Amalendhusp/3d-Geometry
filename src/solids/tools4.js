@@ -1,6 +1,6 @@
 // More editing tools.
 //  - Several corners and edges at once (Modify in Solid, Edit in Shape): the
-//    round ⊕ toggle under the left toolbar. With it on, a tap adds a corner
+//    round ⊕ toggle on the left, below Brush and Fill. With it on, a tap adds a corner
 //    or an edge to the selection (or takes it out); dragging any selected one
 //    moves them all by the same amount, with the usual checks (faces stay
 //    flat, it stops at the last valid position). A tap on empty space clears

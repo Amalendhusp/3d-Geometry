@@ -8,10 +8,9 @@
 //    and on release a face that is within 10° of face down settles flat.
 //  - A flat net turns in its own plane, about the vertical through its
 //    middle, as before.
-// Lift (the round ↕ under the left toolbar, with Move or Rotate): a drag on
-// a form raises or lowers it without turning it, never below the table and
-// never through another form. Tap ↕ again to go back to turning (Rotate) or
-// sliding at that height (Move).
+// Lift: with Move or Rotate, the joystick on the left lifts, lowers and
+// slides the selected form (joystick.js); a drag on the form itself always
+// moves or turns it. (The ↕ toggle of earlier builds is retired.)
 //
 // Only the form pressed moves; the camera holds still during the drag.
 // Hinges, seams and fold
@@ -25,8 +24,8 @@ const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
 
 for (const t of MODE_TOOLS.shape) {
-  if (t.key === 'rotate') t.tip = 'Drag a folded form to turn it in any direction (a flat net turns on the table); ↕ under the left toolbar lifts it instead. Its hinges, seams and folds stay';
-  if (t.key === 'move') t.tip = 'Drag a shape, a net or a folded object to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge. ↕ under the left toolbar lifts it instead';
+  if (t.key === 'rotate') t.tip = 'Drag a folded form to turn it in any direction (a flat net turns on the table); the joystick on the left lifts, lowers or slides it. Its hinges, seams and folds stay';
+  if (t.key === 'move') t.tip = 'Drag a shape, a net or a folded object to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge. The joystick on the left lifts, lowers or slides it';
 }
 
 // A form whose faces all lie in one level plane (a net on the table, or
@@ -139,7 +138,7 @@ T.beginFreeTurn = function (ptr, hit) {
     end: () => {
       reset();
       if (!started || turnOf() < 0.05) {
-        if (!started) ws.app.toast(`Drag across the ${ws.objectText(comp)} to turn it in any direction. ↕ under the left toolbar lifts it instead.`, 4500);
+        if (!started) ws.app.toast(`Drag across the ${ws.objectText(comp)} to turn it in any direction. The joystick on the left lifts, lowers or slides it.`, 4500);
         ws.refreshStyles();
         return;
       }

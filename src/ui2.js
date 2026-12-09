@@ -73,7 +73,35 @@ export class WorkspaceUI {
       const pk = $('#wsPickerPanel');
       if (!pk.hidden && !pk.contains(e.target) && !['#wsPicker', '#wsPickerMore', '#wsPicker3d', '#wsPicker3dMore'].some((q) => $(q).contains(e.target))) this.closePicker();
     }, true);
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setMenu(false); this.closePicker(); } });
+    // View mode (top right): one small button, the current mode's icon and an
+    // arrow; a tap opens Web, AR and VR, the current one ticked. A choice, a
+    // tap outside (which does nothing else on the model) or Esc closes it.
+    const smenu = $('#wsSessionMenu'), sbtn = $('#wsSessionBtn');
+    const setSess = (open) => { smenu.hidden = !open; sbtn.setAttribute('aria-expanded', String(open)); };
+    sbtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSess(smenu.hidden);
+      // (from the keyboard, the current mode takes the focus)
+      if (!smenu.hidden && e.detail === 0) (smenu.querySelector('[aria-checked="true"]') || smenu.querySelector('button'))?.focus();
+      this.render();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (smenu.hidden || smenu.contains(e.target) || sbtn.contains(e.target)) return;
+      setSess(false);
+      if (e.target === app.renderer?.domElement) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    smenu.addEventListener('keydown', (e) => {
+      const items = [...smenu.querySelectorAll('button')];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
+      else if (e.key === 'Tab') setSess(false);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      setMenu(false); this.closePicker();
+      if (!smenu.hidden) { setSess(false); sbtn.focus(); }
+    });
     const item = (sel, fn) => on(sel, () => { setMenu(false); fn(); });
     const sui = app.solidsUI;
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
@@ -103,9 +131,10 @@ export class WorkspaceUI {
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
     on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
     on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
-    // Web / AR / VR
+    // Web / AR / VR (the choices in the view-mode menu; each closes it)
     $$('[data-session]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.session;
+      setSess(false);
       if (k === 'web') { const s = app.renderer.xr.getSession?.(); if (s) s.end(); return; }
       const sup = app.xrSupport || {};
       if (k === 'ar' && !sup.ar) { app.toast('AR needs a browser and device with WebXR augmented reality (for example Chrome on an ARCore Android phone).', 5000); return; }
@@ -139,13 +168,15 @@ export class WorkspaceUI {
     // Brush and Fill (left), and the round colour control while drawing
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
-    on('#wsLift', () => ws.setLift(!ws.liftOn));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
     this.initInk();
+    this.initJoy();
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
+    // Preview: the ghost at the top right. A view toggle only: Edit, Fold or
+    // Delete (and what each is in the middle of) stay as they are.
+    on('#wsPreview', () => ws.togglePreview());
     // Right: Info and Error
-    on('#wsPreview', () => ws.setModeTool('preview'));
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
     // A tap anywhere outside Info (or Errors) closes it. A tap on the model
     // only closes it (it does not also select or change anything there); a
@@ -226,6 +257,91 @@ export class WorkspaceUI {
       if (e.target === app.renderer?.domElement) { e.stopPropagation(); e.preventDefault(); }
     }, true);
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { this.closeInkPop(); box.focus?.(); } });
+  }
+
+  // The joystick (with Move or Rotate): a small dark thumb cap in the middle
+  // of the round control under Brush and Fill. Drag it up to lift the
+  // selected object, down to lower it, sideways to slide it across the table.
+  // The push sets the speed (a small push is a fine step; full deflection,
+  // 34 px of travel, is the top speed). On release the cap springs back and
+  // the object stops where it is: one Undo step per drag. Keyboard: with it
+  // focused, an arrow key held pushes it halfway that way.
+  initJoy() {
+    const ws = this.ws;
+    const box = $('#wsJoy'), cap = box.querySelector('.joy-cap');
+    const FULL = 34, SHOW = 13;
+    let held = null;
+    const keys = new Set();
+    const show = (x, y) => { cap.style.transform = x || y ? `translate(${(x * SHOW).toFixed(1)}px, ${(-y * SHOW).toFixed(1)}px)` : ''; };
+    const reset = () => { held = null; keys.clear(); box.classList.remove('held'); show(0, 0); };
+    const release = () => { if (!held) return; reset(); ws.joyEnd?.(); };
+    // (the gesture was dropped elsewhere: the tool put down, Esc, the top bar)
+    this.joyRelease = reset;
+    const begin = (h) => {
+      if (held || !ws.joyStart?.()) return false;
+      held = h;
+      box.classList.add('held');
+      return true;
+    };
+    box.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      if (!begin({ id: e.pointerId, x0: e.clientX, y0: e.clientY })) return;
+      try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      e.preventDefault();
+      let x = (e.clientX - held.x0) / FULL, y = -(e.clientY - held.y0) / FULL;
+      const r = Math.hypot(x, y);
+      if (r > 1) { x /= r; y /= r; }
+      show(x, y);
+      ws.joySet(x, y);
+    });
+    const up = (e) => { if (held && e.pointerId === held.id) release(); };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+    box.addEventListener('lostpointercapture', up);
+    box.addEventListener('contextmenu', (e) => e.preventDefault());
+    const DIR = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    const keyPush = () => {
+      let x = 0, y = 0;
+      for (const k of keys) { x += DIR[k][0] * 0.5; y += DIR[k][1] * 0.5; }
+      show(x, y);
+      ws.joySet(x, y);
+    };
+    box.addEventListener('keydown', (e) => {
+      if (!DIR[e.key]) return;
+      e.preventDefault();
+      if (!held && !begin({ id: 'keys' })) return;
+      if (held.id !== 'keys' || keys.has(e.key)) return;
+      keys.add(e.key);
+      keyPush();
+    });
+    box.addEventListener('keyup', (e) => {
+      if (!DIR[e.key] || held?.id !== 'keys') return;
+      keys.delete(e.key);
+      if (keys.size) keyPush(); else release();
+    });
+    box.addEventListener('blur', () => { if (held?.id === 'keys') release(); });
+  }
+
+  // What the ghost shows now: 3D beside a flat net, 2D beside a folded form
+  // (2D·3D when there are both, or nothing on the table yet).
+  ghostTag() {
+    const ws = this.ws;
+    const key = `${ws.state.mode}|${ws.meshVersion || 0}|${ws.changes || 0}|${ws.history.length}|${ws.anim ? ws.anim.label || 'a' : ''}`;
+    if (this.ghostKey === key) return this.ghostText;
+    let kinds = new Set();
+    try {
+      for (const comp of ws.shell.pieces()) {
+        const k = ws.previewKindFor(comp, false);
+        kinds.add(k === '2d' ? '2D' : '3D');
+      }
+    } catch { kinds = new Set(); }
+    this.ghostKey = key;
+    this.ghostText = kinds.size === 1 ? [...kinds][0] : '2D·3D';
+    return this.ghostText;
   }
 
   buildInkPop() {
@@ -559,13 +675,21 @@ export class WorkspaceUI {
     if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; $('#wsName').append(s); }
     $$('[data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
     $$('[data-env]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.env === (app.environments ? app.environments.current : 'studio'))));
-    // Session
+    // View mode: the button shows the current one; the menu ticks it
     const pres = app.renderer.xr.isPresenting;
-    $$('[data-session]').forEach((b) => {
-      const k = b.dataset.session;
-      b.setAttribute('aria-pressed', String(k === 'web' ? !pres : false));
-      b.classList.toggle('unavailable', (k === 'vr' && !app.xrSupport?.vr) || (k === 'ar' && !app.xrSupport?.ar));
-    });
+    {
+      const cur = !pres ? 'web' : app.state.xr === 'immersive-ar' ? 'ar' : 'vr';
+      const MODES = { web: ['#w-web', 'Web', 'this screen'], ar: ['#w-ar', 'AR', 'augmented reality'], vr: ['#i-vr', 'VR', 'VR headset'] };
+      const [icon, name, note] = MODES[cur];
+      $('#wsSessionIcon use').setAttribute('href', icon);
+      $('#wsSessionName').textContent = `View mode: ${name}`;
+      $('#wsSessionBtn').title = `View mode: ${name} (${note}). Tap to choose Web, AR or VR`;
+      $$('[data-session]').forEach((b) => {
+        const k = b.dataset.session;
+        b.setAttribute('aria-checked', String(k === cur));
+        b.classList.toggle('unavailable', (k === 'vr' && !app.xrSupport?.vr) || (k === 'ar' && !app.xrSupport?.ar));
+      });
+    }
     // Pickers
     const placingKind = ws.placing ? ws.placing.kind : null;
     {
@@ -607,12 +731,18 @@ export class WorkspaceUI {
     }
     this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
-    { const lb = $('#wsLift'); const ok = !!ws.liftApplies?.(); if (!ok && ws.liftOn) ws.liftOn = false; lb.hidden = !ok; lb.setAttribute('aria-pressed', String(!!ws.liftOn)); }
+    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
     // Tools: Edit · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
-    // (Preview is one toggle under the left toolbar, for the 2D and 3D views.)
-    { const pb = $('#wsPreview'); if (pb) pb.setAttribute('aria-pressed', String(!!ws.previewIsOn?.())); }
+    // (Preview is the ghost at the top right; its tag says what it shows.)
+    {
+      const pb = $('#wsPreview'), on = !!ws.previewIsOn?.(), tag = this.ghostTag();
+      pb.setAttribute('aria-pressed', String(on));
+      const tg = $('#wsPreviewTag');
+      if (tg.textContent !== tag) tg.textContent = tag;
+      pb.setAttribute('aria-label', `Preview (${tag === '2D·3D' ? '2D and 3D' : tag})${on ? ', on' : ''}`);
+    }
     const sig = `one|${ws.state.mtool}`;
     const boxes = [$('#wsTools'), $('#wsTools2')];
     if (boxes[0].dataset.sig !== sig) {

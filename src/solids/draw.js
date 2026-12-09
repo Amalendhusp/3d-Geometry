@@ -3,7 +3,7 @@ import { ART_WIDTHS } from './art.js';
 
 // Drawing: Brush and Fill, two buttons on the left (in every view of the
 // workspace). Each keeps its own colour and opacity: Brush starts black,
-// Fill white, both at 100%. The round control under the left toolbar shows
+// Fill white, both at 100%. The round control below Brush and Fill shows
 // the active tool's colour: tap it to choose a colour in the system's colour
 // picker, or drag it up or down to set the opacity of the next stroke or fill.
 //
