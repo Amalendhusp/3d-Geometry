@@ -119,9 +119,9 @@ const remember = (ws, items) => {
   const m = new Map();
   for (const it of items) it.polys.forEach((w, j) => { if (it.ids && it.ids[j] !== undefined) m.set(it.ids[j], { kind: it.kind, scale: it.scale, verts: w.map((v) => v.clone()) }); });
   ws.pvPrev = m;
-  const off = ws.pvOffsetFor ? ws.pvOffsetFor() : null;
-  ws.pvPrevOff = off ? off.toArray().join(',') : '';
-  ws.pvPrevOffV = off ? off.clone() : null;
+  // each preview's offset as drawn (see pvOffsetFor in pvlink.js)
+  ws.pvPrevOffs = new Map();
+  if (ws.pvOffsets) for (const [key, v] of ws.pvOffsets) ws.pvPrevOffs.set(key, v.clone());
   ws.pvPrevKey = ws.pvKindCur || '';
 };
 
@@ -141,12 +141,16 @@ W.pvAnchor = function (L) {
   if (!prev || !prev.size || L.live) return;
   // (other previews than last time: they are laid out afresh)
   if ((this.pvKindCur || '') !== (this.pvPrevKey || '')) return;
-  // While the preview is dragged, its faces keep their places relative to
-  // one another (the same turn and scale), moved by the drag.
-  const offV = this.pvOffsetFor ? this.pvOffsetFor() : null;
-  const shift = offV && this.pvPrevOffV ? offV.clone().sub(this.pvPrevOffV) : new THREE.Vector3();
-  shift.y = 0;
-  const dragged = shift.lengthSq() > 0;
+  // While a preview is dragged, its faces keep their places relative to
+  // one another (the same turn and scale), moved by the drag; the others
+  // stay where they were.
+  const shiftOf = (it) => {
+    const key = this.pvGroupKey ? this.pvGroupKey(it) : '';
+    const off = this.pvOffsets && this.pvOffsets.get(key), prev = this.pvPrevOffs && this.pvPrevOffs.get(key);
+    const d = off && prev ? off.clone().sub(prev) : new THREE.Vector3();
+    d.y = 0;
+    return { d, mine: !!(off && off.lengthSq() > 0) };
+  };
   const mb = new THREE.Box3();
   for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
   const gap = this.edgeLen * 0.25;
@@ -155,6 +159,8 @@ W.pvAnchor = function (L) {
   for (const it of L.items) {
     const common = it.ids.map((id, j) => [id, j]).filter(([id]) => prev.has(id) && prev.get(id).kind === it.kind);
     if (!common.length) continue;
+    const { d: shift, mine } = shiftOf(it);
+    const dragged = shift.lengthSq() > 0;
     for (const id of it.ids) if (!prev.has(id)) fresh.add(id);
     // the scale it had
     const s0 = prev.get(common[0][0]).scale;
@@ -181,8 +187,8 @@ W.pvAnchor = function (L) {
     if (!best) continue;
     for (const w of polys) for (const v of w) v.applyMatrix4(best.m);
     // never over the model: if it would be, it moves out to the side it is on, as a whole
-    // (a preview you are dragging goes where you take it)
-    if (foot && !dragged) {
+    // (a preview you moved goes where you take it, and stays there)
+    if (foot && !dragged && !mine) {
       const bb = new THREE.Box3().setFromPoints(polys.flat());
       if (bb.max.x > foot.x0 && bb.min.x < foot.x1 && bb.max.z > foot.z0 && bb.min.z < foot.z1) {
         const d = this.pvSide === 'back' ? new THREE.Vector3(0, 0, foot.z0 - bb.max.z) : new THREE.Vector3(foot.x1 - bb.min.x, 0, 0);

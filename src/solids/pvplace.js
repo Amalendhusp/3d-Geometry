@@ -1,9 +1,13 @@
 // Moving a preview, whatever tool is chosen.
 //
 //  - One finger (or the mouse) on a preview, with nothing of the model in
-//    front of it, picks the preview up: dragging it moves only the preview,
-//    at the same scale and turned the same way. The flat net and the folded
-//    form each keep their own place (see pvKindKey in pvlink.js).
+//    front of it, picks that object's preview up: dragging it moves only
+//    that preview (all the pieces of its net together), at the same scale
+//    and turned the same way, and the same preview stays under the finger
+//    even where it passes over another. The other previews and the models
+//    stay where they are; previews may overlap (where they do, the one moved
+//    last is on top). An object's flat net and its folded form each keep
+//    their own place (see pvOffsetFor in pvlink.js).
 //  - A tap on a preview (no drag) does what a tap there did before: the
 //    chosen tool's tap, which lights the face on both.
 //  - This runs before every tool's own press, so Mirror, Fold, Cut & Join and
