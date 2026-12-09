@@ -37,6 +37,7 @@ import './solids/pvsteady.js';
 import './solids/pvrules.js';
 import './solids/seethrough.js';
 import './solids/netcube.js';
+import './solids/pvplace.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, briefOf } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -238,13 +239,31 @@ class App {
   layoutTable() {
     const ext = this.space === 'solids' && this.solids ? this.solids.extent() : null;
     const W = ext ?? this.paper.W, H = ext ?? this.paper.H;
-    const tw = Math.max(1.0, W + 0.45), td = Math.max(0.7, H + 0.35);
+    let tw = Math.max(1.0, W + 0.45), td = Math.max(0.7, H + 0.35);
+    let mw = Math.min(tw - 0.06, Math.max(W, H) + 0.16), md = Math.min(td - 0.06, Math.max(W, H) + 0.12), mcx = 0, mcz = 0;
+    // Solids: the mat covers the model and everything shown beside it (a
+    // preview is always at actual size, so it may need more room): the mat's
+    // usual square for the model, grown to take in the rest. Its edges sit on
+    // whole 5 cm, so the 1 cm grid stays exact and lines up with the table;
+    // the table grows to hold the mat.
+    const R = this.space === 'solids' && this.solids?.workRect ? this.solids.workRect() : null;
+    if (R && !R.all.isEmpty()) {
+      const ms = (R.model.isEmpty() ? R.all : R.model).getSize(new THREE.Vector3());
+      const S = Math.max(ms.x, ms.y, ms.z) + 0.24;
+      let x0 = -(S + 0.16) / 2, x1 = (S + 0.16) / 2, z0 = -(S + 0.12) / 2, z1 = (S + 0.12) / 2;
+      const b = R.all;
+      x0 = Math.min(x0, b.min.x - 0.1); x1 = Math.max(x1, b.max.x + 0.1);
+      z0 = Math.min(z0, b.min.z - 0.08); z1 = Math.max(z1, b.max.z + 0.08);
+      const X0 = Math.floor(x0 * 20 + 1e-9), X1 = Math.ceil(x1 * 20 - 1e-9), Z0 = Math.floor(z0 * 20 + 1e-9), Z1 = Math.ceil(z1 * 20 - 1e-9);
+      mw = (X1 - X0) / 20; md = (Z1 - Z0) / 20; mcx = (X0 + X1) / 40; mcz = (Z0 + Z1) / 40;
+      tw = Math.max(tw, 2 * Math.max(-X0, X1) / 20 + 0.12);
+      td = Math.max(td, 2 * Math.max(-Z0, Z1) / 20 + 0.12);
+    }
     this.tableSize = { tw, td };
     this.tableTopMesh.scale.set(tw, 1, td);
     this.tableTopMesh.position.set(0, -0.02, 0);
     this.legPos = [[-(tw / 2 - 0.06), -(td / 2 - 0.06)], [tw / 2 - 0.06, -(td / 2 - 0.06)], [-(tw / 2 - 0.06), td / 2 - 0.06], [tw / 2 - 0.06, td / 2 - 0.06]];
-    const mw = Math.min(tw - 0.06, Math.max(W, H) + 0.16), md = Math.min(td - 0.06, Math.max(W, H) + 0.12);
-    this.matBase = { mw, md };
+    this.matBase = { mw, md, cx: mcx, cz: mcz };
     this.layoutMat();
 
     const sc = this.sun.shadow.camera;
@@ -329,7 +348,7 @@ class App {
       this.mat.material.needsUpdate = true;
     }
     this.mat.scale.set(mw, md, 1);
-    this.mat.position.set(o ? o.cx : 0, 0.0005, o ? o.cz : 0);
+    this.mat.position.set(o ? o.cx : b.cx || 0, 0.0005, o ? o.cz : b.cz || 0);
   }
 
   setMatArea(rect) {

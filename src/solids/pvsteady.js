@@ -121,6 +121,8 @@ const remember = (ws, items) => {
   ws.pvPrev = m;
   const off = ws.pvOffsetFor ? ws.pvOffsetFor() : null;
   ws.pvPrevOff = off ? off.toArray().join(',') : '';
+  ws.pvPrevOffV = off ? off.clone() : null;
+  ws.pvPrevKey = ws.pvKindCur || '';
 };
 
 // The turn about the vertical and the shift that take `a` (verts) onto `b`, if any.
@@ -137,9 +139,14 @@ const yawFit = (a, b, tol) => {
 W.pvAnchor = function (L) {
   const prev = this.pvPrev;
   if (!prev || !prev.size || L.live) return;
-  // (not while the preview is being dragged to a new place)
-  const off = this.pvOffsetFor ? this.pvOffsetFor().toArray().join(',') : '';
-  if (off !== this.pvPrevOff) return;
+  // (other previews than last time: they are laid out afresh)
+  if ((this.pvKindCur || '') !== (this.pvPrevKey || '')) return;
+  // While the preview is dragged, its faces keep their places relative to
+  // one another (the same turn and scale), moved by the drag.
+  const offV = this.pvOffsetFor ? this.pvOffsetFor() : null;
+  const shift = offV && this.pvPrevOffV ? offV.clone().sub(this.pvPrevOffV) : new THREE.Vector3();
+  shift.y = 0;
+  const dragged = shift.lengthSq() > 0;
   const mb = new THREE.Box3();
   for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
   const gap = this.edgeLen * 0.25;
@@ -163,17 +170,19 @@ W.pvAnchor = function (L) {
     const tol = this.edgeLen * 2e-3 * s0;
     // the move that keeps the most faces where they were
     let best = null;
+    const target = (id) => { const b = prev.get(id).verts; return dragged ? b.map((v) => v.clone().add(shift)) : b; };
     for (const [id, j] of common) {
-      const m = yawFit(polys[j], prev.get(id).verts, tol);
+      const m = yawFit(polys[j], target(id), tol);
       if (!m) continue;
-      const n = common.filter(([id2, j2]) => { const b = prev.get(id2).verts, a = polys[j2]; return a.length === b.length && a.every((v, k) => v.clone().applyMatrix4(m).distanceTo(b[k]) < tol); }).length;
+      const n = common.filter(([id2, j2]) => { const b = target(id2), a = polys[j2]; return a.length === b.length && a.every((v, k) => v.clone().applyMatrix4(m).distanceTo(b[k]) < tol); }).length;
       if (!best || n > best.n) best = { m, n };
       if (best.n === common.length) break;
     }
     if (!best) continue;
     for (const w of polys) for (const v of w) v.applyMatrix4(best.m);
     // never over the model: if it would be, it moves out to the side it is on, as a whole
-    if (foot) {
+    // (a preview you are dragging goes where you take it)
+    if (foot && !dragged) {
       const bb = new THREE.Box3().setFromPoints(polys.flat());
       if (bb.max.x > foot.x0 && bb.min.x < foot.x1 && bb.max.z > foot.z0 && bb.min.z < foot.z1) {
         const d = this.pvSide === 'back' ? new THREE.Vector3(0, 0, foot.z0 - bb.max.z) : new THREE.Vector3(foot.x1 - bb.min.x, 0, 0);

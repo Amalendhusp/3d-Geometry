@@ -194,9 +194,9 @@ W.previewTableRect = function () {
 
 // Every object's counterpart, laid out in rows on the free part of the table
 // (the strip to the right of the model, or the one behind it, whichever is
-// larger). A form rests on the surface, a net lies on it. Previews that would
-// not fit are shown smaller (uniformly, labelled with the percentage), so
-// they are always on the table and in view; the model itself is never scaled.
+// larger). A form rests on the surface, a net lies on it. Previews are always
+// at the model's own scale (an edge is as long in the preview as on the
+// model); where they need more room the table and the mat grow.
 W.previewLayout = function () {
   const sh = this.shell;
   const comps = sh.pieces();
@@ -244,8 +244,8 @@ W.previewLayout = function () {
     reg = side === 'right' ? right : back;
     if (area(reg) < 0.01) reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
   } else reg = { x0: box.max.x + gap, x1: box.max.x + gap + 1, z1: box.max.z, z0: box.max.z - 1 };
-  const W0 = reg.x1 - reg.x0, D0 = reg.z1 - reg.z0;
-  // Rows at scale s; the largest s (down to 15%) that fits the region.
+  const W0 = reg.x1 - reg.x0;
+  // Rows of previews across the free region (wrapping when one is full).
   const rows = (s) => {
     let x = 0, z = 0, rd = 0, wmax = 0;
     const at = [];
@@ -257,8 +257,9 @@ W.previewLayout = function () {
     }
     return { at, depth: z + rd, width: wmax };
   };
-  let s = 1, lay = rows(1);
-  for (let i = 0; i < 16 && (lay.depth > D0 || lay.width > W0) && s > 0.15; i++) { s *= 0.88; lay = rows(s); }
+  // Always at actual size (1:1 with the model): the table and the mat grow
+  // to hold a preview that does not fit the free strip.
+  const s = 1, lay = rows(1);
   parts.forEach((p, i) => {
     const o = lay.at[i];
     const base = new THREE.Vector3(reg.x0 + o.x, 0, reg.z1 - o.z);

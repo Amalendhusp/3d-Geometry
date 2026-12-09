@@ -25,8 +25,17 @@ const $ = (s) => document.querySelector(s);
 
 // ------------------------------------------------------------ placement
 
-W.pvOffsetFor = function (kind = this.previewKindNow()) {
-  if (!this.pvOffset) this.pvOffset = { '2d': new THREE.Vector3(), '3d': new THREE.Vector3() };
+// Which previews are up: '2d' (flat nets), '3d' (folded forms; a form that
+// is moving counts as one) or both ('2d+3d'). Each such set keeps its own
+// place, so a flat net and a folded form can each be dragged where you like.
+W.pvKindKey = function (items) {
+  const ks = new Set();
+  for (const it of items || []) ks.add(it.kind === '2d' ? '2d' : '3d');
+  return ks.size ? [...ks].sort().join('+') : this.previewKindNow();
+};
+W.pvOffsetFor = function (kind = this.pvKindCur || this.previewKindNow()) {
+  if (!this.pvOffset) this.pvOffset = {};
+  if (!this.pvOffset[kind]) this.pvOffset[kind] = new THREE.Vector3();
   return this.pvOffset[kind];
 };
 
@@ -76,7 +85,8 @@ W.pvAltPolys = function (r, i) {
 const layout0 = W.previewLayout;
 W.previewLayout = function () {
   const L = layout0.call(this);
-  const off = this.pvOffsetFor();
+  this.pvKindCur = this.pvKindKey(L.items);
+  const off = this.pvOffsetFor(this.pvKindCur);
   if (off.lengthSq() > 0 && L.items.length) {
     // A preview that was moved sits at the same place relative to the model
     // (not to the table, whose size itself follows the preview): its corner
@@ -231,31 +241,39 @@ T.down = function (ptr, override) {
   return down0.call(this, ptr, override);
 };
 
-T.beginPreviewDrag = function (ptr, pv) {
+// opts.tap(q): what a press that never moved does (by default, light the face).
+T.beginPreviewDrag = function (ptr, pv, opts = {}) {
   const ws = this.ws;
-  const kind = ws.previewKindNow();
+  const kind = ws.pvKindKey(ws.pvItems);
+  ws.pvKindCur = kind;
   const off = ws.pvOffsetFor(kind);
   const word = (pv.item && pv.item.kind ? pv.item.kind : kind) === '2d' ? 'Net' : 'Form';
+  const size0 = (() => { const b = new THREE.Box3(); for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) b.expandByPoint(v); return b.getSize(new THREE.Vector3()); })();
+  const mb = new THREE.Box3();
+  for (const p of ws.shell.panels) for (const v of ws.shell.worldPoly(p)) mb.expandByPoint(v);
   // In the model-relative terms used above: where the preview is now.
   if (off.lengthSq() === 0) {
-    const mb = new THREE.Box3();
-    for (const p of ws.shell.panels) for (const v of ws.shell.worldPoly(p)) mb.expandByPoint(v);
     const ib = new THREE.Box3();
     for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
     if (!mb.isEmpty() && !ib.isEmpty()) off.set(ib.min.x - (mb.max.x + ws.edgeLen * 0.5), 0, ib.min.z - mb.min.z);
     if (off.lengthSq() === 0) off.set(1e-6, 0, 0);
+    // (the preview as drawn is at this offset: a drag moves it from there)
+    ws.pvPrevOffV = off.clone(); ws.pvPrevOff = off.toArray().join(','); ws.pvPrevKey = kind;
   }
   const off0 = off.clone();
-  const ref = { dist: 0, stick: true, y: 0 };
+  // (the point you hold stays under your finger: it slides on a level plane at its height)
+  const ref = { dist: 0, stick: true, y: pv.point ? Math.max(0, pv.point.y) : 0 };
   const p0 = this.surfacePoint(ptr, ref);
   if (!p0) return null;
   let moved = false;
   const limit = Math.max(0.004, ws.edgeLen * 0.06);
-  // The preview may go anywhere on the table (its centre kept on it).
-  const T0 = ws.previewTableRect();
+  // The preview may go anywhere near the model: the table and the mat grow
+  // to hold it (it is kept within reach, so it never wanders off).
   const box = new THREE.Box3();
   for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
   const c0 = box.getCenter(new THREE.Vector3()).sub(off0);   // the centre is (model anchor + offset + half size)
+  const reach = Math.max(0.6, ws.edgeLen * 4);
+  const T0 = mb.isEmpty() ? null : { minX: mb.min.x - reach - size0.x / 2, maxX: mb.max.x + reach + size0.x / 2, minZ: mb.min.z - reach - size0.z / 2, maxZ: mb.max.z + reach + size0.z / 2 };
   const apply = () => { ws.pvSig = ''; ws.previewRefresh(); };
   return {
     move: (p) => {
@@ -270,9 +288,9 @@ T.beginPreviewDrag = function (ptr, pv) {
       apply();
       ws.setTag(`${word} preview · moving`, ws.shellGroup.localToWorld(c0.clone().add(off).add(new THREE.Vector3(0, ws.edgeLen * 0.4, 0))));
     },
-    end: () => {
+    end: (q) => {
       ws.hideTag();
-      if (!moved) { ws.pvTapped(pv); return; }
+      if (!moved) { if (opts.tap) opts.tap(q); else ws.pvTapped(pv); return; }
       ws.app.toast(`${word} preview moved; it stays there while you work (it is read-only).`, 2500);
       ws.app.notify?.();
     },
