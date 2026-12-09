@@ -31,6 +31,16 @@ export function briefOf(msg) {
   return `${first.slice(0, cut).replace(/[,;:—\s]+$/, '')}…`;
 }
 
+// Whether a message needs the person's attention now (it shows over the
+// canvas as well as in Info): something refused or not possible, a question,
+// or the step to take next. Routine news ("Cube added.", "Undone.") does not.
+const ATTN_START = /^(Not |Nothing |No |None |Can't|Cannot|Can not|Couldn't|Could not|Only |Keep at least|Wait |Select |Tap |Touch |Choose |Lay the net|Refold all|Reset edits|More than two|Sizes must|Saving is blocked|AR needs|VR needs|WebXR is not|That |Unlock |Alternate needs|There is no|There are no|Too (many|few|small|large|big|close|far)|Blocked|Refused)/;
+const ATTN_ANY = /(would (pass through|overlap|collide|cross|intersect|hit|go (below|under|through|down|into))|cannot|can't|could not|couldn't|is not valid|isn't valid|not applied|not allowed|is blocked|blocked by|in the way|again to |tap it again|tap again|tap the green|needs (a|an|at least) |must |\bfirst[.!;,]|is locked|inside out|would close|free-form edits|: no |nothing (was|is) (added|changed|deleted|moved|turned)|\bis already\b|not possible|refused|failed|\berror\b)/i;
+export function needsAttention(msg) {
+  const s = String(msg ?? '').replace(/\s+/g, ' ').trim();
+  return ATTN_START.test(s) || ATTN_ANY.test(s);
+}
+
 export class WorkspaceUI {
   constructor(app) {
     this.app = app;
@@ -128,6 +138,18 @@ export class WorkspaceUI {
     // Right: Info and Error
     on('#wsPreview', () => ws.setModeTool('preview'));
     on('#wsInfoBtn', () => { this.drop = this.drop === 'info' ? null : 'info'; this.render(); app.layoutChanged?.(); });
+    // A tap anywhere outside Info (or Errors) closes it. A tap on the model
+    // only closes it (it does not also select or change anything there); a
+    // tap on another button closes it and does what that button does.
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.drop || app.renderer?.xr?.isPresenting) return;
+      const pop = $(this.drop === 'info' ? '#wsInfo' : '#wsErrors');
+      if (!pop || pop.hidden || pop.contains(e.target) || ['#wsInfoBtn', '#wsErrBtn'].some((q) => $(q)?.contains(e.target))) return;
+      this.drop = null;
+      this.render();
+      app.layoutChanged?.();
+      if (e.target === app.renderer?.domElement) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
     on('#wsErrBtn', () => { this.drop = this.drop === 'errors' ? null : 'errors'; this.render(); app.layoutChanged?.(); });
   }
 
@@ -241,6 +263,18 @@ export class WorkspaceUI {
 
   // A long message in full, for Info (newest first). The Info button shows a
   // dot until Info is opened.
+  // The latest action, for the line at the bottom of Info (its brief form;
+  // the full text is under Details, Latest messages).
+  noteAction(text) {
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    // (a tool or mode merely put away right after an action does not hide
+    // that action: "Cube added." stays the latest line when Done ends adding)
+    const minor = /^(Placement off|Tool put down|.{1,30} put away)\b/.test(t);
+    if (!(minor && this.latest && !this.latest.minor && Date.now() - this.latest.at < 15000)) this.latest = { text: briefOf(t), at: Date.now(), minor };
+    this.logDetail(t);
+  }
+
   logDetail(text) {
     const t = String(text ?? '').trim();
     if (!t) return;
@@ -490,7 +524,18 @@ export class WorkspaceUI {
     if (!ip.hidden) {
       const c = ws.infoCounts();
       const objs = ws.infoObjects();
-      ip.innerHTML = `<h3>Info</h3><div>${ws.infoText()}</div>${objs.length ? `<ul style="margin-top:6px">${objs.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}<div style="opacity:.75;margin-top:4px">${c.objects} object${c.objects === 1 ? '' : 's'} on the table</div>`;
+      // The basic geometry first: of the selected object, or of everything.
+      const g = ws.geoInfo ? ws.geoInfo() : { scope: 'workspace', objects: c.objects, faces: c.faces, edges: c.edges, vertices: c.vertices, symmetry: null };
+      const esc = (t) => String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+      const scope = g.scope === 'selected'
+        ? `${g.objects === 1 ? 'Selected object' : `Selected objects (${g.objects})`} · tap empty space on the table for the whole workspace`
+        : g.objects > 1 ? `Whole workspace: all ${g.objects} objects together · tap one to see it alone` : g.objects ? 'Whole workspace (one object)' : 'Whole workspace: empty';
+      const sy = g.symmetry;
+      const sym = !g.objects ? '—' : sy ? (sy.head ? `<b>${sy.head}</b>${sy.detail ? `<br><span style="opacity:.8">${sy.detail}</span>` : ''}` : sy.text) : 'tap one object to see its symmetry';
+      ip.innerHTML = `<h3>Info</h3><div class="ws-scope" id="wsInfoScope">${scope}</div>`
+        + `<dl class="ws-geo" id="wsInfoGeo"><dt>Objects</dt><dd data-k="objects">${g.objects}</dd><dt>Faces</dt><dd data-k="faces">${g.faces}</dd><dt>Edges</dt><dd data-k="edges">${g.edges}</dd><dt>Vertices</dt><dd data-k="vertices">${g.vertices}</dd><dt>Symmetry</dt><dd class="sym" data-k="symmetry">${sym}</dd></dl>`
+        + `<label class="ws-switch"><input type="checkbox" id="wsFaceTags"${ws.faceTags ? ' checked' : ''}> Show face tags <span class="hint">(P1, P2, …)</span></label>`;
+      $('#wsFaceTags').addEventListener('change', (e) => ws.setFaceTags?.(e.target.checked));
       this.unread = false;
       $('#wsInfoBtn').classList.remove('unread');
       // An activity to try (optional), then the technical reports under Details.
@@ -503,6 +548,13 @@ export class WorkspaceUI {
       ds.textContent = 'Details';
       det.appendChild(ds);
       det.addEventListener('toggle', () => { this.infoDetailsOpen = det.open; });
+      // Each object: what it is, its connections and the form it is in now.
+      {
+        const ob = document.createElement('div');
+        ob.id = 'wsInfoObjects';
+        ob.innerHTML = `<h3 style="margin-top:6px">Objects</h3><div style="font-size:12px;line-height:1.5">${esc(ws.infoText())} · ${c.objects} object${c.objects === 1 ? '' : 's'} on the table</div>${objs.length ? `<ul style="margin-top:4px;font-size:12px;line-height:1.45">${objs.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
+        det.appendChild(ob);
+      }
       // Latest messages: the full text of what the canvas showed briefly.
       if (this.details && this.details.length) {
         const mb = document.createElement('div');
@@ -645,6 +697,12 @@ export class WorkspaceUI {
         det.appendChild(box);
       }
       if (det.children.length > 1) ip.appendChild(det);
+      // The latest action, in one short line at the bottom.
+      const lt = document.createElement('div');
+      lt.className = 'ws-latest';
+      lt.id = 'wsInfoLatest';
+      lt.innerHTML = `<b>Latest:</b> ${this.latest ? esc(this.latest.text) : 'nothing yet'}`;
+      ip.appendChild(lt);
     }
     const ep = $('#wsErrors');
     ep.hidden = this.drop !== 'errors';

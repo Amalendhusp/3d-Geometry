@@ -398,7 +398,8 @@ W.quietly = function (fn) {
   this.lastQuiet = '';
   if (this.app.renderer?.xr?.isPresenting) return fn();
   const app = this.app, own = Object.prototype.hasOwnProperty.call(app, 'toast'), t = app.toast;
-  app.toast = (m) => { this.lastQuiet = m; };
+  // (it is still Info's latest line)
+  app.toast = (m) => { this.lastQuiet = m; app.ui2?.noteAction?.(m); };
   try { return fn(); } finally { if (own) app.toast = t; else delete app.toast; }
 };
 
