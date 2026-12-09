@@ -3690,18 +3690,17 @@ W.restoreSnapshot = function (snap) {
   restoreSnapshot0.call(this, snap);
 };
 
-// Feedback while dragging goes to a strip at the top of the screen, outside
-// the working area, instead of floating over the model. (In a headset it
-// stays beside the model, where the panel cannot be.) The fold tool's
-// running angle badge is not shown: the hinge it turns about stays
-// highlighted.
+// Feedback while dragging: on a phone or desktop no text floats over the
+// workspace (the geometry shows it: the slot outlined, the part in red where
+// it is blocked; what was refused is Info's latest line once you let go).
+// (In a headset it stays beside the model, where the panel cannot be.) The
+// fold tool's running angle badge is not shown: the hinge it turns about
+// stays highlighted.
 const setTag0 = W.setTag, hideTag0 = W.hideTag;
 W.setTag = function (text, world) {
   if (/^Fold · /.test(text)) return;
   this.tagText = text;
-  if (this.app.renderer?.xr?.isPresenting) { if (world) setTag0.call(this, text, world); return; }
-  const el = typeof document !== 'undefined' && document.getElementById('wsHint');
-  if (el) { el.textContent = text; el.hidden = false; }
+  if (this.app.renderer?.xr?.isPresenting) { if (world) setTag0.call(this, text, world); }
 };
 W.hideTag = function () {
   this.tagText = '';

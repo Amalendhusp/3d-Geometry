@@ -269,6 +269,21 @@
     -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--glass-strong); } }
+  /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
+     icons with a faint shadow so they read over the bright table and the darker scenery alike;
+     the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
+    -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+  }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+  }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
   .glass button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); font-weight: 700; }
@@ -476,19 +491,38 @@
   .ws-badge.bad { background: #d8452f; }
   /* Info has a message the canvas showed only briefly */
   #wsInfoBtn.unread::after { content: ''; position: absolute; right: 5px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--saffron); box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85); }
+  /* A message that needs you (something refused, a question): a ring on Info until it is opened */
+  #wsInfoBtn.attn::after { content: ''; position: absolute; right: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #ff8a5c; box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85); animation: attnPulse 1.4s ease-out 2; }
+  @keyframes attnPulse { 0% { box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85), 0 0 0 0 rgba(255, 138, 92, 0.8); } 100% { box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85), 0 0 0 12px rgba(255, 138, 92, 0); } }
+  @media (prefers-reduced-motion: reduce) { #wsInfoBtn.attn::after { animation: none; } }
+  /* No text floats over the workspace: what a tool says is Info's latest line;
+     the bars keep only their buttons (and the geometry its highlights). */
+  body.ws #wsHint, body.ws #foldText, body.ws #wsPlaceMsg, body.ws #wsPlaceName { display: none !important; }
   /* Brush and Fill (left): each shows its colour in a chip; the active one is saffron. */
   .ws-inkbtn .ink-chip { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; border-radius: 50%; pointer-events: none;
     background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 6px 6px;
     box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.6); }
   .ws-inkbtn[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: inset 0 0 0 2px rgba(20, 24, 44, 0.35); }
   /* The round control while drawing: its disc is the active tool's colour (over a check, so a lower
-     opacity shows); a native colour input covers it, so a tap opens the system's colour picker. */
+     opacity shows); a tap opens the app's own colour picker beside it. */
   .ws-ink { touch-action: none; position: relative; cursor: pointer; overflow: hidden; -webkit-tap-highlight-color: transparent; }
   .ws-ink .ink-disc { width: 42px; height: 42px; border-radius: 50%; pointer-events: none;
     background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 8px 8px;
     box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.55); }
-  .ws-ink .ink-pick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; touch-action: none; }
-  .ws-ink:focus-within { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); }
+  .ws-ink .ink-pick { display: none; }
+  .ws-ink:focus-visible, .ws-ink[aria-expanded="true"] { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); outline: none; }
+  /* The colour picker (the app's own): a grid of colours, a colour of your own, opacity. */
+  .ws-inkpop { position: fixed; z-index: 31; padding: 10px; width: max-content; max-width: calc(100vw - 16px); background: var(--glass-strong); }
+  .ws-inkpop .ink-grid { display: grid; grid-template-columns: repeat(6, 34px); gap: 6px; }
+  .ws-inkpop .ink-sw { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 9px; background: var(--sw) !important; border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+  .ws-inkpop .ink-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--saffron); }
+  .ws-inkpop .ink-mix { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--glass-edge); display: grid; gap: 6px; }
+  .ws-inkpop .ink-row { display: flex; align-items: center; gap: 8px; }
+  .ws-inkpop .ink-sls { flex: 1 1 auto; display: grid; gap: 4px; }
+  .ws-inkpop .ink-own { width: 46px; height: 46px; border-radius: 12px; flex: none; }
+  .ws-inkpop .ink-sl { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; font-size: 11.5px; color: var(--washi); opacity: 0.92; }
+  .ws-inkpop .ink-sl input { width: 100%; min-width: 0; margin: 0; height: 26px; accent-color: var(--saffron); }
+  .ws-inkpop .ink-sl.hue input { accent-color: hsl(var(--hue, 210), 78%, 55%); }
   .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
   .pv-alt[hidden] { display: none; }
   .pv-alt.docked { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: min(560px, calc(100vw - 24px)); }
@@ -565,6 +599,8 @@
   .ws-switch .hint { opacity: 0.7; }
   .ws-latest { position: sticky; bottom: 0; margin: 8px -12px 0; padding: 7px 12px 9px; background: rgb(30, 34, 62); border-top: 1px solid var(--glass-edge); border-radius: 0 0 15px 15px; font-size: 12px; line-height: 1.35; }
   .ws-latest b { opacity: 0.8; }
+  .ws-latest.attn { color: #ffc2a8; }
+  .ws-latest.attn b { color: #ff9a6c; opacity: 1; }
   .ws-pick { position: relative; }
   .ws-pick .ws-pick-tag { position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.7; line-height: 1; }
   body.ws #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); }
@@ -792,13 +828,14 @@
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
   </div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
-  <label class="glass ws-lift ws-ink" id="wsInk" hidden title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" aria-label="Brush colour"></label>
+  <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
   <button type="button" class="glass ws-lift" id="wsLift" aria-pressed="false" hidden title="Lift: drag a form up or down without turning it (tap again to turn or slide it)"><span aria-hidden="true">↕</span><span class="sr">Lift</span></button>
   <div class="glass ws-col ws-pvcol">
     <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the companion view beside the model (the 3D form of a flat net, the 2D net of a folded form)"><svg class="i"><use href="#t-3d"/></svg><span class="ws-pv-tag" aria-hidden="true">2D·3D</span><span class="sr">Preview</span></button>
   </div>
 </aside>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
+<div class="glass ws-inkpop pop" id="wsInkPop" hidden role="dialog" aria-label="Colour"></div>
 <div class="glass pv-alt mirror-bar fold-bar" id="foldBar" hidden role="group" aria-label="Fold">
   <span id="foldText" class="pv-alt-label">Fold</span>
   <span id="foldChoices" class="fold-choices"></span>

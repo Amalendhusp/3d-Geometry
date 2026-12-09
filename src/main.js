@@ -39,8 +39,11 @@ import './solids/seethrough.js';
 import './solids/netcube.js';
 import './solids/pvplace.js';
 import './solids/infogeo.js';
+import './solids/pvblue.js';
+import './solids/quiet.js';
+import './solids/topbar.js';
 import { SolidsUI } from './solids/ui.js';
-import { WorkspaceUI, briefOf, needsAttention } from './ui2.js';
+import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
@@ -102,7 +105,10 @@ class App {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
+    // The view can go below an object resting on the table (the tabletop
+    // fades while you look from underneath, see underView), but not below
+    // the floor.
+    this.controls.maxPolarAngle = Math.PI * 0.94;
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 6;
     // The wheel (and pinch) zooms toward the point under the pointer.
@@ -162,7 +168,7 @@ class App {
       e.preventDefault();
       this.glLost++;
       this.glDown = true;
-      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000);
+      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000, { urgent: true });
       this.notify?.();
     });
     r.domElement.addEventListener('webglcontextrestored', () => {
@@ -218,7 +224,7 @@ class App {
     this.tableTopMesh.castShadow = true;
     this.surface.add(this.tableTopMesh);
     this.legs = [];
-    const legMat = new THREE.MeshStandardMaterial({ color: '#2b2f45', roughness: 0.6, metalness: 0.2 });
+    const legMat = this.legMat = new THREE.MeshStandardMaterial({ color: '#2b2f45', roughness: 0.6, metalness: 0.2 });
     for (let k = 0; k < 4; k++) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1, 0.04), legMat);
       leg.castShadow = true;
@@ -601,19 +607,17 @@ class App {
 
   clearToast() { this.ui?.clearToast?.(); }
 
-  toast(msg, ms = 2600) {
+  toast(msg, ms = 2600, { urgent = false } = {}) {
     this.statusText = msg;
-    // In the workspace every message is Info's latest line (the full text
-    // under Details). Only one that needs you (something refused, a question,
-    // a step to take next) also shows briefly over the canvas; routine news
-    // ("Cube added.") does not.
+    // In the workspace no message floats over the canvas: every one is
+    // Info's latest line (the full text under Details). One that needs you
+    // (something refused, a question, a step to take next) also marks the
+    // Info button; the geometry shows the rest (the hinge in use, the green
+    // Delete target, Mirror's image).
     if (this.ui2 && document.body.classList.contains('ws') && !this.renderer?.xr?.isPresenting) {
-      this.ui2.noteAction(msg);
-      if (needsAttention(msg)) {
-        const b = briefOf(msg);
-        if (b !== String(msg).replace(/\s+/g, ' ').trim()) this.ui?.toast(`${b} ⓘ`, Math.min(ms, 5000));
-        else this.ui?.toast(msg, ms);
-      }
+      this.ui2.noteAction(msg, { attention: needsAttention(msg) });
+      // (only a problem with the page itself, such as the 3D view stopping, still shows over it)
+      if (urgent) this.ui?.toast(msg, ms);
       this.panel?.invalidate();
       return;
     }
@@ -1364,6 +1368,44 @@ class App {
     this.notify?.();
   }
 
+  // Orbiting below the table: the camera may go under an object on the
+  // table (no need to lift it) but stays above the floor: the lowest it can
+  // swing to depends on how far it is from the point it turns about.
+  floorLimit() {
+    const c = this.controls, t = c.target;
+    const d = this.camera.position.distanceTo(t);
+    if (!(d > 1e-6)) return;
+    const floor = (this.env?.position?.y || 0) + 0.06;
+    const cosMax = THREE.MathUtils.clamp((floor - t.y) / d, -1, 1);
+    // (on the paper sheet the view stays above the table)
+    c.maxPolarAngle = this.space === 'solids' ? Math.min(Math.PI * 0.94, Math.acos(cosMax)) : Math.PI * 0.49;
+  }
+
+  // Looking from below the tabletop: the tabletop, the cutting mat and the
+  // legs fade so the underside of what rests on them shows. Above it again,
+  // they come back. (Nothing moves: the object stays where it is.)
+  underView(dt) {
+    if (!this.surface || !this.tableTopMesh) return;
+    this.surface.updateWorldMatrix(true, false);
+    const top = new THREE.Vector3(0, 0, 0).applyMatrix4(this.surface.matrixWorld).y;
+    const below = this.camera.position.y < top - 0.002 && this.space === 'solids';
+    const want = below ? 0.16 : 1;
+    const cur = this.underFade ?? 1;
+    const next = Math.abs(want - cur) < 0.01 ? want : cur + (want - cur) * Math.min(1, dt * 10);
+    if (next === cur && (this.underFadeSet ?? 1) === next) return;
+    this.underFade = next;
+    this.underFadeSet = next;
+    this.underneath = below;
+    const mats = [this.wood, this.mat?.material, this.legMat].filter(Boolean);
+    for (const m of mats) {
+      const see = next < 0.999;
+      if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
+      m.opacity = next;
+      m.depthWrite = !see;
+    }
+    if (this.tableTopMesh) this.tableTopMesh.castShadow = next >= 0.999;
+  }
+
   tick() {
     const raw = this.clock.getDelta();
     const dt = Math.min(0.05, raw);
@@ -1381,7 +1423,7 @@ class App {
       }
     }
     if (xr) this.xrInput.update();
-    else { this.stepCamera(dt); this.controls.update(); }
+    else { this.stepCamera(dt); this.floorLimit(); this.controls.update(); this.underView(raw); }
     this.activeTools.update(dt);
     this.panel.update();
     this.paint.flush();

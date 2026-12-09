@@ -41,6 +41,15 @@ export function needsAttention(msg) {
   return ATTN_START.test(s) || ATTN_ANY.test(s);
 }
 
+// A colour from hue (degrees), saturation and lightness (percent), as #rrggbb.
+function hslHex(h, sPct, lPct) {
+  const s = sPct / 100, l = lPct / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return `#${[f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
 export class WorkspaceUI {
   constructor(app) {
     this.app = app;
@@ -156,27 +165,32 @@ export class WorkspaceUI {
   // ---------------------------------------------------------------- drawing
 
   // The round control while drawing: its disc is the active tool's colour
-  // (over a check, so a lower opacity shows). A native colour input covers
-  // it, so a tap opens the system's colour picker directly; the colour chosen
-  // is the active tool's (Brush and Fill each keep their own). A drag up or
-  // down sets the opacity of the next stroke or fill; the disc follows it.
+  // (over a check, so a lower opacity shows). A tap opens a small colour
+  // picker of the app's own beside it (the same on every phone and computer);
+  // a drag up or down sets the opacity of the next stroke or fill, and the
+  // disc follows it. The colour chosen is the active tool's (Brush and Fill
+  // each keep their own).
+  //
+  // The picker: a grid of colours (a tap takes one and closes it); Hue and
+  // Shade make a colour of your own, shown in the last swatch, which a tap
+  // takes; Opacity is the same as the drag. A tap anywhere outside closes it
+  // and changes nothing: not the colour, and nothing is painted where that
+  // tap lands. Esc closes it too.
   initInk() {
-    const ws = this.app.solids;
-    const box = $('#wsInk'), pick = $('#wsInkPick');
+    const ws = this.app.solids, app = this.app;
+    const box = $('#wsInk'), pick = $('#wsInkPick'), pop = $('#wsInkPop');
     const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
-    let drag = null, dragEnd = -1e9, forTool = null;
+    let drag = null, dragEnd = -1e9;
     const dragged = () => performance.now() - dragEnd < 450;
-    // a tap: the picker opens on the active tool's colour (the end of a drag opens nothing)
-    pick.addEventListener('click', (e) => {
-      if (drag?.moved || dragged()) { e.preventDefault(); e.stopPropagation(); return; }
-      const d = ws.state.draw;
-      if (!d || !d.on) { e.preventDefault(); return; }
-      forTool = d.tool;
-      if (pick.value !== d[forTool].c) pick.value = d[forTool].c;
-    });
-    const take = () => { const c = hex(pick.value); if (c && ws.state.draw) ws.setInk('c', c, forTool || ws.state.draw.tool); };
+    // (a colour set on the hidden input, as other code may do, is the active tool's)
+    const take = () => { const c = hex(pick.value); if (c && ws.state.draw) ws.setInk('c', c, ws.state.draw.tool); };
     pick.addEventListener('input', take);
-    pick.addEventListener('change', () => { take(); forTool = null; });
+    pick.addEventListener('change', take);
+    this.buildInkPop();
+    box.addEventListener('click', () => {
+      if (drag?.moved || dragged() || !ws.drawIsOn?.()) return;
+      if (pop.hidden) this.openInkPop(); else this.closeInkPop();
+    });
     // a drag up or down: opacity
     box.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -198,12 +212,115 @@ export class WorkspaceUI {
     };
     box.addEventListener('pointerup', end);
     box.addEventListener('pointercancel', end);
-    // keyboard: Enter or Space opens the picker (the input's own), the arrow keys step the opacity
-    pick.addEventListener('keydown', (e) => {
+    // keyboard: Enter or Space opens the picker, the arrow keys step the opacity
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (pop.hidden) this.openInkPop(); else this.closeInkPop(); return; }
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
       ws.setInk('o', ws.drawInk().o + (e.key === 'ArrowUp' ? 0.05 : -0.05));
     });
+    // A tap outside closes it, and does nothing else on the model.
+    document.addEventListener('pointerdown', (e) => {
+      if (pop.hidden || pop.contains(e.target) || box.contains(e.target)) return;
+      this.closeInkPop();
+      if (e.target === app.renderer?.domElement) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { this.closeInkPop(); box.focus?.(); } });
+  }
+
+  buildInkPop() {
+    const ws = this.app.solids, pop = $('#wsInkPop');
+    const COLOURS = [
+      '#202026', '#5b5f6e', '#9aa0ad', '#d4d7de', '#ffffff', '#8a5a3c',
+      '#d8452f', '#f0743e', '#f4a340', '#ffd23f', '#9cc63b', '#2f9e55',
+      '#1f9e89', '#2fa8d8', '#2f6fff', '#5a4fcf', '#9b4fd0', '#d038a0',
+      '#f6b3a8', '#ffd3a8', '#fff0a8', '#cfeec0', '#b8e6f2', '#d9c8f5',
+      '#7a1f17', '#8a4b12', '#6b5a10', '#1f5b2c', '#173f73', '#4a1f6b',
+    ];
+    const grid = document.createElement('div');
+    grid.className = 'ink-grid';
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', 'Colours');
+    for (const c of COLOURS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ink-sw';
+      b.dataset.inkColour = c;
+      b.style.setProperty('--sw', c);
+      b.setAttribute('aria-label', c);
+      b.title = c;
+      b.addEventListener('click', () => this.chooseInk(c));
+      grid.appendChild(b);
+    }
+    // a colour of your own
+    const mix = document.createElement('div');
+    mix.className = 'ink-mix';
+    const slider = (id, label, min, max, step) => {
+      const l = document.createElement('label');
+      l.className = 'ink-sl';
+      const t = document.createElement('span'); t.textContent = label;
+      const r = document.createElement('input');
+      r.type = 'range'; r.id = id; r.min = String(min); r.max = String(max); r.step = String(step);
+      l.append(t, r);
+      return { l, r };
+    };
+    const hue = slider('wsInkHue', 'Hue', 0, 359, 1), shade = slider('wsInkShade', 'Shade', 8, 92, 1), op = slider('wsInkOp', 'Opacity', 10, 100, 5);
+    const own = document.createElement('button');
+    own.type = 'button';
+    own.id = 'wsInkOwn';
+    own.className = 'ink-sw ink-own';
+    own.title = 'Use this colour';
+    const ownCol = () => hslHex(+hue.r.value, 78, +shade.r.value);
+    const sync = () => { const c = ownCol(); own.style.setProperty('--sw', c); own.setAttribute('aria-label', `Use ${c}`); hue.l.style.setProperty('--hue', hue.r.value); };
+    hue.r.addEventListener('input', sync);
+    shade.r.addEventListener('input', sync);
+    own.addEventListener('click', () => this.chooseInk(ownCol()));
+    op.r.addEventListener('input', () => ws.setInk('o', +op.r.value / 100));
+    hue.l.classList.add('hue');
+    const row = document.createElement('div');
+    row.className = 'ink-row';
+    const sls = document.createElement('div');
+    sls.className = 'ink-sls';
+    sls.append(hue.l, shade.l);
+    row.append(sls, own);
+    mix.append(row, op.l);
+    pop.replaceChildren(grid, mix);
+    this.inkSync = () => {
+      const d = ws.state.draw;
+      if (!d) return;
+      const ink = d[d.tool];
+      for (const b of grid.children) b.setAttribute('aria-pressed', String(b.dataset.inkColour === ink.c));
+      op.r.value = String(Math.round(ink.o * 100));
+      pop.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour`);
+    };
+    hue.r.value = '210'; shade.r.value = '50';
+    sync();
+  }
+
+  openInkPop() {
+    const pop = $('#wsInkPop'), box = $('#wsInk');
+    this.inkSync?.();
+    pop.hidden = false;
+    box.setAttribute('aria-expanded', 'true');
+    // beside the disc, on the screen
+    const r = box.getBoundingClientRect(), p = pop.getBoundingClientRect();
+    const left = Math.min(r.right + 8, innerWidth - p.width - 8);
+    const top = Math.max(8, Math.min(r.top + r.height / 2 - p.height / 2, innerHeight - p.height - 8));
+    pop.style.left = `${Math.round(Math.max(8, left))}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  closeInkPop() {
+    const pop = $('#wsInkPop');
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    $('#wsInk')?.setAttribute('aria-expanded', 'false');
+  }
+
+  chooseInk(c) {
+    const ws = this.app.solids;
+    if (ws.state.draw) ws.setInk('c', c, ws.state.draw.tool);
+    this.closeInkPop();
   }
 
   renderInk() {
@@ -221,12 +338,13 @@ export class WorkspaceUI {
     }
     const box = $('#wsInk');
     box.hidden = !d.on;
-    if (!d.on) return;
+    if (!d.on) { this.closeInkPop(); return; }
     const ink = d[d.tool];
     box.style.setProperty('--ink-col', rgba(ink.c, ink.o));
     const pick = $('#wsInkPick');
     if (pick.value !== ink.c) pick.value = ink.c;
-    pick.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)} (drag up or down to change it)`);
+    box.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)} (tap to choose; drag up or down to change the opacity)`);
+    if (!$('#wsInkPop').hidden) this.inkSync?.();
   }
 
   // The Info corner (bottom right) rises above a bar docked at the bottom
@@ -265,13 +383,18 @@ export class WorkspaceUI {
   // dot until Info is opened.
   // The latest action, for the line at the bottom of Info (its brief form;
   // the full text is under Details, Latest messages).
-  noteAction(text) {
+  // Every message in the workspace lands here: the latest one is the line at
+  // the bottom of Info, the full text goes under Details. One that needs you
+  // (`attention`: refused, a question, a step to take) also marks the Info
+  // button until Info is opened; nothing floats over the canvas.
+  noteAction(text, { attention = false } = {}) {
     const t = String(text ?? '').replace(/\s+/g, ' ').trim();
     if (!t) return;
     // (a tool or mode merely put away right after an action does not hide
     // that action: "Cube added." stays the latest line when Done ends adding)
-    const minor = /^(Placement off|Tool put down|.{1,30} put away)\b/.test(t);
-    if (!(minor && this.latest && !this.latest.minor && Date.now() - this.latest.at < 15000)) this.latest = { text: briefOf(t), at: Date.now(), minor };
+    const minor = /^(Placement off|Tool put down|.{1,30} put away|(Edit|Fold|Delete|Move|Rotate|Cut & Join|Mirror|Brush|Fill|Lift) off)\b/.test(t);
+    if (!(minor && this.latest && !this.latest.minor && Date.now() - this.latest.at < 15000)) this.latest = { text: briefOf(t), at: Date.now(), minor, attention };
+    if (attention && this.drop !== 'info') { this.attention = true; $('#wsInfoBtn')?.classList.add('attn'); }
     this.logDetail(t);
   }
 
@@ -477,6 +600,9 @@ export class WorkspaceUI {
         const msg = $('#wsPlaceMsg');
         if (msg.textContent !== m.text) msg.textContent = m.text;
         msg.dataset.tone = m.tone;
+        // (the bar shows no text: what it says is Info's latest line)
+        if (m.text && this.placeNoted !== m.text) { this.placeNoted = m.text; const at = m.tone === 'bad' || m.tone === 'ask'; queueMicrotask(() => this.noteAction(m.text, { attention: at })); }
+        bar.setAttribute('aria-label', `Adding: ${name}`);
       }
     }
     this.renderInk();
@@ -520,6 +646,8 @@ export class WorkspaceUI {
     const r = $('#wsCorner').getBoundingClientRect();
     for (const id of ['wsInfo', 'wsErrors']) { const el = $(`#${id}`); el.style.top = 'auto'; el.style.bottom = `${Math.round(Math.max(10, innerHeight - r.bottom))}px`; el.style.maxHeight = `${Math.round(Math.max(160, Math.min(innerHeight * 0.6, r.bottom - 70)))}px`; }
     const ip = $('#wsInfo');
+    // (Info always opens at the top, on the geometry summary)
+    const opening = ip.hidden && this.drop === 'info';
     ip.hidden = this.drop !== 'info';
     if (!ip.hidden) {
       const c = ws.infoCounts();
@@ -537,7 +665,8 @@ export class WorkspaceUI {
         + `<label class="ws-switch"><input type="checkbox" id="wsFaceTags"${ws.faceTags ? ' checked' : ''}> Show face tags <span class="hint">(P1, P2, …)</span></label>`;
       $('#wsFaceTags').addEventListener('change', (e) => ws.setFaceTags?.(e.target.checked));
       this.unread = false;
-      $('#wsInfoBtn').classList.remove('unread');
+      this.attention = false;
+      $('#wsInfoBtn').classList.remove('unread', 'attn');
       // An activity to try (optional), then the technical reports under Details.
       ip.appendChild(this.activityCard());
       const det = document.createElement('details');
@@ -702,7 +831,9 @@ export class WorkspaceUI {
       lt.className = 'ws-latest';
       lt.id = 'wsInfoLatest';
       lt.innerHTML = `<b>Latest:</b> ${this.latest ? esc(this.latest.text) : 'nothing yet'}`;
+      if (this.latest && this.latest.attention) lt.classList.add('attn');
       ip.appendChild(lt);
+      if (opening) ip.scrollTop = 0;
     }
     const ep = $('#wsErrors');
     ep.hidden = this.drop !== 'errors';
