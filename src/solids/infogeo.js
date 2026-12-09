@@ -64,7 +64,7 @@ W.geoOf = function (comp) {
     if (a === b) continue;
     const A = pts[a], AB = pts[b].clone().sub(A), L2 = AB.lengthSq();
     const on = [];
-    if (pts.length < 2000) pts.forEach((P, j) => {
+    if (pts.length <= 600) pts.forEach((P, j) => {
       if (j === a || j === b) return;
       const t = P.clone().sub(A).dot(AB) / L2;
       if (t <= 1e-6 || t >= 1 - 1e-6) return;
