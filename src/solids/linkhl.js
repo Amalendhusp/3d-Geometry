@@ -192,8 +192,10 @@ W.linkDrawGhost = function () {
         const b = w[(i + 1) % w.length];
         const len = a.distanceTo(b);
         if (len < 1e-9) return;
-        const r = this.edgeLen * 0.024 * sc + 0.0006;
-        for (const [mat, rr, ro] of [[halo, r * 1.7, 12], [matOf(c), r, 13]]) {
+        // (at least a few screen pixels wide, like the bar on the original: tapmark.js)
+        const px = this.paintPx ? this.paintPx(this.pvGroup, a.clone().add(b).multiplyScalar(0.5)) : 0;
+        const r = Math.max(this.edgeLen * 0.024 * sc + 0.0006, 2.4 * px);
+        for (const [mat, rr, ro] of [[halo, r * 1.75, 12], [matOf(c), r, 13]]) {
           const bar = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), mat);
           bar.scale.set(rr, len, rr);
           bar.position.copy(a).add(b).multiplyScalar(0.5);

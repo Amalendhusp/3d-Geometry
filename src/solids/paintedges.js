@@ -172,7 +172,8 @@ W.paintTintSync = function () {
   if (!this.meshes) return;
   for (const [p, m] of this.meshes) {
     const tone = this.paintTone(p.id);
-    const t = tone && !this.clean ? TINT[this.panelState(p)] : null;
+    // (the face tapped with Preview on is marked by its own band instead: tapmark.js)
+    const t = tone && !this.clean && this.linkFaceId !== p.id ? TINT[this.panelState(p)] : null;
     if (!t) { if (m.paintTint) m.paintTint.visible = false; continue; }
     const want = (q) => frameWidth(this, p, q);
     const w = want(this.paintPx(m.group, p.centroid));
