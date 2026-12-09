@@ -223,6 +223,21 @@
   .alt .s { color: var(--muted); font-variant-numeric: tabular-nums; }
   .legend-alt { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
   .legend-alt i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin: 0 4px 2px 6px; vertical-align: middle; }
+  /* Export: four choices, then the chosen format's options only. */
+  .sheet.export { width: min(460px, 100%); }
+  .ex-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 12px; }
+  .ex-choices button { flex-direction: column; gap: 3px; min-height: 76px; padding: 8px 4px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: center; }
+  .ex-choices button svg.i { width: 22px; height: 22px; }
+  .ex-choices button b { font-size: 12.5px; line-height: 1.15; }
+  .ex-choices button span { font-size: 11px; opacity: 0.75; }
+  .ex-choices button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
+  @media (max-width: 380px) { .ex-choices { grid-template-columns: repeat(2, 1fr); } .ex-choices button { min-height: 60px; } }
+  .ex-seg { margin: 0 0 10px; }
+  .ex-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .sheet p.ex-msg:empty { display: none; }
+  .sheet p.ex-msg { color: var(--washi); }
+  .sheet p.ex-msg.bad { color: #ffb4a8; }
+  .ex-issue .check { border-left: 3px solid #ff9f6e; }
   .sheet p.check { margin: 0 0 8px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
 
   @media (max-width: 640px) {
@@ -1201,87 +1216,90 @@
 </div>
 
 <div class="overlay" id="exportDialog" hidden>
-  <div class="sheet" role="dialog" aria-labelledby="exportTitle">
+  <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <p>Files download to this device.</p>
-    <h3 class="sub">Composition (.json)</h3>
-    <p class="note">Everything you need to continue later: solids, cuts and hinges, the layout of the pieces and the view turn. Read it back with Import.</p>
-    <div class="actions start"><button type="button" id="exportJsonBtn">Save composition</button></div>
-    <h3 class="sub">Net drawing (.svg)</h3>
-    <p class="note">Full size in millimetres from the flat layout, seen from the printed (outside) side: cut lines, mountain and valley folds, each shared line drawn once.</p>
-    <div class="checks">
-      <label><input type="checkbox" id="svgLabels" checked> Matching edge numbers</label>
-      <label><input type="checkbox" id="svgIds"> Panel IDs</label>
-      <label><input type="checkbox" id="svgTabs"> Glue tabs</label>
+    <div class="ex-choices" role="radiogroup" aria-label="What to save">
+      <button type="button" role="radio" data-ex="json" aria-checked="true"><svg class="i"><use href="#i-save"/></svg><b>Project</b><span>JSON</span></button>
+      <button type="button" role="radio" data-ex="svg" aria-checked="false"><svg class="i"><use href="#i-net"/></svg><b>Flat net</b><span>SVG</span></button>
+      <button type="button" role="radio" data-ex="model" aria-checked="false"><svg class="i"><use href="#i-solid"/></svg><b>3D model</b><span>GLB or OBJ</span></button>
+      <button type="button" role="radio" data-ex="png" aria-checked="false"><svg class="i"><use href="#i-gallery"/></svg><b>View image</b><span>PNG</span></button>
     </div>
-    <p class="check" id="svgCheck" role="status"></p>
-    <div class="actions start"><button type="button" id="exportSvgBtn">Save net SVG</button><button type="button" id="svgIssuesBtn">Show issues</button></div>
-    <h3 class="sub">3D model (.glb, .obj + .mtl)</h3>
-    <p class="note">The exterior shell at real size, without the table, scenery, ghost, handles, labels or highlights; the view turn and magnification are not included. glTF (.glb) is in metres, its standard unit; OBJ is in millimetres (stated in the file) and comes with an .mtl file for its colours.</p>
-    <div class="checks">
-      <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
-      <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
-    </div>
-    <div class="actions start"><button type="button" id="exportGlbBtn">Save GLB</button><button type="button" id="exportObjBtn">Save OBJ + MTL</button></div>
-    <h3 class="sub">View image (.png)</h3>
-    <p class="note">The 3D view as it is now, without the interface or selection highlights.</p>
-    <div class="checks">
-      <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
-      <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
-    </div>
-    <div class="actions start"><button type="button" id="exportPngBtn">Save PNG</button></div>
-    <p class="note" id="exportMsg" role="status"></p>
-    <div class="actions"><button type="button" class="primary" id="exportClose">Done</button></div>
+    <section class="ex-opts" data-for="json">
+      <p class="note">Everything you need to carry on later: objects, folds, cuts and hinges, the layout and your artwork. Open it again with ☰ → Import….</p>
+    </section>
+    <section class="ex-opts" data-for="svg" hidden>
+      <p class="note">Full size in millimetres, from the flat layout: cut lines, mountain and valley folds, and your artwork.</p>
+      <div class="checks">
+        <label><input type="checkbox" id="svgLabels" checked> Matching edge numbers</label>
+        <label><input type="checkbox" id="svgIds"> Panel IDs</label>
+        <label><input type="checkbox" id="svgTabs"> Glue tabs</label>
+      </div>
+      <div class="ex-issue" id="svgIssue" hidden>
+        <p class="check" id="svgCheck" role="status"></p>
+        <div class="actions start"><button type="button" id="svgIssuesBtn">Show on the net</button><button type="button" id="svgUnfoldBtn">Unfold</button></div>
+      </div>
+    </section>
+    <section class="ex-opts" data-for="model" hidden>
+      <div class="ws-seg ex-seg" role="group" aria-label="File type">
+        <button type="button" data-mfmt="glb" aria-pressed="true">GLB</button><button type="button" data-mfmt="obj" aria-pressed="false">OBJ + MTL</button>
+      </div>
+      <div class="checks">
+        <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
+        <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
+      </div>
+      <p class="note" id="modelNote"></p>
+    </section>
+    <section class="ex-opts" data-for="png" hidden>
+      <div class="checks">
+        <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
+        <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
+      </div>
+      <p class="note">The 3D view as it is now, without the toolbars or highlights.</p>
+    </section>
+    <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
+    <div class="actions"><button type="button" id="exportClose">Close</button><button type="button" class="primary" id="exportSaveBtn">Save</button></div>
   </div>
 </div>
 
 <div class="overlay" id="helpDialog" hidden>
   <div class="sheet help" role="dialog" aria-labelledby="helpTitle">
-    <h2 id="helpTitle">How to fold</h2>
-    <p>Paint the sheet, draw a crease, then swing the paper over it.</p>
+    <h2 id="helpTitle">Help</h2>
+    <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
-      <dt>Phone or desktop</dt>
-      <dd>Paint: drag on the sheet. Crease: drag a line; its ends snap to corners, midpoints and crossings. Fold: drag the paper next to a crease and it swings toward you; or tap a flap, then press Valley or Mountain. Drag empty space to orbit.</dd>
-      <dt>Workspace on a phone</dt>
-      <dd>One finger on empty space turns (orbits) the view, all the way round the table (the terrace is open on every side); two fingers moving together pan it, and a pinch zooms toward the point between them (pan and pinch work in the same gesture). A second finger that lands while one finger is moving, folding or cutting something cancels that (nothing changes) and the view takes over. Arrange (top bar) tidies the workspace, then centres and fits everything in the part of the screen no toolbar covers; it also clears a stuck gesture. With Move or Rotate, the round ↕ Lift button under the left toolbar raises or lowers the form you press without turning it: drag it up or down (it stops at the table and at anything in its way). Tap ↕ again to go back to turning or sliding. To look under a lifted form, orbit down as low as the view goes, then pan with two fingers until its underside comes into view. The Solid picker has the cube, tetrahedron, octahedron, cuboctahedron, icosahedron and dodecahedron.</dd>
-      <dt>One workspace</dt>
-      <dd>Flat nets, folded forms and 3D objects share one table; there are no Shape and Solid modes. Shapes (2D) and 3D Objects are the two pickers at the top of the left toolbar (the small arrow, or a long press, chooses which). The tools on the right, in two groups (Edit / Modify, Fold, Delete; then Move, Rotate, Cut &amp; Join, Mirror), work on whatever you press, flat or folded. Preview (2D·3D) is at the bottom left under the round controls and Info at the bottom right. Unfold, Refold, Arrange and Alternate at the top act on everything (or on the object you selected).</dd>
+      <dt>The screen</dt>
+      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold, Refold, Arrange and Alternate. Top right: Web, AR and VR. Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, Undo and Redo, and Preview (2D·3D) at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dt>Tools on and off</dt>
+      <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, Web, AR, VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off.</dd>
+      <dt>Messages</dt>
+      <dd>No text appears over the workspace while you work. What a tool says (what it did, why it refused, what it is waiting for) goes to Info, on its <em>Latest action</em> line, and the Info button shows a yellow dot; a larger pulsing coral dot means something needs you (a refusal or a question). What you are pointing at still shows on the geometry: the chosen hinge, Delete's green target, the Mirror image (green fits, red is blocked), the edge and shape when adding.</dd>
+      <dt>Moving the view</dt>
+      <dd>Phone: one finger on empty space orbits, two fingers pan, and a pinch zooms; a second finger that lands during a fold, cut or drag cancels it and moves the view instead. Desktop: drag to orbit, right-drag to pan, wheel to zoom; the arrow keys turn the view, F fits everything, . focuses the selection and 0 resets the view. You can orbit all the way round and below the table: once the camera is under the tabletop, the table fades so you can see the underside of an object resting on it. The object stays where it is; you do not need to lift it.</dd>
+      <dt>Adding shapes and objects</dt>
+      <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber is a seam of a folded form: release, then confirm with Open seam &amp; add (or press the same edge again). Red would overlap a face, so nothing is added. A shape on its own needs Loose in the bar at the bottom (or an empty table). 3D Objects go on the table, or flush on a matching face of a closed form. Done, Esc or the picker again stops adding; keys 1 and 2 start adding shapes or objects.</dd>
+      <dt>Edit</dt>
+      <dd>Drag a corner or an edge; edges that can move now are drawn green. ⊕ under the left toolbar selects several corners and edges: tap to add or remove, drag one to move them all.</dd>
+      <dt>Fold</dt>
+      <dd>Tap a panel to fold it about its hinge (with several hinges, choose one in the bar or tap near it); tap again to lay it flat, and again to fold it back to the same angle. Reverse turns it the other way; drag for any angle. On a closed or partly opened 3D form, each tap swings a face outward toward its net, so face after face you reach a flat net. A face that cannot open yet stays put: what is in the way is red, and the face to open first is green. Edges that meet snap together; drag a snapped panel about 15° away to open it again. Each tap is one Undo step.</dd>
+      <dt>Delete</dt>
+      <dd>The first tap shows the target in green (a panel of a flat net, one solid of a joined group, or the whole form); a second tap on the green target deletes it. A tap anywhere else deletes nothing.</dd>
+      <dt>Move, Rotate and Lift</dt>
+      <dd>Move slides what you press. Rotate turns a folded form in any direction (a face within 10° of face down settles flat) and a flat net on the table. With either, the round ↕ under the left toolbar raises or lowers the form without turning it; tap ↕ again to go back. Each drag is one Undo step.</dd>
+      <dt>Cut &amp; Join</dt>
+      <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to detach it, and drag it to a matching face to join it face to face (green joins; red says what is in the way).</dd>
+      <dt>Mirror</dt>
+      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel.</dd>
       <dt>Brush and Fill</dt>
-      <dd>Brush and Fill have their own buttons on the left; each button shows its colour (Brush starts black, Fill white, both at 100%), and the one in use is highlighted. While one is on, the round control below is filled with its colour: tap it to choose any colour in your device's colour picker (Brush and Fill each keep their own), or drag it up or down to set the opacity of the next stroke or fill (the control shows it; earlier marks keep theirs). A fill's opacity is how much you can see through the face: below 100% the paper there turns see-through, tinted by the fill, so you can look into a closed form and see its far wall; filling the face's background makes the whole face see-through, filling inside an outline only that area. At 100% a fill is opaque. A stroke's opacity is its ink's alone. A tap on a see-through face still goes to that face, not to what you see through it. Brush: drag on a face to draw a smooth stroke that tapers at both ends; a tap leaves a dot. Pen lines in drawings from earlier versions keep their even width. A stroke or fill goes on the face you touch only, and a stroke stays on the face it started on, even if you carry on across an edge. Fill: tap inside a closed outline to fill it, even one made of several strokes that meet; the outline stays on top. An outline with a gap is not closed, so the tap fills the face beneath the artwork instead, as does a tap on bare background. Each fill says what it filled, <em>Face filled</em> or <em>Enclosed region filled</em>, and outlines that area for a moment, so you can see what changed; Info lists each fill under Details (the face, what the tap reached, how long it took to show). Each stroke or fill is one Undo step. Tap the tool again, or empty workspace, to stop. Brush and Fill take turns with the other tools: choosing Shapes or 3D Objects (or opening their list), or a tool on the right, turns painting off at once, and it stays off until you tap Brush or Fill again. That tap ends any adding of shapes or objects, and your colours and opacities are as you left them. Artwork stays on its face through Fold and Unfold and shows the same on the preview, and the edges between faces of the same colour stay visible.</dd>
-      <dt>Adding a panel</dt>
-      <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber means the edge is joined now (a seam of a folded form): release, then confirm with Open seam &amp; add (or press the same edge again), one Undo step. Red means it would overlap a face (outlined), so nothing is added. A release away from every edge adds nothing; adding stays on and the last proposal stays shown, so tap it or try again. A shape on its own needs Loose in the bar at the bottom (or an empty table). Done, Esc or the picker again stops adding.</dd>
-      <dt>Previews and reshaping</dt>
-      <dd>Preview shows each object's counterpart beside it, following the state the object is in now: a flat net shows the 3D form it folds into, a closed form shows its 2D net, and while you fold or unfold (or leave a form part way) a 3D copy follows the panels; when the form settles, the counterpart updates to its new state. A preview is always at actual size: an edge there is as long as the same edge on the model; when it needs more room, the cutting mat (or the table, with the mat hidden) grows to hold it. Drag a preview with one finger or the mouse to put it anywhere near the model, whatever tool is chosen: it keeps its size and turn, and the flat net and the folded form each keep their own place. Tap a face on the model or on a preview and it lights up on both; a hinge you choose, or an edge you tap right on (after a tool is put away), lights up on both too, and a seam of the 3D form that is two edges of the flat net lights up as both. Solid Modify shows the net by itself and updates it as you drag. In Modify / Edit, edges that can move now are drawn green; a tap on another edge says what holds it. Preview stays as you set it while you Edit, Fold or Delete and while you add shapes or 3D objects (it follows each addition, keeping the view and the layout, with the new faces lightly highlighted). Move, Rotate, Cut &amp; Join, Mirror, any top-toolbar action (Unfold, Refold, Arrange, Alternate) and Undo / Redo turn it off, and it stays off until you turn it on again. During Alternate the preview pauses; once the layout you chose has settled, turn Preview on to see its folded 3D form. A painted face keeps its edges visible: hinges, cuts and highlights are drawn over the paint on a contrasting outline, and a selected painted face shows a coloured frame so its paint keeps its colour.</dd>
-      <dt>More tools</dt>
-      <dd>⊕ under the left toolbar (Modify / Edit) selects several corners and edges: tap to add or remove, drag one to move them all. Rotate: drag a folded form to turn the whole form in any direction (the view holds still, its hinges, seams and fold angles stay, and a face within 10° of face down settles flat); a flat net turns on the table; near an edge of a loose single panel it swings that panel about the edge. Each turn or lift is one Undo step, and the form keeps its pose, so you can fold, mirror or add on the faces it now shows. Fold: tap a panel to fold it about its hinge, from the form as it is now (only hinges that panel swings about are offered; several: choose one in the bar, or tap near it); tap it again to lay it flat, and again to fold it back to the same angle; a square added where a face of a 3D form is missing folds shut onto the opening; a panel flat on the table lifts up, and Reverse turns it the other way; drag for any angle. Unfolding by taps: on a closed or partly opened 3D form, a tap on a face swings it outward about a hinge toward its net, with the faces hinged beyond it (a cube's face opens 90° on the first tap), so face after face you reach a flat net without Unfold. A face standing upright in line with the face that holds it comes down with it as one connected section, about the hinge that section still has to the faces on the table, and lands face down on the table. If a face cannot open yet (another face or the table is in the way), nothing moves: the face in the way is red, and the face to tap first and its hinge are green when one can open now. A face that would close the form is tapped back shut and snaps, as before, and on a flat net the first tap folds a panel upward. Each tap is one Undo step. Edges Fold joins (released on the green pose, or meeting where a tap lands) snap together with no gap and hold. To open a snapped panel again with Fold on, drag it about 15° away (it then swings on its hinge, and snaps shut again when you bring it back) or tap it to lay it flat; its hinge and any Cut &amp; Join hinge stay, and Undo shuts it again. Joins that only hold a form closed (snaps, Refold's seams, a 3D object's cut edges) are released as a tapped panel swings, without asking; hinges stay. Delete: the first tap shows the target in green (on a flat net the panel; on a 3D form one solid of a joined group, or the whole form when it has no separate solids); a second tap on the green target deletes it, as one Undo step, and a tap anywhere else deletes nothing; faces where a removed solid met the others show again. The solid is the one the face belongs to now, so a face added to repair a cube takes the whole cube, like its original faces. Cut &amp; Join: in 3D, drag a face of a solid joined to others to detach that whole solid (the faces where they met show on both sides), and drag it back toward a matching face: the nearest matching face to where you hold it is the target (touching, pressed in or a little away), both mating faces are outlined and a translucent copy shows where it will snap (green, or red naming what the rest of it would overlap); release on green to join the whole solid face to face; on a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it; the edge is outlined first, and each cut or join is one Undo step. Mirror: tap a free edge of a net lying flat to mirror it across that edge, or a face of a fully closed 3D form to mirror it across that face, however the form was made; the mirror image is previewed (green fits, red names the face in the way). Tap the green image itself to add it (one Undo step); a tap on empty workspace cancels; a red preview cannot be added. An outline edge that closes the form when folded (a closing seam) is not a mirror line: refold and tap a face. A form still open, or closed inside out, is left as it is, and the message says why. Import (☰ menu) reads .json saved models, and .obj / .glb files as editable faces (an .svg net is checked but not turned into faces yet). The SVG net and the PNG view include your artwork.</dd>
-      <dt>VR placement</dt>
-      <dd>Grab the yellow bar at the table's front edge to slide, raise or lower it, and the round knobs to turn it. The bar under the control panel moves the panel. The panel's Place &amp; view page has Place in front of me, Seated, Standing, fine steps, a lock, the surface style and the view.</dd>
-      <dt>VR tools</dt>
-      <dd>Pinch the crease stylus or cutter in the tray to pick it up, then touch the paper with its glowing tip and draw; lift to commit. Pinch next to the tray to put it down, then pinch a flap to fold it.</dd>
-      <dt>VR controllers</dt>
-      <dd>Point and hold the trigger to paint, draw creases or grab a flap. Squeeze the grip to carry the sheet. Use the panel on your left.</dd>
-      <dt>VR hand tracking</dt>
-      <dd>Touch the sheet with your index finger to paint or draw creases. Pinch near a flap and move your hand to fold it. Pinch from a distance to use the ray. Poke panel buttons with a fingertip.</dd>
-      <dt>Cutting</dt>
-      <dd>Cut follows crease lines. Tap a segment between two crossings to cut it, or drag along a crease to cut just part of it. Cuts go through every layer under them. Once a piece is cut free, the Move tool carries that piece on its own.</dd>
-      <dt>Projects (☰)</dt>
-      <dd>The menu at the top left: New starts from a preset, Open shows your saved projects (with pictures), Save keeps the current one in this browser, Import reads a saved model (.json) or an object (.obj / .glb) from a file (Open’s Import file… reads a project saved as a file), and Export saves the composition, the net as SVG, the 3D model (GLB in metres, or OBJ + MTL in millimetres) or a PNG of the view. Unsaved changes are named under the project title; New, Open and Import ask before discarding them. Projects saved by earlier versions are listed too.</dd>
-      <dt>Solid Modeling</dt>
-      <dd>Add / Remove: tap a face to target it, choose cube, tetrahedron, octahedron, cuboctahedron or cylinder and Add on face; only faces of the same shape and size join, and joined faces disappear so the inside stays hollow. The cylinder is a 12-sided prism: its square sides join cubes and cuboctahedron squares, its 12-sided ends join other cylinders. Remove, Duplicate, Rotate module and Tip over act on the targeted module; drag a module to move it, and it snaps to a matching face. Symmetry: tap modules to select them, choose Mirror face and tap a face, then Reflect adds their mirror images across that face's plane; if any copy would overlap or only partly touch a module, nothing is added and the reason is given. Scale: select modules (or All modules) and Enlarge or Reduce; every edge changes by the same factor (20–480 mm), and a group joined to unselected modules is not scaled alone.</dd>
-      <dt>Surface Modeling</dt>
-      <dd>Push and pull the floating form directly: drag a corner or an edge. Tap to select a group of corners (a face selects its corners). Corners that must move to keep every face flat are shown in orange; when a move reaches a limit (a face would fold or turn inside out) it stops and the status line says why. Triangulate a face (Net → Triangulate) to let it fold.</dd>
-      <dt>Net</dt>
-      <dd>Unfold all lays the net flat; Refold all closes it; Reset net puts back the default cuts. Open: tap a panel and swing it on its hinge (Group swings everything hinged beyond it, Single just that panel). Edit edge: each deliberate tap switches an edge between hinge and cut, with a brief flash; Lock keeps an edge as it is. Join edge: as Hinge, tap a cut edge whose two sides meet (or the edge on the floating form) to join it with a fold; as Merge, tap the edge between two panels that are coplanar in the assembled form and they become one panel, if the result is convex (a merge that would close a loop of hinges cuts one hinge on that loop and names it). Triangulate: tap a face; a four-sided face shows its two diagonals and a face with more corners a full split into triangles from one corner (◀ ▶ to switch), and Apply adds the fold lines; Triangulate at corner splits every face at a corner. Arrange: drag pieces and turn them with ⟲ ⟳; Arrange never cuts, and equal numbers mark the edges that join. Alternate nets: Fewest additional cuts keeps your hinges and cuts and finds the fewest extra cuts that separate every overlapping pair (one cut first, then two…), with the reason for each; Other hinge layouts searches different nets. Previews never replace your arrangement until you Accept, and Undo returns to it.</dd>
-      <dt>View</dt>
-      <dd>The toolbar on the right works in every tab: Fit all (F), Focus selected (.), Rotate (I: drag the form to turn it; Alt+drag any time) and Reset view (0); More has quarter turns, and the last button shows or hides the labels. Drag empty space to orbit (all the way round the table), right-drag to pan, wheel to zoom toward the pointer; to look under a lifted form, orbit down as low as the view goes, then right-drag to pan. The view is framed in the part of the screen no panel covers. Undo and Redo sit above the tools (Ctrl+Z, Ctrl+Shift+Z).</dd>
-      <dt>Info and Errors</dt>
-      <dd>Routine messages (<em>Cube placed.</em>, <em>Undone.</em>) do not pop up: the latest one is the line at the bottom of Info, the Info button gets a dot, and the full text is in Info under Details → Latest messages. Only what needs you now still shows briefly over the canvas: something refused and why, a question, or the next step (ⓘ when there is more in Info). Info opens with the geometry of the selected object, or of the whole workspace when nothing is selected (it says which): objects, faces, edges and vertices, each counted once (a cube: 6, 12, 8), and its symmetry (a cube: O<sub>h</sub>, 48 symmetries; a flat net: its mirror lines and turns in its plane). <em>Show face tags</em> (off at first) labels the faces P1, P2, … on the model and the same faces in the preview. Then the activity, and the technical reports (each object's hinges and cuts, Latest messages, the last layout check, Unfold, Alternate and Refold, Preview, Speed on this device) under <em>Details</em>, collapsed until you open it. A tap outside Info closes it; it scrolls up and down only. Errors counts the layout issues (folds left, overlaps, warped panels, tilted pieces); an overlap is listed only where faces share area or pass through each other (not a shared edge or corner, nor a face that only looks over another from the camera), and says whether it is inside one piece, between pieces or between objects; open it to see the list, tap an issue to highlight it, then Focus to bring it into view. The SVG export uses the same check.</dd>
-      <dt>Activity: Make another net for this cube</dt>
-      <dd>Info offers an optional activity. <em>Start</em> lays out a cube net of six squares whose top face is yellow (if the table has a model on it, Info asks first; Undo brings it back). Move only the yellow face to a different edge with Cut &amp; Join: pull it off its hinge, then drag it to a free edge of another face. Then, before folding, tap the new hinge, tap one free edge of the yellow face, and tap the edge of another face where you think it will meet; <em>Hint</em> gives one hint. <em>Fold it</em> or <em>Preview</em> checks: the app folds the net with the bottom face held still. If every face lands in its own place with yellow on top, the edges that meet are shown in matching colours and numbers (1 is the yellow edge you chose) and the bar says whether your prediction was right. If two faces land in one place, both are outlined in red and named; <em>Revise</em> takes you back to moving the yellow face. <em>Compare with Alternate</em> lays out a net the program found (<em>Yours</em> and <em>Program’s</em> switch between them), and one question ends it. A bar at the bottom shows each step (✕ stops; the model stays); Info shows the steps and how it went. On a phone the whole net is kept clear of the side toolbars while the activity runs.</dd>
-      <dt>VR panel</dt>
-      <dd>The same tabs and names: Solid Modeling, Surface Modeling, Net with its sub-tools, then Undo, Redo, Info, Errors and Focus issue, and a view row (Rotate, Closer, Zoom −/+, Focus selected, Fit all, Reset view). ☰ Project saves, starts new projects and opens saved ones. Magnifying never changes real sizes or exports.</dd>
-      <dt>Layers</dt>
-      <dd>“All” folds every layer on the side you grab. “Top flap” folds only the piece you grab.</dd>
+      <dd>Brush draws tapered strokes on the face you start on; Fill fills a closed outline, or the face itself. Each keeps its own colour and opacity. While one is on, the round control shows its colour: tap it to open the colour picker (swatches, Hue and Shade sliders for any colour, and Opacity), or drag it up or down to set the opacity. A tap outside the picker or Esc closes it, keeps the colour and paints nothing. Below 100%, a fill makes the paper see-through. Each stroke or fill is one Undo step, and artwork stays on its face through folding and in exports.</dd>
+      <dt>Preview</dt>
+      <dd>Preview (2D·3D) shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
+      <dt>Info and Error</dt>
+      <dd>Info always opens at the top, on the geometry of the selection (or the whole workspace): objects, faces, edges, vertices and symmetry. Below are <em>Show face tags</em>, the optional activity (<em>Make another net for this cube</em>), <em>Details</em> and the <em>Latest action</em> line. A tap outside closes it. Error lists the layout issues (folds left, overlaps, warped panels); tap one to highlight it.</dd>
+      <dt>Unfold, Refold, Arrange, Alternate</dt>
+      <dd>Unfold lays every object flat as its net, and Refold folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
+      <dt>Projects and Export</dt>
+      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) offers four files: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (.svg, full size in millimetres with cut and fold lines and your artwork), <em>3D model</em> (GLB in metres, or OBJ + MTL in millimetres in one .zip) and <em>View image</em> (.png, the object alone or with the scene). Choose one to see its options. A net is drawn only when everything is flat: if something is folded or the form is closed, Export says why and offers Unfold or Show on the net. In the Claude app, the app asks you to confirm each file, and a GLB model comes inside a .zip.</dd>
+      <dt>AR and VR</dt>
+      <dd>AR shows the model in your room on a device that supports it. In VR, grab the yellow bar at the table's front edge to move, raise or lower the table and the round knobs to turn it; the control panel on your left has the same tools. Point and hold the trigger, or pinch with tracked hands, to use them.</dd>
     </dl>
     <p class="build" id="buildInfo" aria-label="Version">Version …</p>
     <div class="actions"><button type="button" class="primary" id="helpClose">Got it</button></div>

@@ -57,4 +57,15 @@ if (typeof document !== 'undefined') {
     if (!ws || window.app.space !== 'solids' || !document.body.classList.contains('ws')) return;
     if (ws.toolOn() || ws.tools.active.size) ws.toolsOff();
   }, true);
+  // (U and R are the keys for the top bar's Unfold and Refold)
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = (e.key || '').toLowerCase();
+    if (k !== 'u' && k !== 'r') return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || ''))) return;
+    const ws = window.app && window.app.solids;
+    if (!ws || window.app.space !== 'solids' || !document.body.classList.contains('ws')) return;
+    if (ws.toolOn() || ws.tools.active.size) ws.toolsOff();
+  }, true);
 }

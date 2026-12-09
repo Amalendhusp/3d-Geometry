@@ -830,7 +830,7 @@ export class WorkspaceUI {
       const lt = document.createElement('div');
       lt.className = 'ws-latest';
       lt.id = 'wsInfoLatest';
-      lt.innerHTML = `<b>Latest:</b> ${this.latest ? esc(this.latest.text) : 'nothing yet'}`;
+      lt.innerHTML = `<b>Latest action:</b> ${this.latest ? esc(this.latest.text) : 'nothing yet'}`;
       if (this.latest && this.latest.attention) lt.classList.add('attn');
       ip.appendChild(lt);
       if (opening) ip.scrollTop = 0;
