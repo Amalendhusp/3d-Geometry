@@ -111,7 +111,7 @@ export function validateLayout(shell, tol = TOL) {
   for (const pc of pieces) {
     for (const r of pc.residual) {
       const a = Math.abs(r.deg);
-      add({ kind: 'fold', severity: 'error', piece: pc, panels: [r.P, r.Q], edges: [r.e], text: `Piece ${pc.index}: hinge ${r.e.no} is still folded ${a < 0.01 ? a.toFixed(4) : a.toFixed(2)}° from flat (between P${r.P.no} and P${r.Q.no}), lifting the panels beyond it by up to ${(r.lift * 1000).toFixed(2)} mm. This is a real residual fold, not rounding. It is not exported until it lies flat: press Arrange net on surface (Net → Arrange), or open that hinge fully.` });
+      add({ kind: 'fold', severity: 'error', piece: pc, panels: [r.P, r.Q], edges: [r.e], text: `Piece ${pc.index}: hinge ${r.e.no} is still folded ${a < 0.01 ? a.toFixed(4) : a.toFixed(2)}° from flat (between P${r.P.no} and P${r.Q.no}), lifting the panels beyond it by up to ${(r.lift * 1000).toFixed(2)} mm. This is a real residual fold, not rounding. It is not exported until it lies flat: press Unfold in the top bar, or tap that panel with Fold to lay it flat.` });
     }
     if (!pc.residual.length && !pc.planar && pc.valid) {
       add({ kind: 'fold', severity: 'error', piece: pc, panels: pc.panels, edges: [], text: `Piece ${pc.index} is not flat (up to ${(pc.maxDev * 1000).toFixed(2)} mm out of its plane), and no single hinge fold or warped panel explains it (hinge seams up to ${(pc.seam * 1000).toFixed(3)} mm apart). It is not exported until it lies flat: press Arrange pieces to lay it out again from its hinges.` });
@@ -172,7 +172,7 @@ export function refusalText(check) {
     } else parts.push(`Piece ${pc.index} is not flat (up to ${(pc.maxDev * 1000).toFixed(2)} mm out of its plane).`);
   }
   const folded = check.excluded.filter((pc) => pc.valid).reduce((n, pc) => n + pc.residual.length, 0);
-  if (check.excluded.some((pc) => pc.valid)) parts.push(`A piece is exported once it lies flat: press Arrange net on surface (Net → Arrange), or open ${folded === 1 ? 'that hinge' : 'those hinges'} fully.`);
+  if (check.excluded.some((pc) => pc.valid)) parts.push(`A piece is exported once it lies flat: press Unfold in the top bar, or lay ${folded === 1 ? 'that panel' : 'those panels'} flat with Fold.`);
   return parts.join(' ');
 }
 

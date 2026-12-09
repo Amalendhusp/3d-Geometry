@@ -78,6 +78,56 @@ export class Composition {
     // Merged panels: groups of coplanar adjoining faces ("solid:face" ids)
     // that form one convex panel.
     this.merge = [];
+    // Shape (2D) pieces: flat polygons placed on the work surface or
+    // attached edge to edge. `verts` are where the corners are at rest (flat
+    // while the net is being built; the closed form once it has closed).
+    this.pieces = [];
+    // Free edges glued together by folding (they snapped): pairs of
+    // "panel id#edge index".
+    this.seams = [];
+    // Edges that were glued while folding and came apart when the object
+    // was unfolded (or opened to add a panel): remembered as partners, so
+    // Refold joins them again before looking for anything else.
+    this.partners = [];
+    // Joins that Fold made on its own (edges that met while folding: a
+    // drag released on a closing, or a tap that landed with edges meeting):
+    // pairs of "panel id#edge index". They hold like any join, but a pull or
+    // a tap with Fold releases them (see snapopen.js).
+    this.snaps = [];
+    // Artwork on faces (Draw): face id ("piece:0", "solid:face") -> { f: fill
+    // colour or null, r: turn in radians, ref: [w, h] of the face when the
+    // art was made, s: strokes { c colour, w width (m), p [u, v, ...] } }, in
+    // the face's own flat frame (origin at its middle, u along its first
+    // edge). Kept apart from hinge and cut data; art rev counts changes.
+    this.art = new Map();
+    this.artRev = 0;
+  }
+
+  isEmpty() { return !this.solids.length && !this.pieces.length; }
+
+  addPiece(n, verts) {
+    const pc = { id: this.nextId++, n, verts: verts.map((v) => v.clone()) };
+    this.pieces.push(pc);
+    return pc;
+  }
+
+  piece(id) { return this.pieces.find((p) => p.id === id) || null; }
+
+  removePiece(id) {
+    this.pieces = this.pieces.filter((p) => p.id !== id);
+    this.art.delete(`${id}:0`);
+    this.artRev++;
+    this.seams = this.seams.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
+    this.partners = this.partners.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
+    this.snaps = this.snaps.filter(([a, b]) => !a.startsWith(`${id}:`) && !b.startsWith(`${id}:`));
+  }
+
+  // A piece as a face, in the same form as a solid's face.
+  pieceFace(pc) {
+    const verts = pc.verts.map((v) => v.clone());
+    const normal = polyNormal(verts);
+    const centroid = verts.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(verts.length);
+    return { solid: { id: pc.id, type: pc.kind || 'piece', piece: true }, fi: 0, verts, normal, centroid, sides: verts.length };
   }
 
   isEdited() { return this.edits.size > 0 || this.tri.size > 0 || this.merge.length > 0; }
@@ -89,7 +139,7 @@ export class Composition {
   // Faces of all solids after the shape change. A linear stretch keeps
   // every face planar and maps equal vertices to equal vertices.
   shapedFaces(shape = this.shape, edits = this.edits, tri = this.tri) {
-    const faces = this.solids.flatMap((s) => s.worldFaces());
+    const faces = this.solids.flatMap((s) => s.worldFaces()).concat(this.pieces.map((pc) => this.pieceFace(pc)));
     if (!(Math.abs(shape.x - 1) < 1e-12 && Math.abs(shape.y - 1) < 1e-12 && Math.abs(shape.z - 1) < 1e-12)) {
       const S = this.shapeMatrix(shape);
       const N = new THREE.Matrix3().getNormalMatrix(S);
@@ -134,6 +184,20 @@ export class Composition {
     if (this.edits.size) out.edits = [...this.edits].map(([k, v]) => [k, ...v.toArray().map((x) => Math.round(x * 1e9) / 1e9)]);
     if (this.tri.size) out.tri = [...this.tri].map(([k, d]) => (Array.isArray(d[0]) ? [k, d.map((x) => [x[0], x[1]])] : [k, d[0], d[1]]));
     if (this.merge.length) out.merge = this.merge.map((g) => g.slice());
+    if (this.pieces.length) out.pieces = this.pieces.map((pc) => ({ id: pc.id, n: pc.n, ...(pc.kind ? { kind: pc.kind } : {}), ...(pc.origin != null ? { origin: pc.origin } : {}), v: pc.verts.flatMap((v) => v.toArray().map((x) => Math.round(x * 1e12) / 1e12)) }));
+    if (this.seams.length) out.seams = this.seams.map((x) => x.slice());
+    if (this.partners.length) out.partners = this.partners.map((x) => x.slice());
+    if (this.snaps.length) out.snaps = this.snaps.map((x) => x.slice());
+    if (this.art.size) {
+      const r5 = (x) => Math.round(x * 1e5) / 1e5;
+      const r9 = (x) => Math.round(x * 1e9) / 1e9;
+      const r3 = (x) => Math.round(x * 1e3) / 1e3;
+      out.art = [...this.art].map(([k, a]) => [k, {
+        ...(a.f ? { f: a.f } : {}), ...(a.f && a.fo != null && a.fo < 1 ? { fo: r3(a.fo) } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5),
+        s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5), ...(st.k ? { k: st.k } : {}), ...(st.o != null && st.o < 1 ? { o: r3(st.o) } : {}) })),
+        ...(a.g && a.g.length ? { g: a.g.map((g) => ({ c: g.c, ...(g.o != null && g.o < 1 ? { o: r3(g.o) } : {}), m: { w: g.m.w, h: g.m.h, d: g.m.d.slice() }, T: g.T.map(r9) })) } : {}),
+      }]);
+    }
     return out;
   }
 
@@ -153,20 +217,60 @@ export class Composition {
       }
     }
     this.merge = Array.isArray(data.merge) ? data.merge.filter((g) => Array.isArray(g) && g.length >= 2 && g.every((x) => typeof x === 'string')).map((g) => g.slice()) : [];
+    this.pieces = [];
+    if (Array.isArray(data.pieces)) {
+      for (const d of data.pieces) {
+        if (!d || !Number.isInteger(d.id) || !Array.isArray(d.v) || d.v.length < 9 || d.v.length % 3 || !d.v.every(Number.isFinite)) continue;
+        const verts = [];
+        for (let i = 0; i < d.v.length; i += 3) verts.push(new THREE.Vector3(d.v[i], d.v[i + 1], d.v[i + 2]));
+        const pc = { id: d.id, n: d.n || verts.length, verts };
+        if (typeof d.kind === 'string') pc.kind = d.kind;
+        if (Number.isInteger(d.origin)) pc.origin = d.origin;
+        this.pieces.push(pc);
+      }
+    }
+    this.seams = Array.isArray(data.seams) ? data.seams.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
+    this.partners = Array.isArray(data.partners) ? data.partners.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
+    this.snaps = Array.isArray(data.snaps) ? data.snaps.filter((x) => Array.isArray(x) && x.length === 2 && x.every((k) => typeof k === 'string')).map((x) => x.slice()) : [];
+    this.art = new Map();
+    if (Array.isArray(data.art)) {
+      for (const [k, a] of data.art) {
+        if (typeof k !== 'string' || !a || !Array.isArray(a.ref) || a.ref.length !== 2 || !a.ref.every(Number.isFinite) || !Array.isArray(a.s)) continue;
+        const op = (x) => (Number.isFinite(x) && x > 0 && x < 1 ? x : null);
+        const s = a.s.filter((st) => st && typeof st.c === 'string' && Number.isFinite(st.w) && Array.isArray(st.p) && st.p.length >= 2 && st.p.every(Number.isFinite)).map((st) => {
+          const o = { c: st.c, w: st.w, p: st.p.slice() };
+          if (st.k === 'brush') o.k = 'brush';
+          if (op(st.o)) o.o = st.o;
+          return o;
+        });
+        const g = Array.isArray(a.g) ? a.g.filter((x) => x && typeof x.c === 'string' && x.m && Number.isInteger(x.m.w) && Number.isInteger(x.m.h) && Array.isArray(x.m.d) && x.m.d.every(Number.isInteger) && Array.isArray(x.T) && x.T.length === 6 && x.T.every(Number.isFinite))
+          .map((x) => ({ c: x.c, ...(op(x.o) ? { o: x.o } : {}), m: { w: x.m.w, h: x.m.h, d: x.m.d.slice() }, T: x.T.slice() })) : [];
+        // (a turn saved to 5 decimals comes back as the exact multiple of 15° that Turn art snapped it to)
+        const q = Math.PI / 12, rs = Number.isFinite(a.r) ? a.r : 0, rq = Math.round(rs / q) * q;
+        const rec = { f: typeof a.f === 'string' ? a.f : null, r: Math.abs(rs - rq) < 2e-5 ? rq : rs, ref: a.ref.slice(), s };
+        if (rec.f && op(a.fo)) rec.fo = a.fo;
+        if (g.length) rec.g = g;
+        this.art.set(k, rec);
+      }
+    }
+    this.artRev++;
   }
 
   // Lowest point of all solids (y).
   minY() {
     let y = Infinity;
     for (const s of this.solids) for (const v of s.worldVerts()) y = Math.min(y, v.y);
+    for (const pc of this.pieces) for (const v of pc.verts) y = Math.min(y, v.y);
     return y;
   }
 
-  // Shift every solid so the composition rests on y = 0.
+  // Shift everything so the composition rests on y = 0.
   settle() {
-    if (!this.solids.length) return;
+    if (this.isEmpty()) return;
     const dy = -this.minY();
+    if (Math.abs(dy) < 1e-12) return;
     for (const s of this.solids) s.position.y += dy;
+    for (const pc of this.pieces) for (const v of pc.verts) v.y += dy;
   }
 
   // Which existing solid (if any) a pose would overlap.

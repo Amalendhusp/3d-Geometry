@@ -7,7 +7,45 @@ import { VRPanel } from './vrpanel.js';
 import { XRInput } from './xr.js';
 import { UI } from './ui.js';
 import { SolidsWorkspace } from './solids/workspace.js';
+import './solids/modes.js';
+import './solids/preview.js';
+import './solids/perf.js';
+import './solids/art.js';
+import './solids/draw.js';
+import './solids/arrange.js';
+import './solids/fitview.js';
+import './solids/lift.js';
+import './solids/pvlink.js';
+import './solids/tools4.js';
+import './solids/mirror.js';
+import './solids/gallery.js';
+import './solids/import3d.js';
+import './solids/extend.js';
+import './solids/altcustom.js';
+import './solids/foldclose.js';
+import './solids/workspace1.js';
+import './solids/tapfold.js';
+import './solids/tapopen.js';
+import './solids/turnlift.js';
+import './solids/snapopen.js';
+import './solids/delete.js';
+import './solids/units.js';
+import './solids/cubefold.js';
+import './solids/linkhl.js';
+import './solids/paintedges.js';
+import './solids/pvsteady.js';
+import './solids/pvrules.js';
+import './solids/seethrough.js';
+import './solids/netcube.js';
+import './solids/pvplace.js';
+import './solids/infogeo.js';
+import './solids/pvblue.js';
+import './solids/quiet.js';
+import './solids/topbar.js';
+import './solids/tapmark.js';
+import './solids/joystick.js';
 import { SolidsUI } from './solids/ui.js';
+import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
@@ -55,7 +93,9 @@ class App {
     this.panel.mesh.visible = false;
     this.surface.add(this.panel.mesh);
     this.initPreviews();
-    this.space = location.hash === '#solids' ? 'solids' : 'paper';
+    // One workspace: flat nets, folded forms and 3D objects together. The older paper
+    // sheet is no longer offered (it opens only with #paper).
+    this.space = location.hash === '#paper' ? 'paper' : 'solids';
     this.solids = new SolidsWorkspace(this);
     this.surface.add(this.solids.root);
     this.placement = new Placement(this);
@@ -67,24 +107,35 @@ class App {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
+    // The view can go below an object resting on the table (the tabletop
+    // fades while you look from underneath, see underView), but not below
+    // the floor.
+    this.controls.maxPolarAngle = Math.PI * 0.94;
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 6;
     // The wheel (and pinch) zooms toward the point under the pointer.
     this.controls.zoomToCursor = true;
+    // Touch: one finger on empty space orbits; two fingers pan as they move
+    // together and zoom (toward the point between them) as they pinch, both
+    // in the same gesture. A second finger that lands while the first is
+    // moving something cancels that (no edit) and the view takes over.
+    this.controls.touches.ONE = THREE.TOUCH.ROTATE;
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    this.guardControls();
     // A drag or wheel takes over from a Focus / Fit glide.
     this.controls.addEventListener('start', () => { this.camAnim = null; });
     this.ui = new UI(this);
     this.solidsUI = new SolidsUI(this);
+    this.ui2 = new WorkspaceUI(this);
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');
     this.environments.align(new THREE.Vector3(0, 0, 0.5), 0);
-    if (this.space === 'solids') this.statusText = 'Solid → Unfold: tap a panel to see its hinges, then swing it open. Build adds and joins solids.';
+    if (this.space === 'solids') this.statusText = 'Tap Shapes on the left, then the table, to place a square; press near its edges to attach more.';
     this.layoutTable();
     this.resetPosition();
     this.fitCamera();
@@ -111,6 +162,23 @@ class App {
     document.getElementById('stage').appendChild(r.domElement);
     r.domElement.id = 'scene';
     this.renderer = r;
+    // The graphics context can be lost (a phone short of graphics memory):
+    // the 3D view stops while the buttons still answer. Say so, free what
+    // can be made again, and when it comes back draw everything afresh.
+    this.glLost = 0;
+    r.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.glLost++;
+      this.glDown = true;
+      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000, { urgent: true });
+      this.notify?.();
+    });
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      this.glDown = false;
+      try { this.solids?.artGpuReset?.(); } catch (err) { console.warn(err); }
+      this.toast('The 3D view is back.', 2500);
+      this.notify?.();
+    });
   }
 
   initScene() {
@@ -158,7 +226,7 @@ class App {
     this.tableTopMesh.castShadow = true;
     this.surface.add(this.tableTopMesh);
     this.legs = [];
-    const legMat = new THREE.MeshStandardMaterial({ color: '#2b2f45', roughness: 0.6, metalness: 0.2 });
+    const legMat = this.legMat = new THREE.MeshStandardMaterial({ color: '#2b2f45', roughness: 0.6, metalness: 0.2 });
     for (let k = 0; k < 4; k++) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1, 0.04), legMat);
       leg.castShadow = true;
@@ -180,21 +248,32 @@ class App {
   layoutTable() {
     const ext = this.space === 'solids' && this.solids ? this.solids.extent() : null;
     const W = ext ?? this.paper.W, H = ext ?? this.paper.H;
-    const tw = Math.max(1.0, W + 0.45), td = Math.max(0.7, H + 0.35);
+    let tw = Math.max(1.0, W + 0.45), td = Math.max(0.7, H + 0.35);
+    let mw = Math.min(tw - 0.06, Math.max(W, H) + 0.16), md = Math.min(td - 0.06, Math.max(W, H) + 0.12), mcx = 0, mcz = 0;
+    // Solids: the mat covers the model and everything shown beside it (a
+    // preview is always at actual size, so it may need more room): the mat's
+    // usual square for the model, grown to take in the rest. Its edges sit on
+    // whole 5 cm, so the 1 cm grid stays exact and lines up with the table;
+    // the table grows to hold the mat.
+    const R = this.space === 'solids' && this.solids?.workRect ? this.solids.workRect() : null;
+    if (R && !R.all.isEmpty()) {
+      const ms = (R.model.isEmpty() ? R.all : R.model).getSize(new THREE.Vector3());
+      const S = Math.max(ms.x, ms.y, ms.z) + 0.24;
+      let x0 = -(S + 0.16) / 2, x1 = (S + 0.16) / 2, z0 = -(S + 0.12) / 2, z1 = (S + 0.12) / 2;
+      const b = R.all;
+      x0 = Math.min(x0, b.min.x - 0.1); x1 = Math.max(x1, b.max.x + 0.1);
+      z0 = Math.min(z0, b.min.z - 0.08); z1 = Math.max(z1, b.max.z + 0.08);
+      const X0 = Math.floor(x0 * 20 + 1e-9), X1 = Math.ceil(x1 * 20 - 1e-9), Z0 = Math.floor(z0 * 20 + 1e-9), Z1 = Math.ceil(z1 * 20 - 1e-9);
+      mw = (X1 - X0) / 20; md = (Z1 - Z0) / 20; mcx = (X0 + X1) / 40; mcz = (Z0 + Z1) / 40;
+      tw = Math.max(tw, 2 * Math.max(-X0, X1) / 20 + 0.12);
+      td = Math.max(td, 2 * Math.max(-Z0, Z1) / 20 + 0.12);
+    }
     this.tableSize = { tw, td };
     this.tableTopMesh.scale.set(tw, 1, td);
     this.tableTopMesh.position.set(0, -0.02, 0);
     this.legPos = [[-(tw / 2 - 0.06), -(td / 2 - 0.06)], [tw / 2 - 0.06, -(td / 2 - 0.06)], [-(tw / 2 - 0.06), td / 2 - 0.06], [tw / 2 - 0.06, td / 2 - 0.06]];
-    const mw = Math.min(tw - 0.06, Math.max(W, H) + 0.16), md = Math.min(td - 0.06, Math.max(W, H) + 0.12);
-    const key = `${mw.toFixed(3)}x${md.toFixed(3)}`;
-    if (this.matKey !== key) {
-      this.matKey = key;
-      if (this.mat.material.map) this.mat.material.map.dispose();
-      this.mat.material.map = makeMatTexture(mw, md);
-      this.mat.material.needsUpdate = true;
-    }
-    this.mat.scale.set(mw, md, 1);
-    this.mat.position.set(0, 0.0005, 0);
+    this.matBase = { mw, md, cx: mcx, cz: mcz };
+    this.layoutMat();
 
     const sc = this.sun.shadow.camera;
     const shadowExt = Math.max(tw, td) * 0.75 + 0.2;
@@ -263,6 +342,29 @@ class App {
     this.notify();
   }
 
+  // The cutting mat: its usual size, or (while placing, on the mat) exactly
+  // the placement area, so the mat's own edges are the boundary. The grid
+  // stays 1 cm; only the part shown changes.
+  layoutMat() {
+    const o = this.matOverride, b = this.matBase;
+    if (!b) return;
+    const mw = o ? o.w : b.mw, md = o ? o.d : b.md;
+    const key = `${mw.toFixed(3)}x${md.toFixed(3)}`;
+    if (this.matKey !== key) {
+      this.matKey = key;
+      if (this.mat.material.map) this.mat.material.map.dispose();
+      this.mat.material.map = makeMatTexture(mw, md);
+      this.mat.material.needsUpdate = true;
+    }
+    this.mat.scale.set(mw, md, 1);
+    this.mat.position.set(o ? o.cx : b.cx || 0, 0.0005, o ? o.cz : b.cz || 0);
+  }
+
+  setMatArea(rect) {
+    this.matOverride = rect || null;
+    this.layoutMat();
+  }
+
   cycleSurface() {
     this.setSurface(SURFACES[(SURFACES.indexOf(this.state.surface) + 1) % SURFACES.length]);
   }
@@ -274,6 +376,8 @@ class App {
     this.table.visible = !hidden;
     this.mat.visible = !hidden && style === 'mat';
     this.wood.color.set(style === 'plain' ? '#d8c6a6' : '#a77b52');
+    // Placement shows its boundary differently on the mat and elsewhere.
+    this.solids?.refreshPlaceZone?.();
   }
 
   initPreviews() {
@@ -418,7 +522,19 @@ class App {
     // (offsetParent is always null for fixed elements, so use client rects.)
     const vis = (el) => el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const r = (sel) => { const el = document.querySelector(sel); return vis(el) ? el.getBoundingClientRect() : null; };
-    for (const sel of ['#projectBar', '#sessionBar', '#diagChips']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
+    for (const sel of ['#projectBar', '#sessionBar', '#diagChips', '#wsMenuBar', '#wsTopRight', '#wsTop']) { const b = r(sel); if (b) top = Math.max(top, b.bottom + 8); }
+    // The bar at the bottom while adding (kept free all the time, so the view does not jump when it shows).
+    if (document.body.classList.contains('ws')) bottom = Math.min(bottom, H - 76);
+    // The activity bar (Info → an activity) while it shows.
+    { const b = r('#actBar'); if (b) bottom = Math.min(bottom, b.top - 8); }
+    // The side toolbars are narrow; on a phone the geometry may pass
+    // behind them rather than shrink to the strip between them (not during
+    // an activity, where every edge has to be there to tap).
+    if (W > 640 || document.body.classList.contains('act-on')) {
+      // (the picker arrows stick out to the right of the left toolbar)
+      { const b = r('#wsLeft'); if (b) left = Math.max(left, b.right + 8, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right + 8)); }
+      { const b = r('#wsRight'); if (b) right = Math.min(right, b.left - 8); }
+    }
     for (const sel of this.space === 'solids' ? ['#solidsDock'] : ['#paperDock']) { const b = r(sel); if (b) bottom = Math.min(bottom, b.top - 8); }
     const ur = r('#undoBar'); if (ur) bottom = Math.min(bottom, ur.top - 4);
     // The View toolbar is a column at the right, or (phone, tool sheet open)
@@ -491,8 +607,22 @@ class App {
     this.panel.invalidate();
   }
 
-  toast(msg, ms = 2600) {
+  clearToast() { this.ui?.clearToast?.(); }
+
+  toast(msg, ms = 2600, { urgent = false } = {}) {
     this.statusText = msg;
+    // In the workspace no message floats over the canvas: every one is
+    // Info's latest line (the full text under Details). One that needs you
+    // (something refused, a question, a step to take next) also marks the
+    // Info button; the geometry shows the rest (the hinge in use, the green
+    // Delete target, Mirror's image).
+    if (this.ui2 && document.body.classList.contains('ws') && !this.renderer?.xr?.isPresenting) {
+      this.ui2.noteAction(msg, { attention: needsAttention(msg) });
+      // (only a problem with the page itself, such as the 3D view stopping, still shows over it)
+      if (urgent) this.ui?.toast(msg, ms);
+      this.panel?.invalidate();
+      return;
+    }
     this.ui?.toast(msg, ms);
     this.panel?.invalidate();
   }
@@ -650,6 +780,73 @@ class App {
       fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
       toPos: aim.clone().addScaledVector(dir, d), toTarget: aim, t: 0, dur: 0.45,
     };
+    return true;
+  }
+
+  // Glide the screen camera so the whole of `box` (world) fits inside the
+  // part of the screen no panel covers, centred there. The viewing
+  // direction is kept (only lifted when it looks from almost flat or from
+  // straight above), whatever the zoom and position were before.
+  // rails: keep clear of the side toolbars even on a narrow phone (for a
+  // small thing at the side, such as the preview, that would hide behind one)
+  fitBox(box, { fill = 0.88, dur = 0.45, rails = false } = {}) {
+    if (this.renderer.xr.isPresenting || box.isEmpty()) return false;
+    this.updateViewOffset();
+    let f = this.viewRect || this.freeRect();
+    let shiftPx = 0;
+    // Keep what is fitted clear of the side toolbars too when there is room
+    // (on a phone the free area otherwise runs behind them).
+    {
+      const vis = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+      const L = vis('wsLeft'), R = vis('wsRight');
+      const Lr = L ? Math.max(L.right, ...[...document.querySelectorAll('#wsLeft .ws-more')].map((m) => m.getBoundingClientRect().right)) : 0;
+      const left = Math.max(f.left, L ? Lr + 6 : 0), right = Math.min(f.right, R ? R.left - 6 : f.W);
+      if (rails && right - left >= f.W * 0.35 && (left > f.left || right < f.right)) {
+        // all of the strip between them, its middle off the view's centre
+        shiftPx = (left + right) / 2 - f.cx;
+        f = { ...f, left, right, width: right - left };
+      } else if (right - left >= f.W * 0.5 && (left > f.left || right < f.right)) {
+        // the same centre as the view offset uses, so the box is narrowed symmetrically about it
+        const half = Math.min(f.cx - left, right - f.cx);
+        if (half > f.W * 0.25) f = { ...f, left: f.cx - half, right: f.cx + half, width: 2 * half };
+      }
+    }
+    const c = box.getCenter(new THREE.Vector3());
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 1, 1);
+    dir.normalize();
+    const el = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+    const lo = THREE.MathUtils.degToRad(18), hi = THREE.MathUtils.degToRad(84);
+    if (el < lo || el > hi) {
+      const h = Math.hypot(dir.x, dir.z) > 1e-6 ? new THREE.Vector2(dir.x, dir.z).normalize() : new THREE.Vector2(0, 1);
+      const e = THREE.MathUtils.clamp(el, lo, hi);
+      dir.set(h.x * Math.cos(e), Math.sin(e), h.y * Math.cos(e));
+    }
+    // Camera axes for that direction.
+    const back = dir.clone(), right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), back);
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(back, right).normalize();
+    const tv = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * (f.height / f.H) * fill;
+    const th = tv * (f.width / f.height);
+    // Each corner must project inside the free area: |x| / (d - z) <= tan.
+    let d = 0;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(c);
+      const x = v.dot(right), y = v.dot(up), z = v.dot(back);
+      d = Math.max(d, z + Math.abs(x) / th, z + Math.abs(y) / tv);
+    }
+    // A large workspace may need more room than the usual zoom-out limit.
+    if (d > this.controls.maxDistance) this.controls.maxDistance = Math.min(60, d * 1.5);
+    d = THREE.MathUtils.clamp(d, Math.max(this.controls.minDistance, this.camera.near * 4), this.controls.maxDistance);
+    // (aimed beside the box, so the box sits in the middle of that strip)
+    if (shiftPx) c.addScaledVector(right, -shiftPx * 2 * d * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) / f.H);
+    this.camAnim = {
+      fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
+      toPos: c.clone().addScaledVector(dir, d), toTarget: c, t: 0, dur,
+    };
+    if (dur <= 0) { this.stepCamera(1); }
     return true;
   }
 
@@ -830,8 +1027,53 @@ class App {
 
   // ------------------------------------------------------- screen input
 
+  // Keep the view gestures from sticking. A touch whose end never arrives
+  // (an interrupted gesture: a system swipe, a call, switching apps) would
+  // otherwise stay counted as a finger on the screen, so the next pinch
+  // counts three fingers and does nothing, and a single finger pinches
+  // against a ghost. Any finger that starts a new gesture (the browser's
+  // primary pointer) clears fingers that are no longer down.
+  guardControls() {
+    const c = this.controls, el = this.renderer.domElement;
+    this.purgeControlPointers = (keep = null) => {
+      const stale = c._pointers.filter((id) => id !== keep);
+      if (!stale.length) return 0;
+      for (const id of stale) { c._pointers.splice(c._pointers.indexOf(id), 1); delete c._pointerPositions[id]; }
+      if (!c._pointers.length) {
+        el.removeEventListener('pointermove', c._onPointerMove);
+        el.removeEventListener('pointerup', c._onPointerUp);
+        c.state = -1;
+        c.dispatchEvent({ type: 'end' });
+      }
+      this.gestureRepairs = (this.gestureRepairs || 0) + stale.length;
+      return stale.length;
+    };
+    // Three fingers down and one lifted: carry on with the two left.
+    const resume = () => setTimeout(() => {
+      if (c._pointers.length !== 2 || c.state !== -1) return;
+      const id = c._pointers[0], p = c._pointerPositions[id];
+      if (p) c._onTouchStart({ pointerId: id, pageX: p.x, pageY: p.y });
+    }, 0);
+    el.addEventListener('pointerup', resume);
+    el.addEventListener('pointercancel', resume);
+  }
+
   initScreenInput() {
     const el = this.renderer.domElement;
+    // A long-press or a drag by touch must not open the system menu or start
+    // a text selection over the canvas, the toolbars, labels or hints. Text
+    // fields (and the Help text) keep both; a mouse right-click off the
+    // canvas keeps the browser menu.
+    const editable = (t) => {
+      const e = t && (t.nodeType === 1 ? t : t.parentElement);
+      return !!(e && e.closest('input, textarea, select, [contenteditable="true"], .sheet.help'));
+    };
+    let lastPointer = 'mouse';
+    document.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType || 'mouse'; }, true);
+    document.addEventListener('contextmenu', (e) => {
+      if ((lastPointer !== 'mouse' || e.target === el) && !editable(e.target)) e.preventDefault();
+    }, true);
+    document.addEventListener('selectstart', (e) => { if (!editable(e.target)) e.preventDefault(); }, true);
     const ndc = new THREE.Vector2();
     const rc = new THREE.Raycaster();
     const ptr = {
@@ -841,6 +1083,12 @@ class App {
     };
     this.screenPtr = ptr;
     let active = null, activeAt = 0;
+    // Every finger or button down on the canvas, a tap candidate, and
+    // whether a pinch (two fingers) or a wheel zoom is going on.
+    const downs = new Map();
+    let multi = false, tapCand = null;
+    this.lastWheel = 0;
+    el.addEventListener('wheel', () => { this.lastWheel = performance.now(); tapCand = null; }, { passive: true, capture: true });
     const setRay = (e) => {
       const r = el.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -849,20 +1097,50 @@ class App {
       ptr.shift = !!e.shiftKey;
       ptr.alt = !!e.altKey;
     };
+    // Forget every finger and any action they started (used when a gesture
+    // may have been interrupted, and by Arrange as a way out).
+    this.resetGestures = () => {
+      if (active !== null) { try { this.activeTools.cancel(ptr); } catch { /* ignore */ } try { el.releasePointerCapture(active); } catch { /* ignore */ } }
+      active = null; downs.clear(); multi = false; tapCand = null;
+      this.purgeControlPointers?.();
+    };
+    const onHide = () => { if (document.hidden) this.resetGestures(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('blur', () => this.resetGestures());
     el.addEventListener('pointerdown', (e) => {
-      if (this.renderer.xr.isPresenting) return;
-      if (active !== null) {
-        // A second finger shortly after the first means pinch-zoom, not drawing.
-        if (e.pointerType === 'touch' && performance.now() - activeAt < 250) {
+      if (this.renderer.xr.isPresenting || this.forwarding) return;
+      // A new gesture (the first finger, as the browser counts them): any
+      // finger still on record lost its lift event.
+      if (e.isPrimary) {
+        for (const id of [...downs.keys()]) if (id !== e.pointerId) { downs.delete(id); this.gestureRepairs = (this.gestureRepairs || 0) + 1; }
+        if (active !== null && active !== e.pointerId) { try { this.activeTools.cancel(ptr); } catch { /* ignore */ } active = null; }
+        this.purgeControlPointers?.(null);
+      }
+      downs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      if (downs.size >= 2) {
+        // Two fingers: zoom (or pan). Modeling and selection pause until
+        // every finger is lifted, and lifting them never places or selects.
+        multi = true;
+        tapCand = null;
+        if (active !== null) {
+          const id = active, first = downs.get(id);
           this.activeTools.cancel(ptr);
           active = null;
+          try { el.releasePointerCapture(id); } catch { /* ignore */ }
+          // Hand the first finger to the view controls so the pinch zooms.
+          if (first && this.space === 'solids') {
+            this.forwarding = true;
+            try { el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: first.type, clientX: first.x, clientY: first.y, isPrimary: true, bubbles: true, button: 0, buttons: 1 })); } finally { this.forwarding = false; }
+          }
         }
-        e.stopImmediatePropagation();
         return;
       }
+      multi = false;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      tapCand = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), free: true };
       setRay(e);
       if (this.activeTools.down(ptr)) {
+        tapCand.free = false;
         active = e.pointerId;
         activeAt = performance.now();
         try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -871,6 +1149,8 @@ class App {
       }
     });
     el.addEventListener('pointermove', (e) => {
+      const d = downs.get(e.pointerId);
+      if (d) { d.x = e.clientX; d.y = e.clientY; }
       if (e.pointerId === active) {
         setRay(e);
         this.activeTools.move(ptr);
@@ -889,13 +1169,47 @@ class App {
       active = null;
       e.stopImmediatePropagation();
     };
+    // A tap: one finger or button, down and up in place, no zoom around it.
+    el.addEventListener('pointerup', (e) => {
+      if (this.forwarding) return;
+      const c = tapCand;
+      downs.delete(e.pointerId);
+      if (!downs.size) multi = false;
+      if (!c || c.id !== e.pointerId) return;
+      tapCand = null;
+      if (!c.free || multi || this.space !== 'solids' || this.renderer.xr.isPresenting) return;
+      if (Math.hypot(e.clientX - c.x, e.clientY - c.y) > 8 || performance.now() - c.t > 700) return;
+      if (performance.now() - this.lastWheel < 300) return;
+      setRay(e);
+      this.solids.tap(ptr);
+    }, true);
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', (e) => {
+      downs.delete(e.pointerId);
+      if (!downs.size) multi = false;
+      if (tapCand && tapCand.id === e.pointerId) tapCand = null;
       if (e.pointerId !== active) return;
       this.activeTools.cancel(ptr);
       active = null;
     });
     el.addEventListener('pointerleave', () => { this.hoverCursor.visible = false; this.activeTools.hover?.(null, null); });
+    // A second finger that lands off the canvas (on a toolbar at the edge of a
+    // phone screen) while one finger is moving something: that gesture is
+    // dropped as well (nothing is edited) and the view has the first finger.
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target === el || e.pointerType !== 'touch' || active === null || this.forwarding) return;
+      const id = active, first = downs.get(id);
+      if (!first || first.type !== 'touch') return;
+      try { this.activeTools.cancel(ptr); } catch { /* ignore */ }
+      active = null;
+      multi = true;
+      tapCand = null;
+      try { el.releasePointerCapture(id); } catch { /* ignore */ }
+      if (this.space === 'solids') {
+        this.forwarding = true;
+        try { el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: first.type, clientX: first.x, clientY: first.y, isPrimary: true, bubbles: true, button: 0, buttons: 1 })); } finally { this.forwarding = false; }
+      }
+    }, true);
 
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
@@ -907,14 +1221,14 @@ class App {
       if ((e.ctrlKey || e.metaKey) && e.altKey && k === 'n') { e.preventDefault(); this.solidsUI?.newProject(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (this.space === 'solids') {
-        const sm = { 1: 'build', 2: 'shape', 3: 'net', b: 'build', s: 'shape', n: 'net', o: 'open', e: 'edges', j: 'join', l: 'layout' };
-        if (sm[k]) this.solids.setTool(sm[k]);
-        else if (k === 'i' || k === 't') this.solids.setNavTurn();
-        else if (k === 'f') this.solids.fitAll();
+        if (k === 'escape') { if (!this.solids.cancelPlacing() && this.solids.state.mtool) this.solids.setModeTool(this.solids.state.mtool); return; }
+        if (k === '1') { this.solids.startPlacing('shape'); return; }
+        if (k === '2') { this.solids.startPlacing('solid'); return; }
+        if (k === 'f') this.solids.fitAll();
         else if (k === '.') this.solids.focusSelected();
         else if (k === '0' || k === 'home') this.solids.resetView();
-        else if (k === 'u') this.solids.unfoldAll();
-        else if (k === 'r') this.solids.refoldAll();
+        else if (k === 'u') this.solids.topUnfold();
+        else if (k === 'r') this.solids.topRefold();
         else if (k.startsWith('arrow') && !this.solids.tools.isBusy()) {
           // Arrow keys turn the view in every tool.
           e.preventDefault();
@@ -1026,9 +1340,82 @@ class App {
 
   // ----------------------------------------------------------- frame
 
+  // Frame-rate watch. When frames stay slow (a large model on a phone) the
+  // picture is made cheaper in two steps: no shadows, then a lower pixel
+  // ratio; both come back when the frames are quick again. Info shows it.
+  watchFrames(raw) {
+    const p = this.perf || (this.perf = { ema: 0.016, slow: 0, fast: 0, level: 0, frames: 0, t0: performance.now(), fps: 0 });
+    if (raw <= 0 || raw > 1) return;
+    // (a single long frame among quick ones, such as a shader being built or a
+    // texture sent, is a pause, not slowness: it changes nothing here)
+    if (raw > 0.2 && p.ema < 0.03) { p.pauses = (p.pauses || 0) + 1; return; }
+    p.ema = p.ema * 0.9 + raw * 0.1;
+    p.frames++;
+    const now = performance.now();
+    if (now - p.t0 > 1000) { p.fps = Math.round(p.frames * 1000 / (now - p.t0)); p.frames = 0; p.t0 = now; }
+    if (p.ema > 0.04) { p.fast = 0; if (++p.slow >= 15 && p.level < 2) { p.slow = 0; this.setQuality(p.level + 1); } }
+    else if (p.ema < 0.022) { p.slow = 0; if (++p.fast >= 240 && p.level > 0) { p.fast = 0; this.setQuality(p.level - 1); } }
+    else { p.slow = 0; p.fast = 0; }
+  }
+
+  setQuality(level) {
+    const p = this.perf;
+    p.level = level;
+    p.ema = 0.03; // judge the new setting afresh
+    this.renderer.shadowMap.enabled = level === 0;
+    this.sun.castShadow = level === 0;
+    this.scene.traverse((o) => { if (o.material) { for (const m of [].concat(o.material)) m.needsUpdate = true; } });
+    this.renderer.setPixelRatio(level >= 2 ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.notify?.();
+  }
+
+  // Orbiting below the table: the camera may go under an object on the
+  // table (no need to lift it) but stays above the floor: the lowest it can
+  // swing to depends on how far it is from the point it turns about.
+  floorLimit() {
+    const c = this.controls, t = c.target;
+    const d = this.camera.position.distanceTo(t);
+    if (!(d > 1e-6)) return;
+    const floor = (this.env?.position?.y || 0) + 0.06;
+    const cosMax = THREE.MathUtils.clamp((floor - t.y) / d, -1, 1);
+    // (on the paper sheet the view stays above the table)
+    c.maxPolarAngle = this.space === 'solids' ? Math.min(Math.PI * 0.94, Math.acos(cosMax)) : Math.PI * 0.49;
+  }
+
+  // Looking from below the tabletop: the tabletop, the cutting mat and the
+  // legs fade so the underside of what rests on them shows. Above it again,
+  // they come back. (Nothing moves: the object stays where it is.)
+  underView(dt) {
+    if (!this.surface || !this.tableTopMesh) return;
+    this.surface.updateWorldMatrix(true, false);
+    const top = new THREE.Vector3(0, 0, 0).applyMatrix4(this.surface.matrixWorld).y;
+    const below = this.camera.position.y < top - 0.002 && this.space === 'solids';
+    const want = below ? 0.16 : 1;
+    const cur = this.underFade ?? 1;
+    const next = Math.abs(want - cur) < 0.01 ? want : cur + (want - cur) * Math.min(1, dt * 10);
+    if (next === cur && (this.underFadeSet ?? 1) === next) return;
+    this.underFade = next;
+    this.underFadeSet = next;
+    this.underneath = below;
+    const mats = [this.wood, this.mat?.material, this.legMat].filter(Boolean);
+    for (const m of mats) {
+      const see = next < 0.999;
+      if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; }
+      m.opacity = next;
+      m.depthWrite = !see;
+    }
+    if (this.tableTopMesh) this.tableTopMesh.castShadow = next >= 0.999;
+  }
+
   tick() {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const raw = this.clock.getDelta();
+    const dt = Math.min(0.05, raw);
+    // Animations follow the clock, not the frame count: on a slow frame rate
+    // they take a few big steps rather than many small ones.
+    this.animDt = Math.min(0.25, raw);
     const xr = this.renderer.xr.isPresenting;
+    if (!xr) this.watchFrames(raw);
     if (xr && this.needRecenter) {
       const p = this.viewerPosition();
       if (p.lengthSq() > 0) {
@@ -1038,7 +1425,7 @@ class App {
       }
     }
     if (xr) this.xrInput.update();
-    else { this.stepCamera(dt); this.controls.update(); }
+    else { this.stepCamera(dt); this.floorLimit(); this.controls.update(); this.underView(raw); }
     this.activeTools.update(dt);
     this.panel.update();
     this.paint.flush();

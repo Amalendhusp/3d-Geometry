@@ -20,6 +20,7 @@ const STORE_KEY = 'paper-fold-studio.solids.v1';
 // Starting compositions. Cube ones use lattice cells; the others attach
 // solids face to face from a first solid resting on the table.
 export const PRESETS = {
+  empty: { label: 'Empty workspace', build: () => {} },
   one: { label: '1 cube', cells: [[0, 0, 0]] },
   two: { label: '2 cubes', cells: [[0, 0, 0], [1, 0, 0]] },
   row: { label: '3 cubes in a row', cells: [[0, 0, 0], [1, 0, 0], [2, 0, 0]] },
@@ -120,6 +121,9 @@ const NET_TEXT = {
   unchecked: 'Net not checked',
 };
 
+// Shape (2D) pieces: a warm paper colour, two tones for neighbours.
+const PIECE_STYLE = { name: 'Shape', plural: 'shapes', colors: ['#f6ecd6', '#ecdcbc'] };
+
 const COLORS = {
   inside: '#8ea4c2',
   hinge: '#1e9a5f',
@@ -184,7 +188,8 @@ export class SolidsWorkspace {
     this.tools = new SolidsTools(this);
     this.raycaster = new THREE.Raycaster();
     this.ready = false;
-    this.preset('one', false);
+    this.initModes?.();
+    this.preset('empty', false);
     this.ready = true;
   }
 
@@ -283,6 +288,7 @@ export class SolidsWorkspace {
   }
 
   restoreSnapshot(snap) {
+    if (this.linkSel && this.linkClear) { this.linkSel = null; this.linkEdges = null; this.linkCorners = null; this.linkShowDots && this.linkShowDots(null); this.linkDrawGhost && this.linkDrawGhost(); }
     if (this.alt) this.endAlternatives();
     this.clearTriPreview();
     this.comp.restore(snap.comp);
@@ -548,10 +554,10 @@ export class SolidsWorkspace {
   material(side, parity, state, type = 'cube') {
     const key = `${side}|${type}|${parity}|${state}`;
     if (this.matCache.has(key)) return this.matCache.get(key);
-    const tint = { none: null, selected: '#f0b44c', moving: '#ffd27a', overlap: '#ff2a12', solid: '#4a8cff', face: '#f0b44c', hover: '#5aa0ff', issue: COLORS.issue, issueInfo: COLORS.issueInfo }[state];
-    const strength = { none: 0, selected: 0.38, moving: 0.18, overlap: 0.55, solid: 0.25, face: 0.45, hover: 0.22, issue: 0.55, issueInfo: 0.4 }[state];
+    const tint = { none: null, selected: '#f0b44c', moving: '#ffd27a', overlap: '#ff2a12', solid: '#4a8cff', face: '#f0b44c', hover: '#5aa0ff', issue: COLORS.issue, issueInfo: COLORS.issueInfo, snap: '#2fd07a', detach: '#ff9b3d' }[state];
+    const strength = { none: 0, selected: 0.38, moving: 0.18, overlap: 0.55, solid: 0.25, face: 0.45, hover: 0.22, issue: 0.55, issueInfo: 0.4, snap: 0.5, detach: 0.4 }[state];
     const m = new THREE.MeshStandardMaterial({
-      color: side === 'out' ? TEMPLATES[type].colors[parity] : COLORS.inside,
+      color: side === 'out' ? (TEMPLATES[type] || PIECE_STYLE).colors[parity] : COLORS.inside,
       roughness: 0.85,
       metalness: 0,
       side: side === 'out' ? THREE.FrontSide : THREE.BackSide,
@@ -570,10 +576,14 @@ export class SolidsWorkspace {
       this.shellGroup.remove(m.group);
       m.geometry.dispose();
       if (m.ribbon) m.ribbon.geometry.dispose();
+      if (this.artDisposeMesh) this.artDisposeMesh(m);
     }
     this.meshes.clear();
     this.pickables = [];
     const order = new Map(this.comp.solids.map((s, i) => [s.id, i]));
+    // Pieces take the tone of the solid they came from, alternating.
+    const origins = [];
+    for (const pc of this.comp.pieces) { const o = pc.origin ?? pc.id; if (!origins.includes(o)) origins.push(o); order.set(pc.id, origins.indexOf(o)); }
     for (const p of this.shell.panels) {
       const n = p.verts.length;
       const pos = [], nrm = [], idx = [];
@@ -595,6 +605,7 @@ export class SolidsWorkspace {
       this.pickables.push(out, inn);
     }
     this.updateMatrices();
+    if (this.artSync) this.artSync();
     this.refreshStyles();
   }
 
@@ -628,6 +639,7 @@ export class SolidsWorkspace {
       if (this.sel.solidId === p.solidId) return p.fi === this.sel.fi ? 'face' : 'solid';
       return this.hoverPanel === p ? 'hover' : 'none';
     }
+    if (this.drawSel && tool === 'draw' && this.drawSel === p.id) return 'selected';
     if (this.sel.panel === p) return 'selected';
     if (this.moving.has(p)) return 'moving';
     if (this.hoverPanel === p || this.hoverFlap.has(p)) return 'hover';
@@ -635,6 +647,7 @@ export class SolidsWorkspace {
   }
 
   refreshStyles() {
+    if (this.linkSel && this.linkCompute) this.linkCompute();
     const options = this.sel.panel && this.state.tool === 'open' && !this.clean ? this.hingeOptions() : [];
     const okEdges = new Set(options.filter((o) => o.ok).map((o) => o.e));
     for (const [p, m] of this.meshes) {
@@ -1626,7 +1639,26 @@ export class SolidsWorkspace {
     this.app.notify?.();
   }
 
+  // Run `fn` now, or - if the model is still moving - once that motion has
+  // finished. The running motion is hurried (about 0.2 s left) rather than
+  // cut to its end, so nothing jumps, and the new action then starts from
+  // the pose it ended in. The last press wins.
+  later(fn) {
+    if (!this.anim) { this.pendingAction = null; fn(); return; }
+    this.pendingAction = fn;
+    this.hurryAnim(this.anim);
+    this.app.notify?.();
+  }
+
+  hurryAnim(a) {
+    if (a.hurried) return;
+    a.hurried = true;
+    const left = (1 - a.t) * a.dur;
+    if (left > 0.2) a.dur = 0.2 / Math.max(1e-6, 1 - a.t);
+  }
+
   stopAnim() {
+    this.pendingAction = null;
     if (!this.anim) return;
     const a = this.anim;
     this.anim = null;
@@ -1693,8 +1725,12 @@ export class SolidsWorkspace {
       this.applyView();
     }
     const a = this.anim;
+    if (a && this.pendingAction) this.hurryAnim(a);
     if (a) {
-      a.t = Math.min(1, a.t + dt / a.dur);
+      // The first frame of a motion moves a little at most (a search or a heavy rebuild just before it would otherwise make it jump).
+      const step = a.begun ? dt : 0; // the first frame shows the start pose; the search before it may have taken seconds
+      a.begun = true;
+      a.t = Math.min(1, a.t + step / a.dur);
       this.stepAnim(a, a.t);
       if (a.t >= 1) {
         this.anim = null;
@@ -1703,6 +1739,8 @@ export class SolidsWorkspace {
         this.app.solidsUI?.syncSolidAngle();
       }
     }
+    // An action pressed during a motion starts when it is over.
+    if (!this.anim && this.pendingAction) { const q = this.pendingAction; this.pendingAction = null; q(); }
   }
 
   // --------------------------------------------------------- flat layout
@@ -2026,30 +2064,47 @@ export class SolidsWorkspace {
     return { text: this.issueSummary(check), check, fr: this.shell.flatReport(), ov: this.shell.overlapReport() };
   }
 
+  // After Arrange, Unfold and the like: one short line on the screen; the
+  // details (what was checked, which pairs overlap, what to do) are kept for
+  // Info and the issue list.
   reportLayout(prefix = '') {
     const check = this.layoutCheck();
     const n = check.pieces.length;
     const panels = this.shell.panels.length;
-    let msg = prefix ? `${prefix} ` : '';
     const onTable = check.pieces.filter((pc) => pc.onTable).length;
     const tilted = check.pieces.filter((pc) => pc.planar && !pc.onTable).length;
     const folded = check.pieces.filter((pc) => !pc.planar).length;
-    if (check.allOnTable) msg += `${n} piece${n > 1 ? 's' : ''}, ${panels} panels: every panel lies in the surface plane (checked to 0.01 mm and 0.01°).`;
+    const ov = check.issues.filter((i) => i.kind === 'overlap');
+    const within = ov.filter((i) => i.severity === 'error').length;
+    const between = ov.length - within;
+    const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const head = `${plural(n, 'piece')}, ${panels} panels`;
+    let state;
+    if (check.allOnTable) state = 'flat on the surface';
     else {
       const bits = [];
       if (onTable) bits.push(`${onTable} on the table`);
-      if (tilted) bits.push(`${tilted} flat but tilted or raised (still exports)`);
-      if (folded) bits.push(`${folded} not flat (hinges still folded; not exported)`);
-      msg += `${n} piece${n > 1 ? 's' : ''}: ${bits.join(', ')}.`;
+      if (tilted) bits.push(`${tilted} flat but raised or tilted`);
+      if (folded) bits.push(`${folded} not flat`);
+      state = bits.join(', ');
     }
-    const ov = check.issues.filter((i) => i.kind === 'overlap');
-    const within = ov.filter((i) => i.severity === 'error').length;
-    if (within) msg += ` ${within} panel pair${within > 1 ? 's' : ''} overlap inside a piece (red), so that piece is not a valid net. Resolve overlaps finds the fewest additional cuts and keeps the rest of your layout; Other nets searches a different hinge layout instead.`;
-    if (ov.length - within) msg += ` ${ov.length - within} pair${ov.length - within > 1 ? 's' : ''} overlap between pieces: drag them apart or press Arrange pieces.`;
-    else if (!folded) msg += ' No overlaps within or between pieces.';
-    if (check.errors || check.warnings) msg += ' See the issue list: Focus issue shows each one.';
+    const problems = [];
+    const names = ov.filter((i) => i.severity === 'error').slice(0, 3).map((i) => `P${i.panels[0].no}/P${i.panels[1].no}`).join(', ');
+    if (within) problems.push(`${plural(within, 'overlapping pair')} inside a piece (${names}${within > 3 ? ', …' : ''}, red) · Unfold → Single net or Multiple nets fixes it`);
+    if (between) problems.push(`${plural(between, 'pair')} overlapping between pieces`);
+    const ok = !problems.length && !folded;
+    const short = `${prefix ? `${prefix} ` : ''}${head} · ${state}${problems.length ? ` · ${problems.join(' · ')}` : ok ? ' · no overlaps' : ''}${problems.length || check.errors || check.warnings ? ' · details in Info' : ''}`;
+    // The details, for Info.
+    const rows = [];
+    if (check.allOnTable) rows.push(`Every panel lies in the surface plane (checked to 0.01 mm and 0.01°).`);
+    else rows.push(`Pieces: ${state}.`);
+    if (within) rows.push(`${plural(within, 'panel pair')} overlap inside a piece (${ov.filter((i) => i.severity === 'error').map((i) => `P${i.panels[0].no} and P${i.panels[1].no}`).join('; ')}; red), so that piece is not a valid net. Unfold → Single net looks for one overlap-free net of the whole assembly (and says so if there is none); Unfold → Multiple nets splits it with the fewest additional cuts and keeps every panel.`);
+    if (between) rows.push(`${plural(between, 'pair')} overlap between pieces: drag them apart or press Arrange.`);
+    if (ok) rows.push('No overlaps within or between pieces.');
+    if (check.errors || check.warnings) rows.push('The issue list (e) names each one; tapping an issue shows the faces.');
+    this.lastLayout = { summary: short, rows };
     if (this.shapeEdit.active) this.shapeEdit.refresh();
-    this.app.toast(msg.trim(), 7000);
+    this.app.toast(short.trim(), 5000);
     this.app.notify?.();
   }
 
@@ -3045,7 +3100,7 @@ export class SolidsWorkspace {
         ], 6, 64);
         text(`${a.modSel.size} module${a.modSel.size === 1 ? '' : 's'} selected. Point and pull the trigger to pick modules; every edge changes by the same factor.`, 60);
       } else {
-        const short = { cube: 'Cube', tetra: 'Tetra', octa: 'Octa', cubocta: 'Cubocta', cyl12: 'Cylinder' };
+        const short = { cube: 'Cube', tetra: 'Tetra', octa: 'Octa', cubocta: 'Cubocta', icosa: 'Icosa', dodeca: 'Dodeca', cyl12: 'Cylinder' };
         R(SOLID_TYPES.map((t) => ({ label: short[t] || t, action: () => a.setAddType(t), active: a.addType === t })), 6, 60);
         R([
           { label: 'Add on face', w: 1.3, action: () => a.addSolid() },
@@ -3168,6 +3223,8 @@ export class SolidsWorkspace {
     const V = this.inspect.matrix.clone().multiply(this.shellGroup.matrix);
     if (this.shell && this.shell.panels.length) {
       for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) box.expandByPoint(v.applyMatrix4(V));
+      // The linked preview (ghost nets or folded forms) is part of what has to be in view.
+      if (this.pvItems && this.pvItems.length && this.previewIsOn && this.previewIsOn()) for (const it of this.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v.clone().applyMatrix4(V));
       if (this.shapeEdit && this.shapeEdit.active) {
         const g = this.shapeEdit.ghostBox();
         box.expandByPoint(g.min.clone().applyMatrix4(V)).expandByPoint(g.max.clone().applyMatrix4(V));
@@ -3211,7 +3268,7 @@ export class SolidsWorkspace {
 
 // ------------------------------------------------------------- gestures
 
-class SolidsTools {
+export class SolidsTools {
   constructor(ws) {
     this.ws = ws;
     this.active = new Map();
@@ -3331,7 +3388,7 @@ class SolidsTools {
   isBusy() { return this.active.size > 0; }
   clearSelection() {}
   hover(ptr, hit) { this.ws.setHover(hit, ptr); }
-  update(dt) { this.ws.update(dt); }
+  update(dt) { this.ws.update(this.ws.app.animDt || dt); }
 
   // A press counts as a drag once the point under it moves a few mm.
   dragDetector(ptr, hit) {
@@ -3360,7 +3417,8 @@ class SolidsTools {
     if (p.kind === 'screen') {
       const o = ws.toLocal(p.ray.origin);
       const dir = ws.toLocal(p.ray.origin.clone().add(p.ray.direction)).sub(o).normalize();
-      return new THREE.Ray(o, dir).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      // A part held above the table slides on a level plane at its height.
+      return new THREE.Ray(o, dir).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(ref.y || 0)), new THREE.Vector3());
     }
     if (ref.stick && p.ray) {
       // A ray held from afar: where it meets the surface.

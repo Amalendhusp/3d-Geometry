@@ -36,6 +36,15 @@
     overscroll-behavior: none;
   }
   [hidden] { display: none !important; }
+  /* Touch screens: a long-press, double-tap or drag must not start a text
+     selection (blue handles) or the system callout over the workspace, its
+     toolbars, labels and hints. Text fields stay editable and the Help text
+     stays selectable. */
+  body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input:not([type]), input[type="text"], input[type="number"], input[type="search"], textarea, [contenteditable="true"], .sheet.help {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+  button, label, [role="menuitem"] { touch-action: manipulation; }
   #stage { position: fixed; inset: 0; }
   #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 
@@ -214,6 +223,21 @@
   .alt .s { color: var(--muted); font-variant-numeric: tabular-nums; }
   .legend-alt { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
   .legend-alt i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin: 0 4px 2px 6px; vertical-align: middle; }
+  /* Export: four choices, then the chosen format's options only. */
+  .sheet.export { width: min(460px, 100%); }
+  .ex-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 12px; }
+  .ex-choices button { flex-direction: column; gap: 3px; min-height: 76px; padding: 8px 4px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: center; }
+  .ex-choices button svg.i { width: 22px; height: 22px; }
+  .ex-choices button b { font-size: 12.5px; line-height: 1.15; }
+  .ex-choices button span { font-size: 11px; opacity: 0.75; }
+  .ex-choices button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
+  @media (max-width: 380px) { .ex-choices { grid-template-columns: repeat(2, 1fr); } .ex-choices button { min-height: 60px; } }
+  .ex-seg { margin: 0 0 10px; }
+  .ex-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .sheet p.ex-msg:empty { display: none; }
+  .sheet p.ex-msg { color: var(--washi); }
+  .sheet p.ex-msg.bad { color: #ffb4a8; }
+  .ex-issue .check { border-left: 3px solid #ff9f6e; }
   .sheet p.check { margin: 0 0 8px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
 
   @media (max-width: 640px) {
@@ -229,7 +253,7 @@
     .session button { padding: 0 10px; min-width: 40px; }
     #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 140px); }
     body[data-space="solids"] #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 212px); }
-  }
+    }
   @media (max-width: 440px) {
     .spaces button { padding: 0 8px; }
     .brand { padding: 6px; }
@@ -260,6 +284,21 @@
     -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--glass-strong); } }
+  /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
+     icons with a faint shadow so they read over the bright table and the darker scenery alike;
+     the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
+    -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+  }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+  }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
   .glass button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); font-weight: 700; }
@@ -418,6 +457,239 @@
     .pop { animation: none; }
     .toolsheet { transition: none; }
   }
+
+  /* ---------- One workspace (v0.16): compact floating toolbars ---------- */
+  body.ws #projectBar, body.ws #projectMenu, body.ws #diagChips, body.ws #sessionBar, body.ws #navBar, body.ws #undoBar,
+  body.ws #bottomBar, body.ws #issueCard, body.ws #infoPanel, body.ws #altCard { display: none !important; }
+  .ws-menubar { position: fixed; z-index: 8; left: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; align-items: center; gap: 4px; padding: 4px; max-width: 46vw; }
+  .ws-menubar button { min-height: 40px; min-width: 40px; }
+  .ws-name { padding: 0 8px 0 2px; font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-name .dirty { color: var(--saffron); font-weight: 500; font-size: 12px; margin-left: 6px; }
+  .ws-menu { position: fixed; z-index: 30; left: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 62px); width: min(300px, calc(100vw - 2 * var(--gap))); padding: 6px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 90px); overflow: auto; }
+  .ws-menu > button { justify-content: flex-start; width: 100%; min-height: 40px; gap: 10px; }
+  .ws-sep { height: 1px; background: var(--glass-edge); margin: 4px 6px; }
+  .ws-mlabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px 2px; }
+  .ws-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
+  .ws-seg button { flex: 1; min-height: 36px; font-size: 12.5px; padding: 0 6px; }
+  .ws-top { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 2px; padding: 4px; }
+  .ws-top button, .ws-session button, .ws-ghostbar button { min-height: 40px; min-width: 40px; padding: 0 10px; gap: 6px; font-size: 13px; position: relative; }
+  /* Unfold and Refold: a small 2D or 3D under the icon (what each leaves on the table) */
+  .ws-act-tag { position: absolute; left: 10px; width: 20px; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; pointer-events: none; }
+  .ws-top button:has(.ws-act-tag) svg.i { margin-top: -6px; }
+  /* Top right: the ghost (Preview) and the view mode (Web, AR or VR), each its own small bar */
+  .ws-topright { position: fixed; z-index: 7; right: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 6px; align-items: flex-start; }
+  .ws-ghostbar, .ws-session { display: flex; gap: 2px; padding: 4px; }
+  .ws-ghostbar button { padding: 0; }
+  .ws-ghostbar button svg.i { margin-top: -6px; }
+  .ws-ghostbar button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  #wsSessionBtn { padding: 0 4px 0 8px; gap: 1px; }
+  #wsSessionBtn .ws-chev { width: 12px; height: 12px; transform: rotate(180deg); opacity: 0.8; }
+  #wsSessionBtn[aria-expanded="true"] { background: rgba(255, 255, 255, 0.14); }
+  /* the view-mode menu, under its button at the right */
+  .ws-menu.ws-sessmenu { left: auto; right: var(--gap); width: max-content; min-width: 210px; }
+  .ws-sessmenu > button { display: grid; grid-template-columns: 22px auto 1fr 16px; align-items: center; column-gap: 10px; text-align: left; }
+  .ws-sessmenu .sm-name { font-weight: 700; }
+  .ws-sessmenu .sm-note { font-size: 12px; opacity: 0.7; }
+  .ws-sessmenu .sm-tick { visibility: hidden; font-weight: 800; color: var(--saffron); text-align: right; }
+  .ws-sessmenu > button[aria-checked="true"] { background: rgba(255, 255, 255, 0.1); }
+  .ws-sessmenu > button[aria-checked="true"] .sm-tick { visibility: visible; }
+  .ws-sessmenu > button.unavailable :is(.sm-name, .sm-note, .i) { opacity: 0.55; }
+  .ws-left, .ws-right { position: fixed; z-index: 7; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
+  .ws-left { left: var(--gap); }
+  .ws-right { right: var(--gap); gap: 6px; transform: translateY(calc(-50% - var(--right-shift, 0px))); transition: transform 0.18s ease; }
+  /* Info and Error: the bottom-right corner (raised above a bar docked at the bottom). */
+  .ws-corner { position: fixed; z-index: 7; right: var(--gap); bottom: calc(env(safe-area-inset-bottom, 0px) + var(--corner-lift, 10px)); display: flex; flex-direction: column; }
+  /* Preview: the ghost at the top right; its tag says what it shows (3D beside a flat net, 2D beside a folded form). */
+  .ws-pv-tag { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; pointer-events: none; }
+  .ws-col { display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+  /* Round controls under Brush and Fill: the colour (while drawing), the joystick (Move or Rotate), Select several. */
+  .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
+  .ws-lift[hidden] { display: none; }
+  .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  /* The joystick: a small dark thumb cap in the middle of the round control; drag it, and it springs back on release. */
+  .ws-joy { position: relative; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
+  .ws-joy .joy-ring { position: absolute; inset: 9px; border-radius: 50%; border: 1px dashed rgba(250, 248, 240, 0.3); pointer-events: none; }
+  .ws-joy .joy-tick { position: absolute; width: 0; height: 0; border: 4px solid transparent; opacity: 0.6; pointer-events: none; }
+  .ws-joy .joy-tick.up { left: 50%; top: 2px; margin-left: -4px; border-top-width: 0; border-bottom-color: var(--washi); }
+  .ws-joy .joy-tick.down { left: 50%; bottom: 2px; margin-left: -4px; border-bottom-width: 0; border-top-color: var(--washi); }
+  .ws-joy .joy-tick.left { top: 50%; left: 2px; margin-top: -4px; border-left-width: 0; border-right-color: var(--washi); }
+  .ws-joy .joy-tick.right { top: 50%; right: 2px; margin-top: -4px; border-right-width: 0; border-left-color: var(--washi); }
+  .ws-joy .joy-cap { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 38% 32%, #4a4d5c 0, #23252f 45%, #111218 100%);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1.5px rgba(250, 248, 240, 0.35);
+    transition: transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1); }
+  .ws-joy.held { cursor: grabbing; box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.45); }
+  .ws-joy.held .joy-cap { transition: none; }
+  .ws-joy:focus-visible { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); }
+  @media (prefers-reduced-motion: reduce) { .ws-joy .joy-cap { transition: none; } }
+  .ws-col button { min-width: 44px; min-height: 44px; padding: 0; position: relative; }
+  .ws-col button svg.i { width: 22px; height: 22px; }
+  .ws-col button.later, .ws-col button[aria-disabled="true"] { opacity: 0.42; }
+  .ws-col button:disabled { opacity: 0.35; }
+  .ws-pick[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  /* The small arrow beside the picker opens the catalogue (so does a long press). */
+  .ws-pickcol { position: relative; }
+  .ws-col button.ws-more { position: absolute; left: calc(100% + 4px); top: 4px; min-width: 0; min-height: 0; width: 26px; height: 44px; border-radius: 0 12px 12px 0; padding: 0; color: var(--washi); background: var(--glass-strong); border: 1px solid var(--glass-edge); }
+  .ws-col button.ws-more:hover { background: rgba(48, 54, 96, 0.92); }
+  .ws-col button.ws-more svg.i { width: 16px; height: 16px; transform: rotate(90deg); }
+  .ws-col button.ws-more[aria-expanded="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-badge { position: absolute; right: 2px; top: 2px; min-width: 16px; height: 16px; border-radius: 8px; background: #3f9b5a; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; }
+  .ws-badge.bad { background: #d8452f; }
+  /* Info has a message the canvas showed only briefly */
+  #wsInfoBtn.unread::after { content: ''; position: absolute; right: 5px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--saffron); box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85); }
+  /* A message that needs you (something refused, a question): a ring on Info until it is opened */
+  #wsInfoBtn.attn::after { content: ''; position: absolute; right: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #ff8a5c; box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85); animation: attnPulse 1.4s ease-out 2; }
+  @keyframes attnPulse { 0% { box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85), 0 0 0 0 rgba(255, 138, 92, 0.8); } 100% { box-shadow: 0 0 0 2px rgba(20, 24, 44, 0.85), 0 0 0 12px rgba(255, 138, 92, 0); } }
+  @media (prefers-reduced-motion: reduce) { #wsInfoBtn.attn::after { animation: none; } }
+  /* No text floats over the workspace: what a tool says is Info's latest line;
+     the bars keep only their buttons (and the geometry its highlights). */
+  body.ws #wsHint, body.ws #foldText, body.ws #wsPlaceMsg, body.ws #wsPlaceName { display: none !important; }
+  /* Brush and Fill (left): each shows its colour in a chip; the active one is saffron. */
+  .ws-inkbtn .ink-chip { position: absolute; right: 3px; bottom: 3px; width: 13px; height: 13px; border-radius: 50%; pointer-events: none;
+    background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 6px 6px;
+    box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.6); }
+  .ws-inkbtn[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: inset 0 0 0 2px rgba(20, 24, 44, 0.35); }
+  /* The round control while drawing: its disc is the active tool's colour (over a check, so a lower
+     opacity shows); a tap opens the app's own colour picker beside it. */
+  .ws-ink { touch-action: none; position: relative; cursor: pointer; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  .ws-ink .ink-disc { width: 42px; height: 42px; border-radius: 50%; pointer-events: none;
+    background-image: linear-gradient(var(--ink-col, #202026), var(--ink-col, #202026)), conic-gradient(#c9c9c9 25%, #fff 0 50%, #c9c9c9 0 75%, #fff 0); background-size: auto, 8px 8px;
+    box-shadow: 0 0 0 2px rgba(250, 248, 240, 0.95), 0 0 0 3px rgba(10, 12, 24, 0.55); }
+  .ws-ink .ink-pick { display: none; }
+  .ws-ink:focus-visible, .ws-ink[aria-expanded="true"] { box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.6); outline: none; }
+  /* The colour picker (the app's own): a grid of colours, a colour of your own, opacity. */
+  .ws-inkpop { position: fixed; z-index: 31; padding: 10px; width: max-content; max-width: calc(100vw - 16px); background: var(--glass-strong); }
+  .ws-inkpop .ink-grid { display: grid; grid-template-columns: repeat(6, 34px); gap: 6px; }
+  .ws-inkpop .ink-sw { width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 9px; background: var(--sw) !important; border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+  .ws-inkpop .ink-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--saffron); }
+  .ws-inkpop .ink-mix { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--glass-edge); display: grid; gap: 6px; }
+  .ws-inkpop .ink-row { display: flex; align-items: center; gap: 8px; }
+  .ws-inkpop .ink-sls { flex: 1 1 auto; display: grid; gap: 4px; }
+  .ws-inkpop .ink-own { width: 46px; height: 46px; border-radius: 12px; flex: none; }
+  .ws-inkpop .ink-sl { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; font-size: 11.5px; color: var(--washi); opacity: 0.92; }
+  .ws-inkpop .ink-sl input { width: 100%; min-width: 0; margin: 0; height: 26px; accent-color: var(--saffron); }
+  .ws-inkpop .ink-sl.hue input { accent-color: hsl(var(--hue, 210), 78%, 55%); }
+  .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
+  .pv-alt[hidden] { display: none; }
+  .pv-alt.docked { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: min(560px, calc(100vw - 24px)); }
+  .pv-alt-btn { min-height: 36px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--washi); }
+  .mirror-bar .pv-alt-label { white-space: normal; line-height: 1.25; font-size: 12.5px; }
+  .mirror-bar { left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h, 74px) + 64px); max-width: calc(100vw - 150px); }
+  .pv-alt button { min-width: 34px; min-height: 36px; padding: 0 6px; border-radius: 10px; font-size: 16px; flex: none; }
+  .pv-alt .pv-alt-use { font-size: 13px; font-weight: 700; }
+  .pv-alt .pv-alt-use:not(:disabled) { background: var(--saffron); color: var(--ink); }
+  .pv-alt .pv-alt-label { padding: 0 4px; white-space: nowrap; color: var(--washi); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+  .ws-pickerpanel { position: fixed; z-index: 30; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 6px; }
+  .ws-pickerpanel button { min-height: 48px; min-width: 120px; justify-content: flex-start; gap: 8px; padding: 0 10px; font-size: 13px; }
+  .ws-pop { position: fixed; z-index: 20; right: calc(var(--gap) + 62px); width: min(330px, calc(100vw - 2 * var(--gap) - 62px)); max-height: 46vh; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
+  .ws-pop h3 { margin: 0 0 6px; font-size: 13px; }
+  .ws-pop ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .ws-pop li button { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; min-height: 36px; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); line-height: 1.3; }
+  .ws-hint { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 66px); max-width: min(560px, calc(100vw - 2 * var(--gap))); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; background: var(--glass-strong); color: var(--washi); border: 1px solid var(--glass-edge); }
+  /* While adding: what is being added, Attach or Loose, the proposal in words, a confirmation when a seam must open, and Done. */
+  .ws-placebar { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
+  .ws-placebar[hidden] { display: none; }
+  .ws-placebar .pb-msg { font-size: 13px; line-height: 1.3; color: var(--washi); padding: 2px 4px; min-height: 17px; }
+  .ws-placebar .pb-msg[data-tone="ok"] { color: #8ff0b8; }
+  .ws-placebar .pb-msg[data-tone="bad"] { color: #ff9a8c; }
+  .ws-placebar .pb-msg[data-tone="miss"] { color: #ffd27a; }
+  .ws-placebar .pb-msg[data-tone="ask"] { color: #ffd27a; font-weight: 600; }
+  .ws-placebar .pb-row { display: flex; align-items: center; gap: 6px; }
+  .ws-placebar .pb-what { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--washi); padding: 0 4px; white-space: nowrap; }
+  .ws-placebar .pb-what svg.i { width: 20px; height: 20px; }
+  .ws-placebar .pb-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+  .ws-placebar .pb-seg[hidden] { display: none; }
+  .ws-placebar .pb-seg button { min-height: 40px; min-width: 64px; padding: 0 10px; font-size: 13px; }
+  .ws-placebar .pb-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-placebar .pb-row > button { min-height: 44px; padding: 0 14px; font-size: 13.5px; font-weight: 600; border-radius: 12px; }
+  .ws-placebar .pb-row > button[hidden] { display: none; }
+  .ws-placebar .pb-ok { background: var(--saffron); color: var(--ink); }
+  .ws-placebar .pb-done { margin-left: auto; }
+  /* Activity (Info → Make another net for this cube): one step at a time */
+  .act-bar .act-msg { font-weight: 600; }
+  .act-bar .act-sub { font-size: 12.5px; line-height: 1.35; color: var(--washi); opacity: 0.92; padding: 0 4px; max-height: 6.8em; overflow: auto; }
+  .act-bar .act-sub[hidden], .act-bar .act-answer[hidden] { display: none; }
+  .act-bar .act-sub[data-tone="ok"] { color: #8ff0b8; opacity: 1; }
+  .act-bar .act-sub[data-tone="bad"] { color: #ff9a8c; opacity: 1; }
+  .act-bar .act-sub[data-tone="miss"] { color: #ffd27a; opacity: 1; }
+  .act-bar .act-answer { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.35; border-radius: 10px; padding: 6px 8px; background: rgba(255, 255, 255, 0.08); color: var(--washi); border: 1px solid rgba(255, 255, 255, 0.2); resize: none; }
+  .act-bar .act-row { flex-wrap: wrap; }
+  .act-bar .pb-row > button { min-height: 40px; padding: 0 12px; }
+  .act-bar .pb-row > button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  .act-bar .act-x { margin-left: auto; min-width: 40px; }
+  body.placing #actBar { display: none; }
+  body.ws.act-on:not(.placing) #toast { bottom: var(--act-lift, 230px); }
+  .ws-act { margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 210, 63, 0.1); border: 1px solid rgba(255, 210, 63, 0.35); }
+  .ws-act h3 { margin: 0 0 4px; }
+  .ws-act p { margin: 0 0 6px; font-size: 12.5px; line-height: 1.4; }
+  .ws-act ol { margin: 4px 0 6px; padding-left: 20px; font-size: 12.5px; line-height: 1.45; }
+  .ws-act ol li.done { opacity: 0.6; }
+  .ws-act ol li.now { font-weight: 700; }
+  .ws-act .act-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ws-act .act-btns button { min-height: 38px; padding: 0 12px; font-size: 13px; font-weight: 600; border-radius: 10px; }
+  .ws-act .act-btns .pb-ok { background: var(--saffron); color: var(--ink); }
+  .ws-details { margin-top: 10px; }
+  .ws-details > summary { cursor: pointer; font-weight: 700; font-size: 13px; padding: 6px 0; list-style-position: inside; }
+  /* Info and Errors scroll up and down only; long text wraps. */
+  #wsInfo, #wsErrors { overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  #wsInfo { padding-bottom: 0; }
+  #wsInfo > * { max-width: 100%; }
+  .ws-scope { font-size: 12px; opacity: 0.8; margin: -2px 0 6px; }
+  .ws-geo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 14px; margin: 0; }
+  .ws-geo dt { opacity: 0.75; }
+  .ws-geo dd { margin: 0; min-width: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ws-geo dd.sym { font-weight: 400; font-size: 12.5px; line-height: 1.4; }
+  .ws-geo dd.sym b { font-weight: 700; }
+  .ws-switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 36px; cursor: pointer; }
+  .ws-switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--saffron); flex: none; }
+  .ws-switch .hint { opacity: 0.7; }
+  .ws-latest { position: sticky; bottom: 0; margin: 8px -12px 0; padding: 7px 12px 9px; background: rgb(30, 34, 62); border-top: 1px solid var(--glass-edge); border-radius: 0 0 15px 15px; font-size: 12px; line-height: 1.35; }
+  .ws-latest b { opacity: 0.8; }
+  .ws-latest.attn { color: #ffc2a8; }
+  .ws-latest.attn b { color: #ff9a6c; opacity: 1; }
+  .ws-pick { position: relative; }
+  .ws-pick .ws-pick-tag { position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.7; line-height: 1; }
+  body.ws #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 78px); }
+  body.ws.placing #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); }
+  /* bars that sit at the bottom, like the adding bar, with the message above them */
+  body.ws .mirror-bar { bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: calc(100vw - 24px); }
+  .fold-bar { flex-wrap: wrap; justify-content: center; row-gap: 3px; }
+  .fold-bar .pv-alt-label { flex: 1 1 150px; white-space: normal; line-height: 1.25; text-align: center; }
+  @media (max-width: 560px) { .fold-bar .pv-alt-label { flex-basis: 100%; } }
+  .fold-bar .fold-choices { display: contents; }
+  .fold-bar button { font-size: 13px; font-weight: 600; }
+  body.ws.folding #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + var(--foldbar, 44px) + 22px); }
+  @media (max-width: 640px) {
+    .ws-top .lbl { display: none; }
+    .ws-top { left: calc(var(--gap) + 54px); transform: none; }
+    .ws-top button, .ws-ghostbar button { padding: 0; min-width: 38px; min-height: 38px; }
+    .ws-act-tag { left: 9px; }
+    #wsSessionBtn { min-height: 38px; min-width: 0; padding: 0 2px 0 6px; }
+    .ws-topright { gap: 4px; }
+    .ws-name { max-width: 80px; font-size: 12px; }
+    .ws-menubar { max-width: none; }
+    .ws-name { display: none; }
+    .ws-placebar { left: 8px; right: 8px; width: auto; transform: none; }
+    .ws-placebar .pb-msg { font-size: 12.5px; }
+    .ws-placebar .pb-seg button { min-width: 0; padding: 0 9px; }
+    .ws-placebar .pb-row > button { padding: 0 11px; }
+    .ws-col button { min-width: 42px; min-height: 42px; }
+    .ws-pickerpanel button { min-width: 0; }
+    .ws-pop { right: calc(var(--gap) + 58px); }
+    body.ws #toast { max-width: calc(100vw - 130px); font-size: 13px; }
+  }
+  /* the narrowest phones (320 px): slimmer top buttons so the row still fits */
+  @media (max-width: 359px) {
+    .ws-top { left: calc(var(--gap) + 52px); }
+    .ws-top button, .ws-ghostbar button { min-width: 34px; }
+    .ws-act-tag { left: 7px; }
+    #wsSessionBtn { padding: 0 1px 0 4px; }
+    #wsSessionBtn .ws-chev { width: 10px; height: 10px; }
+    .ws-topright { right: 8px; gap: 3px; }
+    .ws-top { padding: 3px; gap: 1px; }
+    .ws-ghostbar, .ws-session { padding: 3px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel { animation: none; } }
 </style>
 <script type="importmap">
 {
@@ -458,6 +730,39 @@
   <symbol id="i-surface" viewBox="0 0 24 24"><path d="M4 17 9 6l6 4 5-3v10z"/><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="10" r="1.6"/></symbol>
   <symbol id="i-net" viewBox="0 0 24 24"><path d="M3 14h6v6H3zM9 14h6v6H9zM9 8h6v6H9zM15 8h6v6h-6z"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+  <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></symbol>
+  <symbol id="s-square" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="0.5"/></symbol>
+  <symbol id="s-pent" viewBox="0 0 24 24"><path d="M12 3.5 20.5 9.7 17.3 19.6H6.7L3.5 9.7Z"/></symbol>
+  <symbol id="s-hex" viewBox="0 0 24 24"><path d="M7.5 4.2h9L21 12l-4.5 7.8h-9L3 12Z"/></symbol>
+  <symbol id="s-oct" viewBox="0 0 24 24"><path d="M8.7 3.5h6.6l4.7 4.7v6.6l-4.7 4.7H8.7L4 14.8V8.2Z"/></symbol>
+  <symbol id="s-dec" viewBox="0 0 24 24"><path d="M9.5 3.3h5l4 2.9 1.6 4.8-1.6 4.8-4 2.9h-5l-4-2.9L3.9 11l1.6-4.8Z" transform="translate(0 1)"/></symbol>
+  <symbol id="p-cube" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
+  <symbol id="p-tetra" viewBox="0 0 24 24"><path d="M12 3 21 19H3Z"/><path d="M12 3 13.5 14 21 19M13.5 14 3 19"/></symbol>
+  <symbol id="p-octa" viewBox="0 0 24 24"><path d="M12 2.5 20.5 12 12 21.5 3.5 12Z"/><path d="M3.5 12 10 14.5 20.5 12M10 14.5 12 2.5M10 14.5 12 21.5"/></symbol>
+  <symbol id="p-icosa" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7.5v9L12 21.5 3.5 16.5v-9Z"/><path d="M12 2.5 7.5 9.5h9Zm-4.5 7L12 17l4.5-7.5M3.5 7.5l4 2m13-2-4 2M3.5 16.5 7.5 9.5m13 7-4-7M12 17v4.5M3.5 16.5 12 17l8.5-.5"/></symbol>
+  <symbol id="p-dodeca" viewBox="0 0 24 24"><path d="M12 2.5 20.5 8.7 17.3 18.6H6.7L3.5 8.7Z"/><path d="M12 6.8 16.1 9.8 14.5 14.6h-5L7.9 9.8ZM12 2.5v4.3m8.5 1.9-4.4 1.1m1.2 8.8-2.8-4m-7.8 4 2.8-4M3.5 8.7l4.4 1.1"/></symbol>
+  <symbol id="p-cubocta" viewBox="0 0 24 24"><path d="M8 3.5h8l4.5 8.5-4.5 8.5H8L3.5 12Z"/><path d="M8 3.5 12 8l4-4.5M3.5 12H20.5M8 20.5 12 16l4 4.5M12 8v8"/></symbol>
+  <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.4 4.4a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.6 6.2l3.2 3.2"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20.5 3.5 11.8 12.2"/><path d="M13.6 14l-3.6-3.6"/><path d="M9.6 14.4c-1.7-.2-3.2.9-3.5 2.6-.2 1.3-.9 2.3-2.4 2.9 2.7 1 5.7.4 7-1.4.9-1.3.6-3-1.1-4.1z"/></symbol>
+  <symbol id="i-bucket" viewBox="0 0 24 24"><path d="M11 4.5 18.5 12l-6.5 6.5L4.5 11z"/><path d="M4.5 11h14"/><path d="M8.5 7.5 6 5"/><path d="M20 15.5c0 1.6-1.2 2.6-1.2 3.4a1.2 1.2 0 0 0 2.4 0c0-.8-1.2-1.8-1.2-3.4z"/></symbol>
+  <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
+  <symbol id="t-modify" viewBox="0 0 24 24"><path d="M4 18 10 6l8 4-6 10Z"/><circle cx="18" cy="10" r="2.2"/></symbol>
+  <symbol id="t-remove" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="t-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></symbol>
+  <symbol id="t-rotate" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M17.5 3v4.2h-4.2"/></symbol>
+  <symbol id="t-fold" viewBox="0 0 24 24"><path d="M3 19h9l-5-9H3Z"/><path d="M12 19 19 7h-5l-7 3"/></symbol>
+  <symbol id="t-cut" viewBox="0 0 24 24"><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M8.3 15.7 18 4M15.7 15.7 6 4"/></symbol>
+  <symbol id="t-join" viewBox="0 0 24 24"><path d="M9.5 7.5H7a4.5 4.5 0 0 0 0 9h2.5M14.5 7.5H17a4.5 4.5 0 0 1 0 9h-2.5"/><path d="M8 12h2.2M13.8 12H16"/><path d="M12 3.5v2M12 18.5v2M9.8 4.6l.8 1.3M14.2 4.6l-.8 1.3"/></symbol>
+  <symbol id="t-mirror" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7 4 17h5ZM15 7l5 10h-5Z"/></symbol>
+  <symbol id="t-3d" viewBox="0 0 24 24"><path d="M12 4 19 8v8l-7 4-7-4V8Z"/><path d="M5 8l7 4 7-4M12 12v8" stroke-dasharray="2 2"/></symbol>
+  <symbol id="t-2d" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/></symbol>
+  <symbol id="a-unfold" viewBox="0 0 24 24"><path d="M3 18h18"/><path d="M12 18V9M12 9 8 13M12 9l4 4M5 14 9 6h6l4 8"/></symbol>
+  <symbol id="a-refold" viewBox="0 0 24 24"><path d="M5 18 12 5l7 13Z"/><path d="M12 5v13"/></symbol>
+  <symbol id="a-arrange" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="a-alt" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+  <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M5 20.5V11a7 7 0 0 1 14 0v9.5l-2.33-1.75-2.34 1.75L12 18.75l-2.33 1.75-2.34-1.75Z"/><path d="M9.6 10.6h.01M14.4 10.6h.01" stroke-width="2.6"/></symbol>
+  <symbol id="w-web" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8M12 17v3"/></symbol>
+  <symbol id="w-ar" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M12 7l4.5 2.5v5L12 17l-4.5-2.5v-5Z"/></symbol>
 </svg>
 
 <div class="glass tl" id="projectBar">
@@ -524,6 +829,127 @@
   <button type="button" id="vrBtn"><svg class="i"><use href="#i-vr"/></svg><span><span class="t">Enter&nbsp;</span>VR</span></button>
 </div>
 
+
+<!-- One workspace: flat nets, folded forms and 3D objects together -->
+<div class="glass ws-menubar" id="wsMenuBar">
+  <button type="button" class="iconbtn" id="wsMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsMenu" title="Menu"><svg class="i"><use href="#i-menu"/></svg><span class="sr">Menu</span></button>
+  <span class="ws-name" id="wsName">Untitled</span>
+</div>
+<div class="glass ws-menu pop" id="wsMenu" role="menu" hidden>
+  <button role="menuitem" id="wsNew"><svg class="i"><use href="#i-new"/></svg>New</button>
+  <button role="menuitem" id="wsOpen"><svg class="i"><use href="#i-open"/></svg>Open…</button>
+  <button role="menuitem" id="wsSave"><svg class="i"><use href="#i-save"/></svg>Save</button>
+  <button role="menuitem" id="wsSaveAs"><svg class="i"><use href="#i-save"/></svg>Save As…</button>
+  <button role="menuitem" id="wsExport"><svg class="i"><use href="#i-export"/></svg>Export…</button>
+  <button role="menuitem" id="wsImport"><svg class="i"><use href="#i-import"/></svg>Import…</button>
+  <div class="ws-sep"></div>
+  <div class="ws-mlabel">Scene · Worksurface</div>
+  <div class="ws-seg" role="group" aria-label="Worksurface">
+    <button type="button" data-surface="mat">On Cutting Mat</button><button type="button" data-surface="plain">On Table</button><button type="button" data-surface="hidden">No Table</button>
+  </div>
+  <div class="ws-mlabel">Scene · View</div>
+  <div class="ws-seg" role="group" aria-label="View">
+    <button type="button" data-env="terrace">Mountain Terrace</button><button type="button" data-env="studio">Studio</button>
+  </div>
+  <div class="ws-sep"></div>
+  <button role="menuitem" id="wsHelp"><svg class="i"><use href="#i-help"/></svg>Help</button>
+  <input id="wsImportFile" type="file" accept=".json,.obj,.glb,.svg,application/json,model/gltf-binary,image/svg+xml" hidden>
+</div>
+
+<div class="glass ws-top" id="wsTop" role="toolbar" aria-label="Net">
+  <button type="button" id="wsUnfold" title="Unfold: lay every object flat as its 2D net"><svg class="i"><use href="#a-unfold"/></svg><span class="ws-act-tag" aria-hidden="true">2D</span><span class="lbl">Unfold</span></button>
+  <button type="button" id="wsRefold" title="Refold: fold every net that can close into its 3D solid"><svg class="i"><use href="#a-refold"/></svg><span class="ws-act-tag" aria-hidden="true">3D</span><span class="lbl">Refold</span></button>
+  <button type="button" id="wsArrange" title="Arrange: lay the net out in order on the surface, for printing or SVG"><svg class="i"><use href="#a-arrange"/></svg><span class="lbl">Arrange</span></button>
+  <button type="button" id="wsAlternate" title="Alternate: switch the net to another valid arrangement"><svg class="i"><use href="#a-alt"/></svg><span class="lbl">Alternate</span></button>
+</div>
+
+<div class="ws-topright" id="wsTopRight">
+  <div class="glass ws-ghostbar" id="wsGhostBar">
+    <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the ghost of each object beside it (the folded 3D form of a flat net, the 2D net of a folded form). The tool you are using stays on."><svg class="i"><use href="#i-ghost"/></svg><span class="ws-pv-tag" id="wsPreviewTag" aria-hidden="true"></span><span class="sr">Preview</span></button>
+  </div>
+  <div class="glass ws-session" id="wsSession" role="group" aria-label="View mode">
+    <button type="button" id="wsSessionBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsSessionMenu" title="View mode: Web (this screen). Tap to choose Web, AR or VR"><svg class="i" id="wsSessionIcon"><use href="#w-web"/></svg><svg class="i ws-chev" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr" id="wsSessionName">View mode: Web</span></button>
+  </div>
+</div>
+<div class="glass ws-menu ws-sessmenu pop" id="wsSessionMenu" role="menu" aria-label="View mode" hidden>
+  <button type="button" role="menuitemradio" aria-checked="true" data-session="web" title="Web: this screen (phone or desktop)"><svg class="i"><use href="#w-web"/></svg><span class="sm-name">Web</span><span class="sm-note">This screen</span><span class="sm-tick" aria-hidden="true">✓</span></button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-session="ar" title="AR: show the object in augmented reality"><svg class="i"><use href="#w-ar"/></svg><span class="sm-name">AR</span><span class="sm-note">Augmented reality</span><span class="sm-tick" aria-hidden="true">✓</span></button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-session="vr" title="VR: open on a connected VR headset"><svg class="i"><use href="#i-vr"/></svg><span class="sm-name">VR</span><span class="sm-note">VR headset</span><span class="sm-tick" aria-hidden="true">✓</span></button>
+</div>
+
+<div class="ws-hint" id="wsHint" role="status" aria-live="polite" hidden></div>
+
+<aside class="ws-left" id="wsLeft" aria-label="Add">
+  <div class="glass ws-col ws-pickcol">
+    <button type="button" id="wsPicker" class="ws-pick" data-kind="shape" title="Shapes: add a square (press near an edge to attach it)" aria-haspopup="true"><svg class="i"><use href="#s-square"/></svg><span class="sr" id="wsPickerName">Square</span><span class="ws-pick-tag" aria-hidden="true">2D</span></button>
+    <button type="button" id="wsPickerMore" class="glass ws-more" title="Choose another shape" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another shape</span></button>
+  </div>
+  <div class="glass ws-col ws-pickcol">
+    <button type="button" id="wsPicker3d" class="ws-pick" data-kind="solid" title="3D Objects: add a cube" aria-haspopup="true"><svg class="i"><use href="#p-cube"/></svg><span class="sr" id="wsPicker3dName">Cube</span><span class="ws-pick-tag" aria-hidden="true">3D</span></button>
+    <button type="button" id="wsPicker3dMore" class="glass ws-more" title="Choose another 3D object" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-chev"/></svg><span class="sr">Choose another 3D object</span></button>
+  </div>
+  <div class="glass ws-col ws-inkcol" role="group" aria-label="Draw">
+    <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
+    <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
+  </div>
+  <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
+  <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide: drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
+  <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
+  <div class="glass ws-col">
+    <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
+    <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
+  </div>
+</aside>
+<div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
+<div class="glass ws-inkpop pop" id="wsInkPop" hidden role="dialog" aria-label="Colour"></div>
+<div class="glass pv-alt mirror-bar fold-bar" id="foldBar" hidden role="group" aria-label="Fold">
+  <span id="foldText" class="pv-alt-label">Fold</span>
+  <span id="foldChoices" class="fold-choices"></span>
+  <button type="button" id="foldReverse" title="Fold this hinge the other way (one Undo step)">⇅ Reverse</button>
+  <button type="button" id="foldGo" class="pv-alt-use" hidden title="Open the red seams and make the fold (one Undo step)">Open seams &amp; fold</button>
+  <button type="button" id="foldCancel" aria-label="Release the hinge" title="Release the hinge, or leave it as it is">✕</button>
+</div>
+<button type="button" class="glass pv-alt pv-alt-btn" id="pvAltBtn" hidden title="Browse other nets of this object in the preview">Alternate</button>
+<div class="glass pv-alt" id="pvAltBar" hidden role="group" aria-label="Browse other nets in the preview">
+  <button type="button" id="pvAltPrev" aria-label="Previous net" title="Previous net (preview only)">‹</button>
+  <span id="pvAltLabel" class="pv-alt-label">Alternate</span>
+  <button type="button" id="pvAltNext" aria-label="Next net" title="Next net (preview only)">›</button>
+  <button type="button" id="pvAltUse" class="pv-alt-use" disabled title="Use the net shown (one Undo step)">Use</button>
+  <button type="button" id="pvAltClose" aria-label="Stop browsing" title="Back to the current net">✕</button>
+</div>
+
+<aside class="ws-right" id="wsRight" aria-label="Tools">
+  <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Edit, Fold and Delete"></div>
+  <div class="glass ws-col" id="wsTools2" role="toolbar" aria-label="Move, Rotate, Cut &amp; Join and Mirror"></div>
+</aside>
+<aside class="ws-corner" id="wsCorner" aria-label="Info">
+  <div class="glass ws-col">
+    <button type="button" id="wsInfoBtn" aria-expanded="false" title="Info: counts in the workspace"><svg class="i"><use href="#i-info"/></svg><span class="sr">Info</span></button>
+    <button type="button" id="wsErrBtn" aria-expanded="false" title="Error: issues in the current mode"><svg class="i"><use href="#i-warn"/></svg><span class="ws-badge" id="wsErrCount">0</span><span class="sr">Error</span></button>
+  </div>
+</aside>
+<div class="glass ws-pop pop" id="wsInfo" hidden></div>
+<div class="glass ws-pop pop" id="wsErrors" hidden></div>
+
+<div class="glass ws-placebar" id="wsPlaceBar" hidden role="group" aria-label="Adding">
+  <div class="pb-msg" id="wsPlaceMsg" role="status" aria-live="polite"></div>
+  <div class="pb-row">
+    <span class="pb-what"><svg class="i"><use id="wsPlaceIcon" href="#s-square"/></svg><span id="wsPlaceName">Square</span></span>
+    <span class="ws-seg pb-seg" id="wsPlaceMode" role="group" aria-label="Where a new shape goes">
+      <button type="button" data-place-mode="attach" aria-pressed="true" title="Attach: a new shape goes on the edge you press near">Attach</button>
+      <button type="button" data-place-mode="loose" aria-pressed="false" title="Loose: a tap on the table places a shape on its own">Loose</button>
+    </span>
+    <button type="button" id="wsPlaceOk" class="pb-ok" hidden>Open seam &amp; add</button>
+    <button type="button" id="wsPlaceNo" hidden>Cancel</button>
+    <button type="button" id="wsPlaceDone" class="pb-done" title="Stop adding (Esc)">Done</button>
+  </div>
+</div>
+<div class="glass ws-placebar act-bar" id="actBar" hidden role="group" aria-label="Activity: Make another net for this cube">
+  <div class="pb-msg act-msg" id="actMsg" role="status" aria-live="polite"></div>
+  <div class="act-sub" id="actSub" hidden></div>
+  <textarea id="actAnswer" class="act-answer" rows="2" hidden placeholder="Your answer (optional)" aria-label="Your answer"></textarea>
+  <div class="pb-row act-row" id="actRow"></div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <nav class="glass navbar" id="navBar" aria-label="View">
@@ -637,6 +1063,8 @@
           <button type="button" data-addtype="tetra" aria-pressed="false">Tetrahedron</button>
           <button type="button" data-addtype="octa" aria-pressed="false">Octahedron</button>
           <button type="button" data-addtype="cubocta" aria-pressed="false">Cuboctahedron</button>
+          <button type="button" data-addtype="icosa" aria-pressed="false">Icosahedron</button>
+          <button type="button" data-addtype="dodeca" aria-pressed="false">Dodecahedron</button>
           <button type="button" data-addtype="cyl12" aria-pressed="false" title="A 12-sided prism: its square sides join cubes, its 12-sided ends join other cylinders">Cylinder</button>
         </span>
         <select id="addTypeSel" aria-label="Module to add" hidden>
@@ -644,6 +1072,8 @@
           <option value="tetra">Tetrahedron</option>
           <option value="octa">Octahedron</option>
           <option value="cubocta">Cuboctahedron</option>
+          <option value="icosa">Icosahedron</option>
+          <option value="dodeca">Dodecahedron</option>
           <option value="cyl12">Cylinder (12-sided prism)</option>
         </select>
         <button type="button" id="addCubeBtn" class="primary" title="Add the chosen module on the selected face">Add on face</button>
@@ -837,73 +1267,90 @@
 </div>
 
 <div class="overlay" id="exportDialog" hidden>
-  <div class="sheet" role="dialog" aria-labelledby="exportTitle">
+  <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <p>Files download to this device.</p>
-    <h3 class="sub">Composition (.json)</h3>
-    <p class="note">Everything you need to continue later: solids, cuts and hinges, the layout of the pieces and the view turn. Read it back with Import.</p>
-    <div class="actions start"><button type="button" id="exportJsonBtn">Save composition</button></div>
-    <h3 class="sub">Net drawing (.svg)</h3>
-    <p class="note">Full size in millimetres from the flat layout, seen from the printed (outside) side: cut lines, mountain and valley folds, each shared line drawn once.</p>
-    <div class="checks">
-      <label><input type="checkbox" id="svgLabels" checked> Matching edge numbers</label>
-      <label><input type="checkbox" id="svgIds"> Panel IDs</label>
-      <label><input type="checkbox" id="svgTabs"> Glue tabs</label>
+    <div class="ex-choices" role="radiogroup" aria-label="What to save">
+      <button type="button" role="radio" data-ex="json" aria-checked="true"><svg class="i"><use href="#i-save"/></svg><b>Project</b><span>JSON</span></button>
+      <button type="button" role="radio" data-ex="svg" aria-checked="false"><svg class="i"><use href="#i-net"/></svg><b>Flat net</b><span>SVG</span></button>
+      <button type="button" role="radio" data-ex="model" aria-checked="false"><svg class="i"><use href="#i-solid"/></svg><b>3D model</b><span>GLB or OBJ</span></button>
+      <button type="button" role="radio" data-ex="png" aria-checked="false"><svg class="i"><use href="#i-gallery"/></svg><b>View image</b><span>PNG</span></button>
     </div>
-    <p class="check" id="svgCheck" role="status"></p>
-    <div class="actions start"><button type="button" id="exportSvgBtn">Save net SVG</button><button type="button" id="svgIssuesBtn">Show issues</button></div>
-    <h3 class="sub">3D model (.glb, .obj + .mtl)</h3>
-    <p class="note">The exterior shell at real size, without the table, scenery, ghost, handles, labels or highlights; the view turn and magnification are not included. glTF (.glb) is in metres, its standard unit; OBJ is in millimetres (stated in the file) and comes with an .mtl file for its colours.</p>
-    <div class="checks">
-      <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
-      <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
-    </div>
-    <div class="actions start"><button type="button" id="exportGlbBtn">Save GLB</button><button type="button" id="exportObjBtn">Save OBJ + MTL</button></div>
-    <h3 class="sub">View image (.png)</h3>
-    <p class="note">The 3D view as it is now, without the interface or selection highlights.</p>
-    <div class="checks">
-      <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
-      <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
-    </div>
-    <div class="actions start"><button type="button" id="exportPngBtn">Save PNG</button></div>
-    <p class="note" id="exportMsg" role="status"></p>
-    <div class="actions"><button type="button" class="primary" id="exportClose">Done</button></div>
+    <section class="ex-opts" data-for="json">
+      <p class="note">Everything you need to carry on later: objects, folds, cuts and hinges, the layout and your artwork. Open it again with ☰ → Import….</p>
+    </section>
+    <section class="ex-opts" data-for="svg" hidden>
+      <p class="note">Full size in millimetres, from the flat layout: cut lines, mountain and valley folds, and your artwork.</p>
+      <div class="checks">
+        <label><input type="checkbox" id="svgLabels" checked> Matching edge numbers</label>
+        <label><input type="checkbox" id="svgIds"> Panel IDs</label>
+        <label><input type="checkbox" id="svgTabs"> Glue tabs</label>
+      </div>
+      <div class="ex-issue" id="svgIssue" hidden>
+        <p class="check" id="svgCheck" role="status"></p>
+        <div class="actions start"><button type="button" id="svgIssuesBtn">Show on the net</button><button type="button" id="svgUnfoldBtn">Unfold</button></div>
+      </div>
+    </section>
+    <section class="ex-opts" data-for="model" hidden>
+      <div class="ws-seg ex-seg" role="group" aria-label="File type">
+        <button type="button" data-mfmt="glb" aria-pressed="true">GLB</button><button type="button" data-mfmt="obj" aria-pressed="false">OBJ + MTL</button>
+      </div>
+      <div class="checks">
+        <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
+        <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
+      </div>
+      <p class="note" id="modelNote"></p>
+    </section>
+    <section class="ex-opts" data-for="png" hidden>
+      <div class="checks">
+        <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
+        <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
+      </div>
+      <p class="note">The 3D view as it is now, without the toolbars or highlights.</p>
+    </section>
+    <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
+    <div class="actions"><button type="button" id="exportClose">Close</button><button type="button" class="primary" id="exportSaveBtn">Save</button></div>
   </div>
 </div>
 
 <div class="overlay" id="helpDialog" hidden>
   <div class="sheet help" role="dialog" aria-labelledby="helpTitle">
-    <h2 id="helpTitle">How to fold</h2>
-    <p>Paint the sheet, draw a crease, then swing the paper over it.</p>
+    <h2 id="helpTitle">Help</h2>
+    <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
-      <dt>Phone or desktop</dt>
-      <dd>Paint: drag on the sheet. Crease: drag a line; its ends snap to corners, midpoints and crossings. Fold: drag the paper next to a crease and it swings toward you; or tap a flap, then press Valley or Mountain. Drag empty space to orbit.</dd>
-      <dt>VR placement</dt>
-      <dd>Grab the yellow bar at the table's front edge to slide, raise or lower it, and the round knobs to turn it. The bar under the control panel moves the panel. The panel's Place &amp; view page has Place in front of me, Seated, Standing, fine steps, a lock, the surface style and the view.</dd>
-      <dt>VR tools</dt>
-      <dd>Pinch the crease stylus or cutter in the tray to pick it up, then touch the paper with its glowing tip and draw; lift to commit. Pinch next to the tray to put it down, then pinch a flap to fold it.</dd>
-      <dt>VR controllers</dt>
-      <dd>Point and hold the trigger to paint, draw creases or grab a flap. Squeeze the grip to carry the sheet. Use the panel on your left.</dd>
-      <dt>VR hand tracking</dt>
-      <dd>Touch the sheet with your index finger to paint or draw creases. Pinch near a flap and move your hand to fold it. Pinch from a distance to use the ray. Poke panel buttons with a fingertip.</dd>
-      <dt>Cutting</dt>
-      <dd>Cut follows crease lines. Tap a segment between two crossings to cut it, or drag along a crease to cut just part of it. Cuts go through every layer under them. Once a piece is cut free, the Move tool carries that piece on its own.</dd>
-      <dt>Projects (☰)</dt>
-      <dd>The menu at the top left: New starts from a preset, Open shows your saved projects (with pictures), Save keeps the current one in this browser, Import reads a .json composition from a file, and Export saves the composition, the net as SVG, the 3D model (GLB in metres, or OBJ + MTL in millimetres) or a PNG of the view. Unsaved changes are named under the project title; New, Open and Import ask before discarding them. Projects saved by earlier versions are listed too.</dd>
-      <dt>Solid Modeling</dt>
-      <dd>Add / Remove: tap a face to target it, choose cube, tetrahedron, octahedron, cuboctahedron or cylinder and Add on face; only faces of the same shape and size join, and joined faces disappear so the inside stays hollow. The cylinder is a 12-sided prism: its square sides join cubes and cuboctahedron squares, its 12-sided ends join other cylinders. Remove, Duplicate, Rotate module and Tip over act on the targeted module; drag a module to move it, and it snaps to a matching face. Symmetry: tap modules to select them, choose Mirror face and tap a face, then Reflect adds their mirror images across that face's plane; if any copy would overlap or only partly touch a module, nothing is added and the reason is given. Scale: select modules (or All modules) and Enlarge or Reduce; every edge changes by the same factor (20–480 mm), and a group joined to unselected modules is not scaled alone.</dd>
-      <dt>Surface Modeling</dt>
-      <dd>Push and pull the floating form directly: drag a corner or an edge. Tap to select a group of corners (a face selects its corners). Corners that must move to keep every face flat are shown in orange; when a move reaches a limit (a face would fold or turn inside out) it stops and the status line says why. Triangulate a face (Net → Triangulate) to let it fold.</dd>
-      <dt>Net</dt>
-      <dd>Unfold all lays the net flat; Refold all closes it; Reset net puts back the default cuts. Open: tap a panel and swing it on its hinge (Group swings everything hinged beyond it, Single just that panel). Edit edge: each deliberate tap switches an edge between hinge and cut, with a brief flash; Lock keeps an edge as it is. Join edge: as Hinge, tap a cut edge whose two sides meet (or the edge on the floating form) to join it with a fold; as Merge, tap the edge between two panels that are coplanar in the assembled form and they become one panel, if the result is convex (a merge that would close a loop of hinges cuts one hinge on that loop and names it). Triangulate: tap a face; a four-sided face shows its two diagonals and a face with more corners a full split into triangles from one corner (◀ ▶ to switch), and Apply adds the fold lines; Triangulate at corner splits every face at a corner. Arrange: drag pieces and turn them with ⟲ ⟳; Arrange never cuts, and equal numbers mark the edges that join. Alternate nets: Fewest additional cuts keeps your hinges and cuts and finds the fewest extra cuts that separate every overlapping pair (one cut first, then two…), with the reason for each; Other hinge layouts searches different nets. Previews never replace your arrangement until you Accept, and Undo returns to it.</dd>
-      <dt>View</dt>
-      <dd>The toolbar on the right works in every tab: Fit all (F), Focus selected (.), Rotate (I: drag the form to turn it; Alt+drag any time) and Reset view (0); More has quarter turns, and the last button shows or hides the labels. Drag empty space to orbit, right-drag to pan, wheel to zoom toward the pointer. The view is framed in the part of the screen no panel covers. Undo and Redo sit above the tools (Ctrl+Z, Ctrl+Shift+Z).</dd>
-      <dt>Info and Errors</dt>
-      <dd>ⓘ Info lists the composition (modules, panels, internal faces removed, hinges, cuts). Errors counts the layout issues (folds left, overlaps, warped panels, tilted pieces); open it to see the list, tap an issue to highlight it, then Focus to bring it into view. The SVG export uses the same check.</dd>
-      <dt>VR panel</dt>
-      <dd>The same tabs and names: Solid Modeling, Surface Modeling, Net with its sub-tools, then Undo, Redo, Info, Errors and Focus issue, and a view row (Rotate, Closer, Zoom −/+, Focus selected, Fit all, Reset view). ☰ Project saves, starts new projects and opens saved ones. Magnifying never changes real sizes or exports.</dd>
-      <dt>Layers</dt>
-      <dd>“All” folds every layer on the side you grab. “Top flap” folds only the piece you grab.</dd>
+      <dt>The screen</dt>
+      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dt>Tools on and off</dt>
+      <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
+      <dt>Messages</dt>
+      <dd>No text appears over the workspace while you work. What a tool says (what it did, why it refused, what it is waiting for) goes to Info, on its <em>Latest action</em> line, and the Info button shows a yellow dot; a larger pulsing coral dot means something needs you (a refusal or a question). What you are pointing at still shows on the geometry: the chosen hinge, Delete's green target, the Mirror image (green fits, red is blocked), the edge and shape when adding.</dd>
+      <dt>Moving the view</dt>
+      <dd>Phone: one finger on empty space orbits, two fingers pan, and a pinch zooms; a second finger that lands during a fold, cut or drag cancels it and moves the view instead. Desktop: drag to orbit, right-drag to pan, wheel to zoom; the arrow keys turn the view, F fits everything, . focuses the selection and 0 resets the view. You can orbit all the way round and below the table: once the camera is under the tabletop, the table fades so you can see the underside of an object resting on it. The object stays where it is; you do not need to lift it.</dd>
+      <dt>Adding shapes and objects</dt>
+      <dd>Tap Shapes, then press near an edge: the edge lights up orange and the new shape shows in green before anything changes. Slide to another edge to change it; release to attach. Amber is a seam of a folded form: release, then confirm with Open seam &amp; add (or press the same edge again). Red would overlap a face, so nothing is added. A shape on its own needs Loose in the bar at the bottom (or an empty table). 3D Objects go on the table, or flush on a matching face of a closed form. Done, Esc or the picker again stops adding; keys 1 and 2 start adding shapes or objects.</dd>
+      <dt>Edit</dt>
+      <dd>Drag a corner or an edge; edges that can move now are drawn green. ⊕ on the left (below Brush and Fill) selects several corners and edges: tap to add or remove, drag one to move them all.</dd>
+      <dt>Fold</dt>
+      <dd>Tap a panel to fold it about its hinge (with several hinges, choose one in the bar or tap near it); tap again to lay it flat, and again to fold it back to the same angle. Reverse turns it the other way; drag for any angle. On a closed or partly opened 3D form, each tap swings a face outward toward its net, so face after face you reach a flat net. A face that cannot open yet stays put: what is in the way is red, and the face to open first is green. Edges that meet snap together; drag a snapped panel about 15° away to open it again. Each tap is one Undo step.</dd>
+      <dt>Delete</dt>
+      <dd>The first tap shows the target in green (a panel of a flat net, one solid of a joined group, or the whole form); a second tap on the green target deletes it. A tap anywhere else deletes nothing.</dd>
+      <dt>Move, Rotate and the joystick</dt>
+      <dd>Move slides what you press. Rotate turns a folded form in any direction (a face within 10° of face down settles flat) and a flat net on the table. With either, the round control below Brush and Fill becomes a joystick with a small dark cap: tap an object to select it, then drag the cap up to lift it, down to lower it, or sideways to slide it across the table. The further you push, the faster it goes, up to a gentle top speed, so a small push makes a fine adjustment. Let go and the cap springs back and the object stops at once. It never goes below the table or through another form. Each drag of the model, and each joystick gesture, is one Undo step. (Keyboard: focus the joystick and hold an arrow key.)</dd>
+      <dt>Cut &amp; Join</dt>
+      <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to detach it, and drag it to a matching face to join it face to face (green joins; red says what is in the way).</dd>
+      <dt>Mirror</dt>
+      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel.</dd>
+      <dt>Brush and Fill</dt>
+      <dd>Brush draws tapered strokes on the face you start on; Fill fills a closed outline, or the face itself. Each keeps its own colour and opacity. While one is on, the round control shows its colour: tap it to open the colour picker (swatches, Hue and Shade sliders for any colour, and Opacity), or drag it up or down to set the opacity. A tap outside the picker or Esc closes it, keeps the colour and paints nothing. Below 100%, a fill makes the paper see-through. Each stroke or fill is one Undo step, and artwork stays on its face through folding and in exports.</dd>
+      <dt>Preview</dt>
+      <dd>The ghost at the top right turns Preview on and off; its small tag says what it shows (3D, 2D, or 2D·3D for both). Preview shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Tapping the ghost keeps Edit, Fold or Delete on. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
+      <dt>Info and Error</dt>
+      <dd>Info always opens at the top, on the geometry of the selection (or the whole workspace): objects, faces, edges, vertices and symmetry. Below are <em>Show face tags</em>, the optional activity (<em>Make another net for this cube</em>), <em>Details</em> and the <em>Latest action</em> line. A tap outside closes it. Error lists the layout issues (folds left, overlaps, warped panels); tap one to highlight it.</dd>
+      <dt>Unfold, Refold, Arrange, Alternate</dt>
+      <dd>Unfold (2D) lays every object flat as its net, and Refold (3D) folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
+      <dt>Projects and Export</dt>
+      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) offers four files: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (.svg, full size in millimetres with cut and fold lines and your artwork), <em>3D model</em> (GLB in metres, or OBJ + MTL in millimetres in one .zip) and <em>View image</em> (.png, the object alone or with the scene). Choose one to see its options. A net is drawn only when everything is flat: if something is folded or the form is closed, Export says why and offers Unfold or Show on the net. In the Claude app, the app asks you to confirm each file, and a GLB model comes inside a .zip.</dd>
+      <dt>AR and VR</dt>
+      <dd>AR shows the model in your room on a device that supports it. In VR, grab the yellow bar at the table's front edge to move, raise or lower the table and the round knobs to turn it; the control panel on your left has the same tools. Point and hold the trigger, or pinch with tracked hands, to use them.</dd>
     </dl>
     <p class="build" id="buildInfo" aria-label="Version">Version …</p>
     <div class="actions"><button type="button" class="primary" id="helpClose">Got it</button></div>

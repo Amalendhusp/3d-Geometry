@@ -3,6 +3,7 @@ import { netSVG, viewPNG } from './exporter.js';
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { BUILD } from '../version.js';
+import { zipFiles } from '../zip.js';
 
 // Screen controls for the Solid → Unfold workspace.
 
@@ -33,9 +34,30 @@ export class SolidsUI {
     on('#addCubeBtn', () => ws.addSolid(ws.addType));
     $('#addTypeSel').addEventListener('change', (e) => ws.setAddType(e.target.value));
     on('#exportClose', () => { $('#exportDialog').hidden = true; });
-    on('#exportJsonBtn', () => this.exportFile());
-    on('#exportSvgBtn', () => this.exportSVG());
-    on('#exportPngBtn', () => this.exportPNG());
+    // Export: four choices, then the chosen format's options and one Save.
+    this.exKind = ['json', 'svg', 'model', 'png'].includes(this.load('exportKind')) ? this.load('exportKind') : 'json';
+    this.modelFmt = this.load('exportModel') === 'obj' ? 'obj' : 'glb';
+    $$('#exportDialog [data-ex]').forEach((b) => b.addEventListener('click', () => this.setExportKind(b.dataset.ex)));
+    $('#exportDialog .ex-choices').addEventListener('keydown', (e) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(e.key in keys)) return;
+      e.preventDefault();
+      const order = ['json', 'svg', 'model', 'png'];
+      const k = order[(order.indexOf(this.exKind) + keys[e.key] + order.length) % order.length];
+      this.setExportKind(k);
+      $(`#exportDialog [data-ex="${k}"]`).focus();
+    });
+    $$('#exportDialog [data-mfmt]').forEach((b) => b.addEventListener('click', () => { this.modelFmt = b.dataset.mfmt; this.store('exportModel', this.modelFmt); this.renderExport(); }));
+    on('#exportSaveBtn', () => this.exportChosen());
+    on('#svgUnfoldBtn', () => { const u = $('#wsUnfold'); if (u && document.body.classList.contains('ws')) u.click(); else ws.unfoldAll(); });
+    // Saving: inside the Claude viewer, through its downloads capability
+    // (asked for at load so a Save press can use it at once); elsewhere,
+    // an ordinary browser download.
+    this.dl = null;
+    this.dlSettled = !(window.claude && typeof window.claude.use === 'function');
+    this.dlReady = this.dlSettled ? Promise.resolve(null)
+      : Promise.resolve().then(() => window.claude.use('downloads')).then((d) => { this.dl = d || null; return this.dl; }).catch(() => null)
+        .finally(() => { this.dlSettled = true; if (!$('#exportDialog').hidden) this.renderExport(); });
     // View toolbar (every workspace and tab).
     on('#navFit', () => app.nav.fitAll());
     on('#navFocus', () => app.nav.focusSelected());
@@ -75,17 +97,10 @@ export class SolidsUI {
     on('#altApplyBtn', () => ws.applyAlternative());
     on('#altMineBtn', () => { ws.endAlternatives(); app.toast('Kept my layout.'); });
     $$('[data-etap]').forEach((b) => b.addEventListener('click', () => ws.setEdgeTap(b.dataset.etap)));
-    on('#exportGlbBtn', () => this.exportModel('glb'));
-    on('#exportObjBtn', () => this.exportModel('obj'));
     on('#focusIssueBtn', () => ws.focusIssue());
     on('#nextIssueBtn', () => ws.nextIssue(1));
     on('#clearIssueBtn', () => ws.clearIssueFocus());
-    on('#svgIssuesBtn', () => {
-      $('#exportDialog').hidden = true;
-      if (ws.state.tool !== 'layout') ws.setTool('layout');
-      this.openDrop('errors');
-      ws.focusIssue(0);
-    });
+    on('#svgIssuesBtn', () => this.showSvgIssue());
     on('#dupCubeBtn', () => ws.duplicate());
     on('#rotCubeBtn', () => ws.rotateSolid());
     on('#delCubeBtn', () => ws.removeSolid());
@@ -222,8 +237,11 @@ export class SolidsUI {
 
   importFile() { this.protect(() => $('#importShellFile').click()); }
 
-  openGallery() {
+  openGallery(mode = 'open') {
     const ws = this.ws;
+    const adding = mode === 'add';
+    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open a saved project';
+    { const n = document.querySelector('#galleryDialog .gnote'); if (n) n.textContent = adding ? 'The copy is added beside your model (one Undo step); your project stays open.' : 'Opening replaces the current project. If it has unsaved changes you are asked first.'; }
     const cards = $('#galleryCards');
     cards.replaceChildren();
     const list = ws.projectList();
@@ -243,8 +261,9 @@ export class SolidsUI {
       const b = document.createElement('b'); b.textContent = e.name;
       const sm = document.createElement('small'); sm.textContent = `${new Date(e.savedAt).toLocaleString()}${e.summary ? ` · ${e.summary}` : ''}`;
       const row = document.createElement('div'); row.className = 'row';
-      const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = 'Open';
-      open.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = adding ? 'Add a copy' : 'Open';
+      if (adding) open.addEventListener('click', () => { $('#galleryDialog').hidden = true; ws.addFromSaved && ws.addFromSaved(e.data, e.name); });
+      else open.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
       const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
       del.addEventListener('click', () => { if (window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) { ws.deleteProject(e.id); this.openGallery(); } });
       row.append(open, del);
@@ -255,28 +274,95 @@ export class SolidsUI {
   }
 
   openExport() {
-    $('#exportMsg').textContent = '';
-    this.renderExportCheck();
+    const m = $('#exportMsg');
+    m.textContent = '';
+    m.classList.remove('bad');
+    this.renderExport();
     $('#exportDialog').hidden = false;
+    $(`#exportDialog [data-ex="${this.exKind}"]`)?.focus({ preventScroll: true });
+  }
+
+  setExportKind(k) {
+    this.exKind = k;
+    this.store('exportKind', k);
+    const m = $('#exportMsg');
+    m.textContent = '';
+    m.classList.remove('bad');
+    this.renderExport();
+  }
+
+  // The chosen format's options, what it will contain, and why not when
+  // it is blocked.
+  renderExport() {
+    const ws = this.ws;
+    const k = this.exKind;
+    $$('#exportDialog [data-ex]').forEach((b) => { const on = b.dataset.ex === k; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    $$('#exportDialog .ex-opts').forEach((sec) => { sec.hidden = sec.dataset.for !== k; });
+    const empty = !ws.shell.panels.length;
+    const save = $('#exportSaveBtn');
+    let label = 'Save';
+    let blocked = false;
+    if (k === 'json') label = 'Save project (.json)';
+    else if (k === 'svg') {
+      blocked = this.renderExportCheck();
+      label = 'Save net (.svg)';
+    } else if (k === 'model') {
+      $$('#exportDialog [data-mfmt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mfmt === this.modelFmt)));
+      const zipGlb = this.modelFmt === 'glb' && !!this.dl;
+      label = this.modelFmt === 'obj' || zipGlb ? 'Save model (.zip)' : 'Save model (.glb)';
+      $('#modelNote').textContent = empty ? 'There is nothing on the table to export yet.'
+        : this.modelFmt === 'glb'
+          ? `The outer shell at real size in glTF binary, in metres, without the table, scenery or highlights.${zipGlb ? ' Here it is saved inside a .zip: unzip it to get the .glb.' : ''}`
+          : 'The outer shell at real size, in millimetres, with an .mtl file for its colours. Both files come together in one .zip; keep them side by side.';
+      blocked = empty;
+    } else if (k === 'png') label = 'Save image (.png)';
+    save.textContent = label;
+    save.disabled = blocked;
   }
 
   // What the SVG will contain, from the same check as the issue list.
+  // Returns true when nothing can be exported.
   renderExportCheck() {
     const ws = this.ws;
+    const box = $('#svgIssue');
+    const show = (text, { locate = false, unfold = false } = {}) => {
+      box.hidden = !text;
+      $('#svgCheck').textContent = text || '';
+      $('#svgIssuesBtn').hidden = !locate;
+      $('#svgUnfoldBtn').hidden = !unfold;
+    };
+    if (!ws.shell.panels.length) { show('There is nothing on the table to export yet.'); return true; }
+    if (ws.shell.isClosed()) { show('The form is closed, so there is no flat net to draw. Unfold it, then save.', { unfold: true }); return true; }
     const check = ws.layoutCheck();
     const n = check.pieces.length;
     const ex = check.exportable;
-    const closed = ws.shell.isClosed();
-    let t;
-    if (closed) t = 'The form is closed: unfold it (Net → Arrange, Arrange net on surface) to export the net.';
-    else if (ex.length === n) t = `All ${n} piece${n > 1 ? 's' : ''} will be exported${check.allOnTable ? '' : ' (tilted or raised pieces are drawn from their own plane)'}.`;
-    else if (ex.length) t = `${ex.length} of ${n} pieces will be exported. Left out: ${check.excluded.map((pc) => `piece ${pc.index} (${pc.valid ? 'not flat' : 'invalid panels'})`).join(', ')}.`;
-    else t = `Nothing can be exported yet. ${refusalText(check)}`;
+    const real = check.issues.some((i) => i.severity !== 'info');
     const ov = check.issues.filter((i) => i.kind === 'overlap').length;
-    if (ov && !closed) t += ` ${ov} overlapping panel pair${ov > 1 ? 's' : ''}: check before cutting.`;
-    $('#svgCheck').textContent = t;
-    $('#svgIssuesBtn').hidden = closed || !check.issues.some((i) => i.severity !== 'info');
-    $('#exportSvgBtn').disabled = closed || !ex.length;
+    let t = '';
+    if (!ex.length) t = `Nothing can be exported yet. ${refusalText(check)}`;
+    else if (ex.length < n) t = `${ex.length} of ${n} pieces will be saved. Left out: ${check.excluded.map((pc) => `piece ${pc.index} (${pc.valid ? 'not flat' : 'invalid panels'})`).join(', ')}.`;
+    if (ov) t += `${t ? ' ' : ''}${ov} overlapping panel pair${ov > 1 ? 's' : ''}: check before cutting.`;
+    show(t.trim(), { locate: real });
+    return !ex.length;
+  }
+
+  // Close Export and highlight the first issue on the net, framed in view.
+  showSvgIssue() {
+    const ws = this.ws;
+    const check = ws.layoutCheck();
+    let i = check.issues.findIndex((x) => x.severity === 'error');
+    if (i < 0) i = check.issues.findIndex((x) => x.severity !== 'info');
+    $('#exportDialog').hidden = true;
+    ws.focusIssue(Math.max(0, i));
+  }
+
+  exportChosen() {
+    const k = this.exKind;
+    if (k === 'json') return this.exportFile();
+    if (k === 'svg') return this.exportSVG();
+    if (k === 'model') return this.exportModel(this.modelFmt);
+    if (k === 'png') return this.exportPNG();
+    return null;
   }
 
   // The persistent issue list (Layout and Shape tools).
@@ -335,14 +421,41 @@ export class SolidsUI {
     });
   }
 
-  note(msg) {
-    $('#exportMsg').textContent = msg;
+  note(msg, bad = false) {
+    const m = $('#exportMsg');
+    m.textContent = msg;
+    m.classList.toggle('bad', !!bad);
     this.app.toast(msg, 5000);
   }
 
-  // Download a blob (works on a normal web page; embedded previews may
-  // block downloads).
-  download(blob, name) {
+  // Save a file. Inside the Claude viewer this goes through its downloads
+  // capability (the viewer may confirm the name and size first); on an
+  // ordinary web page it is a browser download. Resolves true once handed
+  // over; on a refusal it says why and resolves false.
+  async download(blob, name) {
+    if (!this.dlSettled) await Promise.race([this.dlReady, new Promise((r) => setTimeout(r, 2500))]);
+    const dl = this.dl;
+    if (dl) {
+      try {
+        const r = await dl.save({ filename: name, data: blob });
+        this.lastDownload = { name, size: blob.size, type: blob.type, via: 'viewer', status: r && r.status };
+        return true;
+      } catch (e) {
+        const code = (e && e.code) || 'unavailable';
+        const ext = name.split('.').pop();
+        const why = {
+          declined: 'Not saved: the save was cancelled.',
+          rate_limited: 'A save is already waiting for an answer. Try again in a moment.',
+          too_large: 'Not saved: the file is too large to save here.',
+          host_unavailable: 'This app cannot save files. Open the project in a browser or on a computer to save it.',
+          rejected_extension: `This view does not save .${ext} files.`,
+          extension_not_enabled: `This view does not save .${ext} files.`,
+        }[code] || 'Saving files is not available in this view.';
+        this.lastDownload = { name, size: blob.size, type: blob.type, via: 'viewer', error: code };
+        this.note(why, true);
+        return false;
+      }
+    }
     try {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -350,57 +463,64 @@ export class SolidsUI {
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-      this.lastDownload = { name, size: blob.size, type: blob.type };
+      this.lastDownload = { name, size: blob.size, type: blob.type, via: 'browser' };
       return true;
     } catch {
-      this.note('This browser view blocks downloads.');
+      this.note('This browser view blocks downloads.', true);
       return false;
     }
   }
 
   stamp() { return new Date().toISOString().slice(0, 10); }
 
-  exportFile() {
+  async exportFile() {
     const blob = new Blob([this.ws.exportText()], { type: 'application/json' });
-    if (this.download(blob, `composition-${this.stamp()}.json`)) this.note('Composition saved as a file.');
+    const name = `project-${this.stamp()}.json`;
+    if (await this.download(blob, name)) this.note(`Project saved: ${name}. Open it again with ☰ → Import….`);
   }
 
-  exportSVG() {
+  async exportSVG() {
     const ws = this.ws;
-    const r = netSVG(ws.shell, { labels: $('#svgLabels').checked, ids: $('#svgIds').checked, tabs: $('#svgTabs').checked, title: `Net: ${ws.solidsText()}` });
-    if (r.error) { this.note(r.error); this.renderExportCheck(); return; }
+    const r = netSVG(ws.shell, { labels: $('#svgLabels').checked, ids: $('#svgIds').checked, tabs: $('#svgTabs').checked, title: `Net: ${ws.solidsText()}`, art: ws.artForExport ? (p) => ws.artForExport(p) : null });
+    if (r.error) { this.note(r.error, true); this.renderExport(); return; }
     this.lastSVG = r;
     const blob = new Blob([r.svg], { type: 'image/svg+xml' });
-    if (!this.download(blob, `net-${this.stamp()}.svg`)) return;
+    if (!(await this.download(blob, `net-${this.stamp()}.svg`))) return;
     let msg = `Net saved: ${Math.round(r.width)} × ${Math.round(r.height)} mm, ${r.counts.cut} cut, ${r.counts.mountain} mountain, ${r.counts.valley} valley${r.counts.flat ? `, ${r.counts.flat} no-fold` : ''} lines.`;
     if (r.tabs) msg += ` ${r.tabs} glue tabs${r.tabConflicts ? `, ${r.tabConflicts} of them overlap another part (check before cutting)` : ''}.`;
     if (r.moved) msg += ` ${r.moved} tilted or raised piece${r.moved > 1 ? 's were' : ' was'} drawn from ${r.moved > 1 ? 'their' : 'its'} own plane.`;
-    if (r.excluded.length) msg += ` Left out (not flat or invalid): ${r.excluded.map((pc) => `piece ${pc.index}`).join(', ')}; see Show issues.`;
+    if (r.excluded.length) msg += ` Left out (not flat or invalid): ${r.excluded.map((pc) => `piece ${pc.index}`).join(', ')}.`;
     const ov = r.check.issues.filter((i) => i.kind === 'overlap').length;
     if (ov) msg += ` Warning: ${ov} overlapping panel pair${ov > 1 ? 's' : ''} in this layout.`;
     this.note(msg);
   }
 
   // 3D model from the panels themselves (never the scene), real size.
-  exportModel(kind) {
+  // OBJ and its .mtl go together in one .zip; a .glb goes as it is on a web
+  // page, and inside a .zip in the Claude viewer (which saves .zip, not .glb).
+  async exportModel(kind) {
     const ws = this.ws;
+    if (!ws.shell.panels.length) { this.note('There is nothing on the table to export yet.', true); return; }
     const pose = (document.querySelector('input[name="modelPose"]:checked') || {}).value === 'current' ? 'current' : 'assembled';
     const base = `model-${this.stamp()}-${pose}`;
     const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText(), `${ws.shell.panels.length} panels`];
     const size = (v) => v.toArray().map((x) => x.toFixed(1)).join(' × ');
     const poseText = pose === 'assembled' ? 'assembled form' : 'current folded pose';
+    if (!this.dlSettled) await Promise.race([this.dlReady, new Promise((r) => setTimeout(r, 2500))]);
     if (kind === 'glb') {
       const r = exportGLB(ws.shell, ws.comp, { pose, generator: `Paper Fold Studio ${BUILD.version}`, meta: { solids: ws.solidsText(), build: BUILD.commit } });
-      this.lastModel = { kind, pose, bytes: r.bytes.length, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name: `${base}.glb` };
-      if (this.download(new Blob([r.bytes], { type: 'model/gltf-binary' }), `${base}.glb`)) this.note(`3D model saved (${poseText}): ${r.parts} solid${r.parts > 1 ? 's' : ''}, ${r.panels} panels, ${r.triangles} triangles, ${size(r.sizeMM)} mm. glTF units are metres.`);
+      const zip = !!this.dl;
+      const name = zip ? `${base}-glb.zip` : `${base}.glb`;
+      const blob = zip ? zipFiles([{ name: `${base}.glb`, data: r.bytes }]) : new Blob([r.bytes], { type: 'model/gltf-binary' });
+      this.lastModel = { kind, pose, bytes: r.bytes.length, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name, zip };
+      if (await this.download(blob, name)) this.note(`3D model saved (${poseText}): ${name}${zip ? ` (holds ${base}.glb)` : ''}, ${r.parts} solid${r.parts > 1 ? 's' : ''}, ${r.panels} panels, ${r.triangles} triangles, ${size(r.sizeMM)} mm. glTF units are metres.`);
       return;
     }
     const r = exportOBJ(ws.shell, ws.comp, { pose, name: base, header });
-    this.lastModel = { kind, pose, faces: r.faces, vertices: r.vertices, sizeMM: r.sizeMM.toArray(), name: `${base}.obj`, mtl: `${base}.mtl`, obj: r.obj, mtlText: r.mtl };
-    const ok = this.download(new Blob([r.obj], { type: 'text/plain' }), `${base}.obj`);
-    // The .mtl goes alongside (keep both files in the same folder).
-    setTimeout(() => this.download(new Blob([r.mtl], { type: 'text/plain' }), `${base}.mtl`), 400);
-    if (ok) this.note(`3D model saved (${poseText}): ${base}.obj and ${base}.mtl, ${r.faces} faces, ${size(r.sizeMM)} mm. OBJ units are millimetres; keep the two files together.`);
+    const name = `${base}-obj.zip`;
+    const blob = zipFiles([{ name: `${base}.obj`, data: r.obj }, { name: `${base}.mtl`, data: r.mtl }]);
+    this.lastModel = { kind, pose, faces: r.faces, vertices: r.vertices, sizeMM: r.sizeMM.toArray(), name, files: [`${base}.obj`, `${base}.mtl`], obj: r.obj, mtlText: r.mtl, zip: true };
+    if (await this.download(blob, name)) this.note(`3D model saved (${poseText}): ${name} holds ${base}.obj and ${base}.mtl, ${r.faces} faces, ${size(r.sizeMM)} mm. OBJ units are millimetres; keep the two files together.`);
   }
 
   // Compare "My layout" with the suggestions.
@@ -453,14 +573,17 @@ export class SolidsUI {
     }
   }
 
-  exportPNG() {
+  async exportPNG() {
     const transparent = (document.querySelector('input[name="pngBg"]:checked') || {}).value !== 'scene';
     const r = viewPNG(this.app, { transparent });
-    if (r.error) { this.note(r.error); return; }
+    if (r.error) { this.note(r.error, true); return; }
     this.lastPNG = { width: r.width, height: r.height, transparent, length: r.url.length };
-    fetch(r.url).then((res) => res.blob()).then((blob) => {
-      if (this.download(blob, `view-${this.stamp()}.png`)) this.note(`Image saved: ${r.width} × ${r.height} px, ${transparent ? 'object only on a transparent background' : 'with the scene'}.`);
-    });
+    // (decoded here, not fetched: a framed page may not fetch data: URLs)
+    const bin = atob(r.url.slice(r.url.indexOf(',') + 1));
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const blob = new Blob([u8], { type: 'image/png' });
+    if (await this.download(blob, `view-${this.stamp()}.png`)) this.note(`Image saved: ${r.width} × ${r.height} px, ${transparent ? 'object only on a transparent background' : 'with the scene'}.`);
   }
 
   label(v) { $('#hingeAngleLabel').textContent = v === null ? '—' : `${Math.round(v)}°`; }
@@ -546,7 +669,7 @@ export class SolidsUI {
     this.renderAlternatives();
     this.renderIssues();
     if (ws.alt) { $('#issueCard').hidden = true; $('#infoPanel').hidden = true; }
-    if (!$('#exportDialog').hidden) this.renderExportCheck();
+    if (!$('#exportDialog').hidden) this.renderExport();
     this.renderSheet();
   }
 
