@@ -741,9 +741,10 @@ export function netSVGDoc(plan, opts = {}) {
   for (const f of D.faces) all.push(...f.P);
   for (const t of D.tab) all.push(...t);
   const b = boxOf(all);
-  const margin = 10, legendH = 16;
-  const Wd = b[2] - b[0] + 2 * margin, Ht = b[3] - b[1] + 2 * margin + legendH;
-  const X = (p) => f2(p[0] - b[0] + margin), Y = (p) => f2(b[3] - p[1] + margin);
+  const margin = 10, legendH = 22, legendW = 140;
+  const Wd = Math.max(b[2] - b[0] + 2 * margin, legendW), Ht = b[3] - b[1] + 2 * margin + legendH;
+  const ox = (Wd - (b[2] - b[0])) / 2;
+  const X = (p) => f2(p[0] - b[0] + ox), Y = (p) => f2(b[3] - p[1] + margin);
   const out = [];
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
@@ -774,13 +775,13 @@ export function netSVGDoc(plan, opts = {}) {
     }
     out.push('</g>');
   }
-  const ly = Ht - legendH / 2, m = margin;
+  const ly = Ht - legendH + 7, m = margin;
   out.push('<g id="legend" font-size="3">');
   out.push(`<path class="cut" d="M${m} ${f2(ly)}h8"/><text class="legend" x="${m + 10}" y="${f2(ly)}">cut</text>`);
   out.push(`<path class="mountain" d="M${m + 22} ${f2(ly)}h8"/><text class="legend" x="${m + 32}" y="${f2(ly)}">mountain fold</text>`);
   out.push(`<path class="valley" d="M${m + 58} ${f2(ly)}h8"/><text class="legend" x="${m + 68}" y="${f2(ly)}">valley fold</text>`);
   out.push(`<rect class="tab" x="${m + 90}" y="${f2(ly - 2)}" width="8" height="4"/><text class="legend" x="${m + 100}" y="${f2(ly)}">glue tab</text>`);
-  out.push(`<text class="legend" x="${m + 120}" y="${f2(ly)}">mm, 1:1 (the model's size), printed side = outside; equal numbers join</text>`);
+  out.push(`<text class="legend" x="${m}" y="${f2(ly + 7)}">Millimetres, 1:1 (the model's own size). Printed side = outside of the form. Equal numbers join.</text>`);
   out.push('</g>');
   out.push('</svg>');
   const count = (k) => D[k].length;
