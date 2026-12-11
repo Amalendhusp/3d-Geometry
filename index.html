@@ -223,15 +223,22 @@
   .alt .s { color: var(--muted); font-variant-numeric: tabular-nums; }
   .legend-alt { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
   .legend-alt i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin: 0 4px 2px 6px; vertical-align: middle; }
-  /* Export: five choices, then the chosen format's options only. */
-  .sheet.export { width: min(460px, 100%); }
-  .ex-choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0 12px; }
-  .ex-choices button { flex-direction: column; gap: 3px; min-height: 76px; padding: 8px 4px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: center; }
-  .ex-choices button svg.i { width: 22px; height: 22px; }
-  .ex-choices button b { font-size: 12.5px; line-height: 1.15; }
-  .ex-choices button span { font-size: 11px; opacity: 0.75; }
-  .ex-choices button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
-  @media (max-width: 520px) { .ex-choices { grid-template-columns: repeat(3, 1fr); } .ex-choices button { min-height: 64px; } }
+  /* Export: one compact list; a tap on a row saves that file. */
+  .sheet.export { width: min(420px, 100%); }
+  .ex-list { list-style: none; margin: 8px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ex-list li { display: flex; align-items: stretch; gap: 4px; }
+  .ex-list button.ex-row { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: left; }
+  .ex-row svg.i { flex: none; width: 20px; height: 20px; }
+  .ex-row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ex-row .t b { font-size: 13.5px; line-height: 1.2; }
+  .ex-row .t small { font-size: 11.5px; line-height: 1.25; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ex-row .f { flex: none; font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; padding: 3px 7px; border-radius: 8px; background: rgba(255,255,255,0.08); color: var(--washi); }
+  .ex-row[aria-disabled="true"] { opacity: 0.55; }
+  .ex-row[aria-busy="true"] { border-color: var(--saffron); }
+  .ex-list button.ex-side { flex: none; min-width: 64px; min-height: 48px; padding: 4px 8px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); font-size: 11.5px; line-height: 1.15; }
+  .ex-list button.ex-side[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
+  .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
+  .ex-web a { color: var(--saffron); font-weight: 700; word-break: break-all; }
   /* Timelapse: the frame being made, a bar and Stop. */
   .tl-progress { margin: 2px 0 10px; }
   .tl-progress canvas { display: block; margin: 0 auto 8px; max-width: 100%; max-height: 34vh; width: auto; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #0d1024; }
@@ -240,8 +247,6 @@
   .tl-track i { display: block; height: 100%; width: 0; background: var(--saffron); border-radius: 3px; transition: width 0.15s linear; }
   #tlPct { min-width: 3.2em; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   #tlStop { min-height: 36px; padding: 4px 12px; }
-  .ex-seg { margin: 0 0 10px; }
-  .ex-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
   .sheet p.ex-msg:empty { display: none; }
   .sheet p.ex-msg { color: var(--washi); }
   .sheet p.ex-msg.bad { color: #ffb4a8; }
@@ -1283,59 +1288,25 @@
 <div class="overlay" id="exportDialog" hidden>
   <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <div class="ex-choices" role="radiogroup" aria-label="What to save">
-      <button type="button" role="radio" data-ex="json" aria-checked="true"><svg class="i"><use href="#i-save"/></svg><b>Project</b><span>JSON</span></button>
-      <button type="button" role="radio" data-ex="svg" aria-checked="false"><svg class="i"><use href="#i-net"/></svg><b>Flat net</b><span>SVG or PDF</span></button>
-      <button type="button" role="radio" data-ex="model" aria-checked="false"><svg class="i"><use href="#i-solid"/></svg><b>3D model</b><span>GLB or OBJ</span></button>
-      <button type="button" role="radio" data-ex="png" aria-checked="false"><svg class="i"><use href="#i-gallery"/></svg><b>View image</b><span>PNG</span></button>
-      <button type="button" role="radio" data-ex="video" aria-checked="false"><svg class="i"><use href="#i-video"/></svg><b>Timelapse</b><span>MP4 video</span></button>
+    <ul class="ex-list" aria-label="Tap a file to save it">
+      <li><button type="button" class="ex-row" data-ex="json"><svg class="i"><use href="#i-save"/></svg><span class="t"><b>Project</b><small id="exSub-json">Everything, to carry on later</small></span><span class="f">.json</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="pdf"><svg class="i"><use href="#i-net"/></svg><span class="t"><b>Flat net</b><small id="exSub-pdf">Printable pages</small></span><span class="f">A4 PDF</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="obj"><svg class="i"><use href="#i-solid"/></svg><span class="t"><b>3D model</b><small id="exSub-obj">The assembled form, in millimetres</small></span><span class="f">.obj</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="png"><svg class="i"><use href="#i-gallery"/></svg><span class="t"><b>View image</b><small id="exSub-png">The object alone, see-through background</small></span><span class="f">.png</span></button><button type="button" class="ex-side" id="pngScene" aria-pressed="false" title="Include the scene behind the object">With scene</button></li>
+      <li><button type="button" class="ex-row" data-ex="video"><svg class="i"><use href="#i-video"/></svg><span class="t"><b>Timelapse</b><small id="exSub-video">How you built it</small></span><span class="f" id="exFmt-video">.mp4</span></button></li>
+    </ul>
+    <div class="ex-issue" id="netIssue" hidden>
+      <p class="check" id="netCheck" role="status"></p>
+      <div class="actions start" id="netShowRow"><button type="button" id="netShowBtn">Show the face</button></div>
+      <div class="ex-sizes" id="pdfSizes" role="group" aria-label="Smaller sizes that fit" hidden></div>
     </div>
-    <section class="ex-opts" data-for="json">
-      <p class="note">Everything you need to carry on later: objects, folds, cuts and hinges, the layout and your artwork. Open it again with ☰ → Import….</p>
-    </section>
-    <section class="ex-opts" data-for="svg" hidden>
-      <div class="ws-seg ex-seg" role="group" aria-label="File type">
-        <button type="button" data-nfmt="svg" aria-pressed="true">SVG · actual size</button><button type="button" data-nfmt="pdf" aria-pressed="false">PDF · A4 print</button>
-      </div>
-      <p class="note" id="netNote"></p>
-      <div class="ex-sizes" id="pdfSizes" role="radiogroup" aria-label="Size on paper (shortest edge)" hidden></div>
-      <div class="checks">
-        <label><input type="checkbox" id="svgLabels" checked> Join numbers</label>
-        <label id="svgTabsRow"><input type="checkbox" id="svgTabs" checked> Glue tabs</label>
-        <label><input type="checkbox" id="svgIds"> Panel IDs</label>
-      </div>
-      <div class="ex-issue" id="svgIssue" hidden>
-        <p class="check" id="svgCheck" role="status"></p>
-        <div class="actions start"><button type="button" id="svgIssuesBtn">Show the face</button></div>
-      </div>
-    </section>
-    <section class="ex-opts" data-for="model" hidden>
-      <div class="ws-seg ex-seg" role="group" aria-label="File type">
-        <button type="button" data-mfmt="glb" aria-pressed="true">GLB</button><button type="button" data-mfmt="obj" aria-pressed="false">OBJ + MTL</button>
-      </div>
-      <div class="checks">
-        <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
-        <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
-      </div>
-      <p class="note" id="modelNote"></p>
-    </section>
-    <section class="ex-opts" data-for="png" hidden>
-      <div class="checks">
-        <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
-        <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
-      </div>
-      <p class="note">The 3D view as it is now, without the toolbars or highlights.</p>
-    </section>
-    <section class="ex-opts" data-for="video" hidden>
-      <p class="note" id="tlNote"></p>
-      <div class="tl-progress" id="tlProgress" hidden>
-        <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
-        <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
-      </div>
-      <div class="actions start" id="tlAgainRow" hidden><button type="button" id="tlAgain">Save again</button></div>
-    </section>
+    <div class="tl-progress" id="tlProgress" hidden>
+      <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
+      <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
+    </div>
     <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
-    <div class="actions"><button type="button" id="exportClose">Close</button><button type="button" class="primary" id="exportSaveBtn">Save</button></div>
+    <p class="ex-web" id="exWeb" hidden>Open the web app, <a href="https://amalendhusp.github.io/3d-Geometry/" target="_blank" rel="noopener">amalendhusp.github.io/3d-Geometry</a>, to save the .obj: save the Project (.json) here first, then open it there with ☰ → Import….</p>
+    <div class="actions"><button type="button" id="exportClose">Close</button></div>
   </div>
 </div>
 
@@ -1375,11 +1346,11 @@
       <dt>Unfold, Refold, Arrange, Alternate</dt>
       <dd>Unfold (2D) lays every object flat as its net, and Refold (3D) folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
       <dt>Projects and Export</dt>
-      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) offers five files: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (SVG or PDF, below), <em>3D model</em> (GLB in metres, or OBJ + MTL in millimetres in one .zip), <em>View image</em> (.png, the object alone or with the scene) and <em>Timelapse</em> (an .mp4 video of how you built it, below). Choose one to see its options. Files take the project's name: “My Cuboctahedron” saves My Cuboctahedron.svg, .pdf, .json, .mp4 and so on. In the Claude app, the app asks you to confirm each file, and a GLB model comes inside a .zip.</dd>
+      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) is one short list, and a tap on a row saves that file at once: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (an A4 PDF, below), <em>3D model</em> (one .obj file in millimetres, the assembled form), <em>View image</em> (.png, the object alone, or with the scene when <em>With scene</em> beside it is on) and <em>Timelapse</em> (an .mp4 video of how you built it, below). Each row says what it will save, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .json, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj files, so Export then shows a link to the web app, where the project (saved here as .json, then imported there) exports its .obj.</dd>
       <dt>Printable nets</dt>
-      <dd>Export → Flat net works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. Every face stays whole. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab. <em>SVG · actual size</em> is the net at the model's own size in millimetres. <em>PDF · A4 print</em> scales the whole design together, with its shortest face edge 50 mm (glue tabs not counted) and one scale on every page; pieces are packed and turned inside the margins, and a net too large for a page is split only along fold lines, the two sides of each new join numbered alike. The Save button shows the page count before you save. Over four pages, keep the size or choose a smaller one; a face too large for A4 is named first, with smaller sizes that fit. Print at Actual size / 100% (not “Fit to page”) and check that the line on each page measures 50 mm. If something cannot be cut from flat paper (a warped face, say), Export names it and <em>Show the face</em> highlights it.</dd>
+      <dd>One tap on Export → Flat net saves an A4 PDF of the net. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The shortest face edge is 30 mm (glue tabs not counted), at one scale on every page. Every face stays whole; a net too large for a page is split only along fold lines, and pieces are packed and turned inside the margins. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. If a face is too large for A4 at 30 mm, Export names it first (<em>Show the face</em> highlights it) and then offers smaller sizes that fit, each saving at once. Print at Actual size / 100% (not “Fit to page”) and check that the line on each page measures 50 mm. If something cannot be cut from flat paper (a warped face, say), Export names it and <em>Show the face</em> highlights it.</dd>
       <dt>Timelapse</dt>
-      <dd>Export → Timelapse makes a video of how you built the model: placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Saving can take a little while; Stop cancels it and the model stays as it is.</dd>
+      <dd>Export → Timelapse makes a video of how you built the model: placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Saving can take a little while; Stop cancels it and the model stays as it is. Tapping Timelapse again before anything changes saves the same video once more.</dd>
       <dt>AR and VR</dt>
       <dd>AR shows the model in your room on a device that supports it. In VR, grab the yellow bar at the table's front edge to move, raise or lower the table and the round knobs to turn it; the control panel on your left has the same tools. Point and hold the trigger, or pinch with tracked hands, to use them.</dd>
     </dl>

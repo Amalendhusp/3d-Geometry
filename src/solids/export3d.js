@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TEMPLATES } from './polyhedra.js';
 
-// 3D model export: binary glTF (.glb) and Wavefront OBJ with its MTL file.
+// 3D model export: Wavefront OBJ (one file, no .mtl) and binary glTF (.glb).
 //
 // The model is built from the shell's panels only, never from the scene, so
 // the table, scenery, ghost, handles, labels, highlights and the view turn
@@ -177,7 +177,6 @@ export function exportOBJ(shell, comp, { pose = 'assembled', name = 'model', hea
     `# Pose: ${pose === 'assembled' ? 'assembled form' : 'current folded pose'}`,
     '# Exterior shell only: internal faces removed; no table, scenery, ghost, handles, labels or selection.',
     `# Size: ${size.toArray().map((v) => v.toFixed(2)).join(' x ')} mm (x, y, z)`,
-    `mtllib ${name}.mtl`,
     `o ${name}`,
   ];
   // Shared corners are written once, so the shell's faces join edge to edge.
@@ -191,7 +190,7 @@ export function exportOBJ(shell, comp, { pose = 'assembled', name = 'model', hea
   };
   let faces = 0;
   for (const part of parts) {
-    fLines.push(`g ${part.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/_+$/, '')}`, `usemtl ${part.material}`);
+    fLines.push(`g ${part.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/_+$/, '')}`, `# colour ${part.color}`);
     for (const pn of part.panels) {
       nLines.push(`vn ${f4(pn.n.x)} ${f4(pn.n.y)} ${f4(pn.n.z)}`);
       const ni = nLines.length;
@@ -200,15 +199,7 @@ export function exportOBJ(shell, comp, { pose = 'assembled', name = 'model', hea
     }
   }
   const obj = [...lines, ...vLines, ...nLines, ...fLines, ''].join('\n');
-  const seen = new Set();
-  const mtl = ['# Paper Fold Studio materials (diffuse colours, sRGB 0-1)'];
-  for (const part of parts) {
-    if (seen.has(part.material)) continue;
-    seen.add(part.material);
-    const [r, g, b] = hexRGB(part.color);
-    mtl.push('', `newmtl ${part.material}`, `Kd ${r.toFixed(4)} ${g.toFixed(4)} ${b.toFixed(4)}`, 'Ka 0 0 0', 'Ks 0 0 0', 'd 1', 'illum 1');
-  }
-  return { obj, mtl: mtl.join('\n') + '\n', parts: parts.length, faces, vertices: vIndex.size, sizeMM: size };
+  return { obj, parts: parts.length, faces, vertices: vIndex.size, sizeMM: size };
 }
 
 // Triangles for a convex panel that may have straight corners (a merged

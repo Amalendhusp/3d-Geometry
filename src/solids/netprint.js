@@ -37,7 +37,7 @@ A4.cw = A4.w - 2 * A4.margin;
 A4.ch = A4.h - 2 * A4.margin - A4.header - A4.footer;
 const GAP = 3;          // between pieces on a page, mm
 const TAB = 7;          // glue tab depth, mm on paper (at most)
-export const DEFAULT_SHORTEST = 50;   // mm: the shortest panel edge in the PDF
+export const DEFAULT_SHORTEST = 30;   // mm: the shortest panel edge in the PDF
 export const PAGE_TARGET = 4;
 
 // ------------------------------------------------------------------ 2D
