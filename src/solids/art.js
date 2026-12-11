@@ -829,6 +829,7 @@ W.artCount = function () { let n = 0; for (const a of this.comp.art.values()) if
 // background (colour, opacity), its filled regions (an image of each, with
 // the rest points of its corner pixel and the pixel steps along i and j), and
 // its strokes (Pen: points along the line; Brush: the outline of the mark).
+// A region also carries its mask (m: run lengths) for a PDF stencil.
 W.artForExport = function (P) {
   const a = this.comp.art.get(P.id);
   if (this.artEmpty(a)) return null;
@@ -850,7 +851,7 @@ W.artForExport = function (P) {
   const regions = (a.g || []).map((g) => {
     const M = mul(VL, g.T);
     const img = maskCanvas(g);
-    return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
+    return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, m: g.m, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
   });
   return { fill: a.f || null, fillO: a.fo ?? 1, regions, strokes };
 };

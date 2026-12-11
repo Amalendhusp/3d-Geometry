@@ -1,5 +1,6 @@
 import { PRESETS } from './workspace.js';
-import { netSVG, viewPNG } from './exporter.js';
+import { viewPNG } from './exporter.js';
+import { netSVGDoc, netLayoutA4, netPDF, smallerSizes, fileBase, A4, DEFAULT_SHORTEST, PAGE_TARGET } from './netprint.js';
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { BUILD } from '../version.js';
@@ -49,7 +50,11 @@ export class SolidsUI {
     });
     $$('#exportDialog [data-mfmt]').forEach((b) => b.addEventListener('click', () => { this.modelFmt = b.dataset.mfmt; this.store('exportModel', this.modelFmt); this.renderExport(); }));
     on('#exportSaveBtn', () => this.exportChosen());
-    on('#svgUnfoldBtn', () => { const u = $('#wsUnfold'); if (u && document.body.classList.contains('ws')) u.click(); else ws.unfoldAll(); });
+    // Flat net: SVG at the model's size, or a PDF of A4 pages.
+    this.netFmt = this.load('exportNet') === 'pdf' ? 'pdf' : 'svg';
+    this.pdfShortest = DEFAULT_SHORTEST;
+    $$('#exportDialog [data-nfmt]').forEach((b) => b.addEventListener('click', () => { this.netFmt = b.dataset.nfmt; this.store('exportNet', this.netFmt); this.clearExportMsg(); this.renderExport(); }));
+    ['#svgLabels', '#svgTabs', '#svgIds'].forEach((id) => $(id)?.addEventListener('change', () => this.renderExport()));
     // Saving: inside the Claude viewer, through its downloads capability
     // (asked for at load so a Save press can use it at once); elsewhere,
     // an ordinary browser download.
@@ -273,10 +278,14 @@ export class SolidsUI {
     $('#galleryDialog').hidden = false;
   }
 
-  openExport() {
+  clearExportMsg() {
     const m = $('#exportMsg');
     m.textContent = '';
     m.classList.remove('bad');
+  }
+
+  openExport() {
+    this.clearExportMsg();
     this.renderExport();
     $('#exportDialog').hidden = false;
     $(`#exportDialog [data-ex="${this.exKind}"]`)?.focus({ preventScroll: true });
@@ -304,8 +313,9 @@ export class SolidsUI {
     let blocked = false;
     if (k === 'json') label = 'Save project (.json)';
     else if (k === 'svg') {
-      blocked = this.renderExportCheck();
-      label = 'Save net (.svg)';
+      const r = this.renderNet();
+      blocked = r.blocked;
+      label = r.label;
     } else if (k === 'model') {
       $$('#exportDialog [data-mfmt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mfmt === this.modelFmt)));
       const zipGlb = this.modelFmt === 'glb' && !!this.dl;
@@ -320,46 +330,135 @@ export class SolidsUI {
     save.disabled = blocked;
   }
 
-  // What the SVG will contain, from the same check as the issue list.
-  // Returns true when nothing can be exported.
-  renderExportCheck() {
-    const ws = this.ws;
-    const box = $('#svgIssue');
-    const show = (text, { locate = false, unfold = false } = {}) => {
-      box.hidden = !text;
-      $('#svgCheck').textContent = text || '';
-      $('#svgIssuesBtn').hidden = !locate;
-      $('#svgUnfoldBtn').hidden = !unfold;
-    };
-    if (!ws.shell.panels.length) { show('There is nothing on the table to export yet.'); return true; }
-    if (ws.shell.isClosed()) { show('The form is closed, so there is no flat net to draw. Unfold it, then save.', { unfold: true }); return true; }
-    const check = ws.layoutCheck();
-    const n = check.pieces.length;
-    const ex = check.exportable;
-    const real = check.issues.some((i) => i.severity !== 'info');
-    const ov = check.issues.filter((i) => i.kind === 'overlap').length;
-    let t = '';
-    if (!ex.length) t = `Nothing can be exported yet. ${refusalText(check)}`;
-    else if (ex.length < n) t = `${ex.length} of ${n} pieces will be saved. Left out: ${check.excluded.map((pc) => `piece ${pc.index} (${pc.valid ? 'not flat' : 'invalid panels'})`).join(', ')}.`;
-    if (ov) t += `${t ? ' ' : ''}${ov} overlapping panel pair${ov > 1 ? 's' : ''}: check before cutting.`;
-    show(t.trim(), { locate: real });
-    return !ex.length;
+  // ------------------------------------------------------- flat net
+
+  // The net worked out from the model as it is now (on a copy: the model
+  // is never changed), kept while the model stays the same.
+  netKey() {
+    const ws = this.ws, sh = ws.shell;
+    const r = (x) => Math.round(x * 1e5);
+    return `${ws.anim ? 'a' : ''}${(ws.comp && ws.comp.seams ? [...ws.comp.seams] : []).map((x) => x.join('=')).join(',')}|${sh.panels.map((p) => `${p.id}:${p.M.elements.map(r).join(',')}:${p.verts.map((v) => `${r(v.x)},${r(v.y)},${r(v.z)}`).join(';')}:${p.edges.map((e) => `${e.type === 'hinge' ? 'h' : 'c'}${e.locked ? 'l' : ''}${e.shared ? e.uses.length : 0}`).join('')}`).join('|')}`;
   }
 
-  // Close Export and highlight the first issue on the net, framed in view.
+  netCache() {
+    const key = this.netKey();
+    if (!this.net || this.net.key !== key) {
+      if (this.net) this.pdfShortest = DEFAULT_SHORTEST;   // (a new model: the default size again)
+      let plan;
+      try { plan = this.ws.netPlan(); } catch (e) { plan = { error: `The net could not be worked out (${e && e.message ? e.message : e}).` }; }
+      this.net = { key, plan, a4: new Map(), sizes: null };
+    }
+    return this.net;
+  }
+
+  netA4(shortest) {
+    const n = this.netCache();
+    if (!n.a4.has(shortest)) n.a4.set(shortest, netLayoutA4(n.plan, shortest));
+    return n.a4.get(shortest);
+  }
+
+  netSizes() {
+    const n = this.netCache();
+    if (!n.sizes) n.sizes = smallerSizes(n.plan, DEFAULT_SHORTEST);
+    return n.sizes;
+  }
+
+  // What the net will contain, the PDF's pages and size, and what blocks it.
+  // Returns { blocked, label }.
+  renderNet() {
+    const fmt = this.netFmt;
+    $$('#exportDialog [data-nfmt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.nfmt === fmt)));
+    $('#svgTabsRow').hidden = fmt === 'pdf';
+    const note = $('#netNote'), sizes = $('#pdfSizes'), box = $('#svgIssue');
+    const issue = (text, panels = null) => {
+      box.hidden = !text;
+      $('#svgCheck').textContent = text || '';
+      this.netIssue = panels && panels.length ? panels : null;
+      $('#svgIssuesBtn').hidden = !this.netIssue;
+    };
+    sizes.hidden = true;
+    issue('');
+    const pdfLabel = 'Save PDF';
+    const n = this.netCache();
+    const plan = n.plan;
+    if (plan.error) {
+      note.textContent = '';
+      issue(plan.error, plan.panels);
+      return { blocked: true, label: fmt === 'pdf' ? pdfLabel : 'Save net (.svg)' };
+    }
+    const folded = plan.sources.includes('folded');
+    const copy = folded ? ` It is unfolded on a copy: the ${plan.objects > 1 ? 'objects stay' : 'object stays'} as ${plan.objects > 1 ? 'they are' : 'it is'} on the table.` : '';
+    const mm = (v) => (Math.round(v * 10) / 10).toString();
+    const pl = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+    if (fmt === 'svg') {
+      const sk = `${$('#svgTabs').checked}`;
+      if (!n.svgInfo || n.svgInfo.k !== sk) n.svgInfo = { k: sk, r: netSVGDoc(plan, { tabs: $('#svgTabs').checked }) };
+      const svg = n.svgInfo.r;
+      note.textContent = `Actual size in millimetres (the model's own dimensions), ${Math.round(svg.width)} × ${Math.round(svg.height)} mm: ${pl(plan.panels, 'face')} in ${pl(svg.pieces, 'piece')}, ${pl(svg.joins, 'join')}${svg.tabs ? `, ${pl(svg.tabs, 'glue tab')}` : ''}. Cut lines, mountain and valley folds, matching join numbers and your artwork.${copy}`;
+      return { blocked: false, label: 'Save net (.svg)' };
+    }
+    // PDF on A4: one scale for every page.
+    const L = this.netA4(this.pdfShortest);
+    const choose = (head, list) => {
+      sizes.replaceChildren();
+      const p = document.createElement('p');
+      p.textContent = head;
+      sizes.appendChild(p);
+      for (const it of list) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.dataset.size = String(it.shortest);
+        b.setAttribute('aria-checked', String(it.shortest === this.pdfShortest));
+        b.disabled = it.pages == null;
+        b.textContent = `${it.shortest} mm · ${it.pages == null ? 'too large' : pl(it.pages, 'page')}${it.keep ? ' (keep)' : ''}`;
+        b.addEventListener('click', () => { if (it.pages == null) return; this.pdfShortest = it.shortest; this.clearExportMsg(); this.renderExport(); });
+        sizes.appendChild(b);
+      }
+      sizes.hidden = false;
+    };
+    const options = () => {
+      // the default size, then smaller ones down to one that fits on one page
+      const out = [];
+      const def = this.netA4(DEFAULT_SHORTEST);
+      out.push({ shortest: DEFAULT_SHORTEST, pages: def.tooBig ? null : def.pages.length, keep: !def.tooBig });
+      for (const s of this.netSizes()) {
+        if (s.pages == null) continue;
+        out.push(s);
+        if (out.length >= 5 || s.pages <= 1) break;
+      }
+      return out;
+    };
+    if (L.tooBig) {
+      const t = L.tooBig;
+      const what = t.panel ? `Face P${t.panel.no}` : 'One piece with its glue tabs';
+      note.textContent = '';
+      issue(`${what} is ${mm(t.w)} × ${mm(t.h)} mm with the shortest edge at ${this.pdfShortest} mm: larger than the printable area of an A4 page (${A4.cw} × ${A4.ch} mm), and faces are never cut. Choose a smaller size below.`, t.panel ? [t.panel] : null);
+      choose('Size on paper (shortest edge):', options());
+      return { blocked: true, label: pdfLabel };
+    }
+    const pages = L.pages.length;
+    const pct = Math.round(L.scale * 1000) / 10;
+    const pieces = L.plan.pieces.length;
+    const splits = L.plan.splits || 0;
+    note.textContent = `A4, ${pl(pages, 'page')}, all at one scale: the shortest edge is ${mm(L.shortest)} mm (${pct}% of the model's ${mm(plan.shortest)} mm). ${pl(plan.panels, 'face')}, each whole, in ${pl(pieces, 'piece')}${splits ? `; ${pl(splits, 'piece was', 'pieces were')} split along a fold to fit a page, both sides numbered alike` : ''}. Every page says "Print at Actual size / 100%" and has a 50 mm check line.${L.clashes ? ` ${pl(L.clashes, 'join has', 'joins have')} no room for a glue tab: tape ${L.clashes === 1 ? 'it' : 'them'}.` : ''}${copy}`;
+    if (pages > PAGE_TARGET || this.pdfShortest !== DEFAULT_SHORTEST) {
+      choose(pages > PAGE_TARGET && this.pdfShortest === DEFAULT_SHORTEST ? `This needs ${pages} pages at ${DEFAULT_SHORTEST} mm. Keep that size, or choose a smaller one:` : 'Size on paper (shortest edge):', options());
+    }
+    return { blocked: false, label: `Save PDF (${pl(pages, 'page')})` };
+  }
+
+  // Close Export and show the face that blocks the net.
   showSvgIssue() {
-    const ws = this.ws;
-    const check = ws.layoutCheck();
-    let i = check.issues.findIndex((x) => x.severity === 'error');
-    if (i < 0) i = check.issues.findIndex((x) => x.severity !== 'info');
+    const panels = this.netIssue;
     $('#exportDialog').hidden = true;
-    ws.focusIssue(Math.max(0, i));
+    if (panels && panels.length) this.ws.focusIds(panels.map((p) => p.id));
   }
 
   exportChosen() {
     const k = this.exKind;
     if (k === 'json') return this.exportFile();
-    if (k === 'svg') return this.exportSVG();
+    if (k === 'svg') return this.exportNet();
     if (k === 'model') return this.exportModel(this.modelFmt);
     if (k === 'png') return this.exportPNG();
     return null;
@@ -475,24 +574,42 @@ export class SolidsUI {
 
   async exportFile() {
     const blob = new Blob([this.ws.exportText()], { type: 'application/json' });
-    const name = `project-${this.stamp()}.json`;
+    const name = `${this.fileBase()}.json`;
     if (await this.download(blob, name)) this.note(`Project saved: ${name}. Open it again with ☰ → Import….`);
   }
 
-  async exportSVG() {
+  // The file name for every format: the project's name.
+  fileBase() { return fileBase(this.ws.projectInfo().name); }
+
+  async exportNet() {
     const ws = this.ws;
-    const r = netSVG(ws.shell, { labels: $('#svgLabels').checked, ids: $('#svgIds').checked, tabs: $('#svgTabs').checked, title: `Net: ${ws.solidsText()}`, art: ws.artForExport ? (p) => ws.artForExport(p) : null });
-    if (r.error) { this.note(r.error, true); this.renderExport(); return; }
+    const n = this.netCache();
+    const plan = n.plan;
+    if (plan.error) { this.note(plan.error, true); this.renderExport(); return; }
+    const art = ws.artForExport ? (p) => ws.artForExport(p) : null;
+    const opts = { numbers: $('#svgLabels').checked, ids: $('#svgIds').checked };
+    const name0 = ws.projectInfo().name;
+    const base = this.fileBase();
+    const folded = plan.sources.includes('folded') ? ' The model stays as it is on the table.' : '';
+    if (this.netFmt === 'pdf') {
+      const L = this.netA4(this.pdfShortest);
+      if (L.tooBig) { this.renderExport(); return; }
+      const bytes = netPDF(L, { ...opts, name: name0, art, producer: `Paper Fold Studio ${BUILD.version}` });
+      const name = `${base}.pdf`;
+      this.lastNet = { fmt: 'pdf', name, pages: L.pages.length, shortest: L.shortest, scale: L.scale, pieces: L.plan.pieces.length, splits: L.plan.splits || 0, joins: L.plan.joins.length, clashes: L.clashes, bytes: bytes.length, sources: plan.sources };
+      if (!(await this.download(new Blob([bytes], { type: 'application/pdf' }), name))) return;
+      this.note(`Net saved: ${name}, ${L.pages.length} A4 page${L.pages.length === 1 ? '' : 's'}, shortest edge ${Math.round(L.shortest * 10) / 10} mm. Print at Actual size / 100% and check that the line on each page measures 50 mm.${folded}`);
+      return;
+    }
+    const r = netSVGDoc(plan, { ...opts, tabs: $('#svgTabs').checked, title: name0, art });
+    const name = `${base}.svg`;
     this.lastSVG = r;
-    const blob = new Blob([r.svg], { type: 'image/svg+xml' });
-    if (!(await this.download(blob, `net-${this.stamp()}.svg`))) return;
-    let msg = `Net saved: ${Math.round(r.width)} × ${Math.round(r.height)} mm, ${r.counts.cut} cut, ${r.counts.mountain} mountain, ${r.counts.valley} valley${r.counts.flat ? `, ${r.counts.flat} no-fold` : ''} lines.`;
-    if (r.tabs) msg += ` ${r.tabs} glue tabs${r.tabConflicts ? `, ${r.tabConflicts} of them overlap another part (check before cutting)` : ''}.`;
-    if (r.moved) msg += ` ${r.moved} tilted or raised piece${r.moved > 1 ? 's were' : ' was'} drawn from ${r.moved > 1 ? 'their' : 'its'} own plane.`;
-    if (r.excluded.length) msg += ` Left out (not flat or invalid): ${r.excluded.map((pc) => `piece ${pc.index}`).join(', ')}.`;
-    const ov = r.check.issues.filter((i) => i.kind === 'overlap').length;
-    if (ov) msg += ` Warning: ${ov} overlapping panel pair${ov > 1 ? 's' : ''} in this layout.`;
-    this.note(msg);
+    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, pieces: r.pieces, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, bytes: r.svg.length, sources: plan.sources };
+    if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
+    let msg = `Net saved: ${name}, ${Math.round(r.width)} × ${Math.round(r.height)} mm at the model's size, ${r.counts.cut} cut, ${r.counts.mountain} mountain, ${r.counts.valley} valley${r.counts.flat ? `, ${r.counts.flat} no-fold` : ''} lines.`;
+    if (r.tabs) msg += ` ${r.tabs} glue tab${r.tabs === 1 ? '' : 's'}.`;
+    if (r.clashes) msg += ` ${r.clashes} join${r.clashes === 1 ? ' has' : 's have'} no room for a tab: tape ${r.clashes === 1 ? 'it' : 'them'}.`;
+    this.note(msg + folded);
   }
 
   // 3D model from the panels themselves (never the scene), real size.
@@ -502,7 +619,7 @@ export class SolidsUI {
     const ws = this.ws;
     if (!ws.shell.panels.length) { this.note('There is nothing on the table to export yet.', true); return; }
     const pose = (document.querySelector('input[name="modelPose"]:checked') || {}).value === 'current' ? 'current' : 'assembled';
-    const base = `model-${this.stamp()}-${pose}`;
+    const base = this.fileBase();
     const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText(), `${ws.shell.panels.length} panels`];
     const size = (v) => v.toArray().map((x) => x.toFixed(1)).join(' × ');
     const poseText = pose === 'assembled' ? 'assembled form' : 'current folded pose';
@@ -510,14 +627,14 @@ export class SolidsUI {
     if (kind === 'glb') {
       const r = exportGLB(ws.shell, ws.comp, { pose, generator: `Paper Fold Studio ${BUILD.version}`, meta: { solids: ws.solidsText(), build: BUILD.commit } });
       const zip = !!this.dl;
-      const name = zip ? `${base}-glb.zip` : `${base}.glb`;
+      const name = zip ? `${base}.zip` : `${base}.glb`;
       const blob = zip ? zipFiles([{ name: `${base}.glb`, data: r.bytes }]) : new Blob([r.bytes], { type: 'model/gltf-binary' });
       this.lastModel = { kind, pose, bytes: r.bytes.length, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name, zip };
       if (await this.download(blob, name)) this.note(`3D model saved (${poseText}): ${name}${zip ? ` (holds ${base}.glb)` : ''}, ${r.parts} solid${r.parts > 1 ? 's' : ''}, ${r.panels} panels, ${r.triangles} triangles, ${size(r.sizeMM)} mm. glTF units are metres.`);
       return;
     }
     const r = exportOBJ(ws.shell, ws.comp, { pose, name: base, header });
-    const name = `${base}-obj.zip`;
+    const name = `${base}.zip`;
     const blob = zipFiles([{ name: `${base}.obj`, data: r.obj }, { name: `${base}.mtl`, data: r.mtl }]);
     this.lastModel = { kind, pose, faces: r.faces, vertices: r.vertices, sizeMM: r.sizeMM.toArray(), name, files: [`${base}.obj`, `${base}.mtl`], obj: r.obj, mtlText: r.mtl, zip: true };
     if (await this.download(blob, name)) this.note(`3D model saved (${poseText}): ${name} holds ${base}.obj and ${base}.mtl, ${r.faces} faces, ${size(r.sizeMM)} mm. OBJ units are millimetres; keep the two files together.`);
@@ -583,7 +700,7 @@ export class SolidsUI {
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const blob = new Blob([u8], { type: 'image/png' });
-    if (await this.download(blob, `view-${this.stamp()}.png`)) this.note(`Image saved: ${r.width} × ${r.height} px, ${transparent ? 'object only on a transparent background' : 'with the scene'}.`);
+    if (await this.download(blob, `${this.fileBase()}.png`)) this.note(`Image saved: ${r.width} × ${r.height} px, ${transparent ? 'object only on a transparent background' : 'with the scene'}.`);
   }
 
   label(v) { $('#hingeAngleLabel').textContent = v === null ? '—' : `${Math.round(v)}°`; }

@@ -32,7 +32,7 @@ const MM = 1000;
 
 // A4 portrait, millimetres: the printable area for pieces (inside the margins,
 // under the header and above the footer).
-export const A4 = { w: 210, h: 297, margin: 10, header: 17, footer: 24 };
+export const A4 = { w: 210, h: 297, margin: 10, header: 20, footer: 24 };
 A4.cw = A4.w - 2 * A4.margin;
 A4.ch = A4.h - 2 * A4.margin - A4.header - A4.footer;
 const GAP = 3;          // between pieces on a page, mm
@@ -293,6 +293,7 @@ W.netPlan = function () {
       const s = centroid3(S.poly).sub(R.poly[iP]).dot(R.n);
       return s < 0 ? 'mountain' : 'valley';
     }
+    if (!e || !e.shared || !e.uses.some((u) => u.panel === Q)) return 'fold';
     const phi = sh.interior(e, P, Q);
     if (Math.abs(phi - Math.PI) < 1e-6) return 'fold';
     return phi < Math.PI ? 'mountain' : 'valley';
@@ -339,7 +340,15 @@ W.netPlan = function () {
   const groups = new Map();
   cuts.forEach((c, n) => { const r = find(n); if (!groups.has(r)) groups.set(r, []); groups.get(r).push({ p: c.p, i: c.i }); });
   const joins = [], free = [];
+  const together = (s, t) => {
+    if (pieceOf.get(s.p) !== pieceOf.get(t.p)) return false;
+    const [a, b] = seg(s.p, s.i), [c, d] = seg(t.p, t.i);
+    return dist(a, d) < tol2 && dist(b, c) < tol2;
+  };
   for (const g of groups.values()) {
+    // (two sides that lie together in the same piece: the paper is whole
+    // there, so it is a fold, not a cut to glue back)
+    if (g.length === 2 && together(g[0], g[1])) { folds.push({ a: g[0], b: g[1], kind: kindOf(g[0].p, g[0].i, g[1].p, g[0].p.edges[g[0].i]), mended: true }); continue; }
     if (g.length >= 2) joins.push({ no: joins.length + 1, sides: g });
     else free.push(g[0]);
   }
@@ -432,7 +441,7 @@ function splitOverlaps(plan) {
 
 // A tab on side s (face p, edge i) of a piece, at `scale` (paper mm per
 // model mm): a trapezoid outward from the edge.
-function tabPoly(pc, s, scale, depth) {
+function tabPoly(pc, s, scale, depth, taper = 1) {
   const poly = pc.pts.get(s.p);
   const a0 = poly[s.i], b0 = poly[(s.i + 1) % poly.length];
   const a = [a0[0] * scale, a0[1] * scale], b = [b0[0] * scale, b0[1] * scale];
@@ -442,14 +451,17 @@ function tabPoly(pc, s, scale, depth) {
   const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
   if ((c[0] - mx) * nx + (c[1] - my) * ny > 0) { nx = -nx; ny = -ny; }
   const d = Math.min(depth, len * 0.3);
-  const t = Math.min(d, len * 0.3);
+  const t = Math.min(d * taper, len * 0.42);
   const tx = (b[0] - a[0]) / len, ty = (b[1] - a[1]) / len;
   return [a, [a[0] + nx * d + tx * t, a[1] + ny * d + ty * t], [b[0] + nx * d - tx * t, b[1] + ny * d - ty * t], b];
 }
 
 // One tab per join of two sides, on the side where it overlaps nothing of
-// its own piece (a shallower tab if neither side has room).
-function makeTabs(plan, pieces, scale) {
+// its own piece (with steeper ends, or shallower, where room is tight; none
+// at all rather than one over a face). Pieces in `avoid` (single faces that
+// fit a page only without tabs) get a tab only when both sides of the join
+// are theirs.
+function makeTabs(plan, pieces, scale, avoid = null) {
   const pieceOf = new Map();
   for (const pc of pieces) for (const p of pc.faces) pieceOf.set(p, pc);
   const faceShapes = new Map();
@@ -460,22 +472,24 @@ function makeTabs(plan, pieces, scale) {
   for (const j of plan.joins) {
     if (j.sides.length !== 2) continue;
     let pick = null;
-    for (const depth of [TAB, TAB / 2]) {
-      for (const s of j.sides) {
-        const pc = pieceOf.get(s.p);
-        const poly = tabPoly(pc, s, scale, depth);
-        const sh = shapeOf(poly);
-        const clash = shapes(pc).some((f) => shapesOverlap(sh, f, 0.05)) || (placed.get(pc) || []).some((t) => shapesOverlap(sh, t, 0.05));
-        if (!clash) { pick = { side: s, poly, pc, sh }; break; }
+    const away = (s) => !!avoid && avoid.has(pieceOf.get(s.p));
+    const sides = j.sides.filter((s) => !away(s));
+    const order = sides.length ? [sides, j.sides.filter(away)] : [j.sides];
+    const tries = [[TAB, 1], [TAB, 2], [TAB, 3.5], [TAB / 2, 1], [TAB / 2, 2], [TAB / 2, 3.5]];
+    for (const group of order) {
+      for (const [depth, taper] of tries) {
+        for (const s of group) {
+          const pc = pieceOf.get(s.p);
+          const poly = tabPoly(pc, s, scale, depth, taper);
+          const sh = shapeOf(poly);
+          const clash = shapes(pc).some((f) => shapesOverlap(sh, f, 0.05)) || (placed.get(pc) || []).some((t) => shapesOverlap(sh, t, 0.05));
+          if (!clash) { pick = { side: s, poly, pc, sh }; break; }
+        }
+        if (pick) break;
       }
       if (pick) break;
     }
-    if (!pick) {
-      const s = j.sides[0], pc = pieceOf.get(s.p);
-      const poly = tabPoly(pc, s, scale, TAB / 2);
-      pick = { side: s, poly, pc, sh: shapeOf(poly), clash: true };
-      clashes++;
-    }
+    if (!pick) { clashes++; continue; }   // (no room: this join is taped, not tabbed)
     if (!placed.has(pick.pc)) placed.set(pick.pc, []);
     placed.get(pick.pc).push(pick.sh);
     tabs.set(j, pick);
@@ -559,12 +573,16 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
   // Split any piece (with its tabs) that does not fit on a page, along its
   // folds: the largest part that fits is cut off first.
   let T;
+  const avoid = new Set();
   for (let guard = 0; guard < 600; guard++) {
-    T = makeTabs(plan, plan.pieces, scale);
+    T = makeTabs(plan, plan.pieces, scale, avoid);
     const byPc = tabsByPiece(T.tabs);
     const big = plan.pieces.find((pc) => !fitTurn(outlinePts(pc, scale, byPc), A4.cw, A4.ch));
     if (!big) break;
-    if (big.faces.length < 2) break;   // (a face that fits alone, but not with its tabs: it is printed with them anyway)
+    // A single face that fits without its tabs: its joins take their tabs
+    // on the other side (those pieces are split instead if they then do not
+    // fit). Larger pieces are split along their folds.
+    if (big.faces.length < 2) { if (avoid.has(big)) break; avoid.add(big); continue; }
     const g = foldGraph(plan, big);
     const sz = (faces) => faces.reduce((s, p) => s + Math.abs(signedArea(big.pts.get(p))), 0);
     const room = [A4.cw - 2 * TAB, A4.ch - 2 * TAB];
@@ -589,7 +607,7 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
     if (!best) break;
     cutFold(plan, best.f, big, plan.pieces);
   }
-  T = makeTabs(plan, plan.pieces, scale);
+  T = makeTabs(plan, plan.pieces, scale, avoid);
   const byPc = tabsByPiece(T.tabs);
   // Pack: largest first, onto the page and free space that fits it most
   // snugly (free rectangles), turning a piece where that helps.
@@ -641,6 +659,14 @@ export function smallerSizes(plan, from = DEFAULT_SHORTEST) {
     const r = netLayoutA4(plan, s);
     out.push({ shortest: s, pages: r.tooBig ? null : r.pages.length });
     if (r.pages.length && r.pages.length <= 1) break;
+  }
+  // (when a face is too large at `from`, the largest whole millimetre at
+  // which it fits, if that is not among the steps above)
+  const r0 = netLayoutA4(plan, from);
+  if (r0.tooBig) {
+    let s = Math.floor(from * Math.min(A4.cw / r0.tooBig.w, A4.ch / r0.tooBig.h, 1));
+    for (; s >= 1; s--) { const r = netLayoutA4(plan, s); if (!r.tooBig) { if (!out.some((o) => o.shortest === s)) out.push({ shortest: s, pages: r.pages.length }); break; } }
+    out.sort((a, b) => b.shortest - a.shortest);
   }
   return out;
 }
@@ -813,7 +839,84 @@ const n3 = (v) => (Math.round(v * 1000) / 1000).toString();
 const HW = { '0': 556, '1': 556, '2': 556, '3': 556, '4': 556, '5': 556, '6': 556, '7': 556, '8': 556, '9': 556, P: 667, ' ': 278 };
 const textW = (t, size) => [...t].reduce((s, c) => s + (HW[c] || 560), 0) / 1000 * size;
 
-// A PDF of the A4 layout. meta: { name, ids, numbers }. Returns bytes.
+// A CSS colour (#rgb, #rrggbb, rgb()) as PDF "r g b".
+const rgbOf = (css) => {
+  const s = String(css || '#000').trim();
+  let r = 0, g = 0, b = 0;
+  let m = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m) [r, g, b] = [...m[1]].map((h) => parseInt(h + h, 16));
+  else if ((m = /^#([0-9a-f]{6})/i.exec(s))) [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  else if ((m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/i.exec(s))) [r, g, b] = [m[1], m[2], m[3]].map(Number);
+  return [r, g, b].map((v) => n3(Math.max(0, Math.min(255, v)) / 255)).join(' ');
+};
+
+// A face's artwork as PDF drawing operators, clipped to the face drawn at P
+// (output mm). Regions become stencil images (added to `images`).
+function artPDF(p, a, P, gs, images) {
+  const out = [];
+  const r0 = p.verts[0], e1 = p.verts[1].clone().sub(r0), e2 = p.verts[2].clone().sub(r0);
+  const g11 = e1.dot(e1), g12 = e1.dot(e2), g22 = e2.dot(e2), det = g11 * g22 - g12 * g12;
+  const s0 = P[0], s1 = P[1], s2 = P[2];
+  const map = (v) => { const d = v.clone().sub(r0); const b1 = d.dot(e1), b2 = d.dot(e2); const x = (g22 * b1 - g12 * b2) / det, y = (g11 * b2 - g12 * b1) / det; return [s0[0] + x * (s1[0] - s0[0]) + y * (s2[0] - s0[0]), s0[1] + x * (s1[1] - s0[1]) + y * (s2[1] - s0[1])]; };
+  const k = dist(P[0], P[1]) / (p.verts[0].distanceTo(p.verts[1]) || 1);
+  const poly = (Q) => `${n3(Q[0][0])} ${n3(Q[0][1])} m ${Q.slice(1).map((q) => `${n3(q[0])} ${n3(q[1])} l`).join(' ')} h`;
+  const op = (o) => (o != null && o < 1 ? `/${gs(o)} gs` : `/${gs(1)} gs`);
+  out.push('q', `${poly(P)} W n`);
+  if (a.fill) out.push(`${op(a.fillO)} ${rgbOf(a.fill)} rg ${poly(P)} f`);
+  for (const g of a.regions || []) {
+    if (!g.m || !g.m.w || !g.m.h) continue;
+    const name = `Im${images.length + 1}`;
+    images.push({ name, m: g.m });
+    const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
+    const A = [pi[0] - p0[0], pi[1] - p0[1]], B = [pj[0] - p0[0], pj[1] - p0[1]];
+    const { w, h } = g.m;
+    out.push(`q ${op(g.o)} ${rgbOf(g.c)} rg ${n3(w * A[0])} ${n3(w * A[1])} ${n3(-h * B[0])} ${n3(-h * B[1])} ${n3(p0[0] + h * B[0])} ${n3(p0[1] + h * B[1])} cm /${name} Do Q`);
+  }
+  const KB = 0.5523;
+  for (const st of a.strokes || []) {
+    if (st.brush && st.shapes && st.shapes.length) {
+      const c = st.shapes.map((s) => ({ p: map(s.c), r: s.r * k }));
+      const d = [];
+      for (const { p: [x, y], r } of c) {
+        const q = r * KB;
+        d.push(`${n3(x + r)} ${n3(y)} m ${n3(x + r)} ${n3(y + q)} ${n3(x + q)} ${n3(y + r)} ${n3(x)} ${n3(y + r)} c ${n3(x - q)} ${n3(y + r)} ${n3(x - r)} ${n3(y + q)} ${n3(x - r)} ${n3(y)} c ${n3(x - r)} ${n3(y - q)} ${n3(x - q)} ${n3(y - r)} ${n3(x)} ${n3(y - r)} c ${n3(x + q)} ${n3(y - r)} ${n3(x + r)} ${n3(y - q)} ${n3(x + r)} ${n3(y)} c h`);
+      }
+      for (let i = 1; i < c.length; i++) {
+        const [x1, y1] = c[i - 1].p, [x2, y2] = c[i].p, Ln = Math.hypot(x2 - x1, y2 - y1);
+        if (Ln < 1e-9) continue;
+        const nx = -(y2 - y1) / Ln, ny = (x2 - x1) / Ln, ra = c[i - 1].r, rb = c[i].r;
+        d.push(poly([[x1 - nx * ra, y1 - ny * ra], [x2 - nx * rb, y2 - ny * rb], [x2 + nx * rb, y2 + ny * rb], [x1 + nx * ra, y1 + ny * ra]]));
+      }
+      // (a nonzero fill: overlapping circles and quads make one mark)
+      out.push(`${op(st.o)} ${rgbOf(st.c)} rg ${d.join(' ')} f`);
+    } else {
+      const Q = st.pts.map(map);
+      if (!Q.length) continue;
+      if (Q.length === 1) Q.push([Q[0][0] + 1e-3, Q[0][1]]);
+      out.push(`${op(st.o)} ${rgbOf(st.c)} RG ${n3(Math.max(0.1, st.w * k))} w 1 J 1 j [] 0 d ${n3(Q[0][0])} ${n3(Q[0][1])} m ${Q.slice(1).map((q) => `${n3(q[0])} ${n3(q[1])} l`).join(' ')} S`);
+    }
+  }
+  out.push('Q');
+  return out.join('\n');
+}
+
+// A region's mask (run lengths, alternating, starting with "out") as a
+// 1-bit stencil image (1 = paint, rows padded to whole bytes).
+function stencil(m) {
+  const { w, h, d } = m;
+  const row = Math.ceil(w / 8);
+  const bytes = new Uint8Array(row * h);
+  let at = 0, on = false;
+  for (const run of d) {
+    if (on) for (let k = at; k < at + run; k++) { const x = k % w, y = (k - x) / w; bytes[y * row + (x >> 3)] |= 0x80 >> (x & 7); }
+    at += run; on = !on;
+  }
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return s;
+}
+
+// A PDF of the A4 layout. meta: { name, ids, numbers, art(p) }. Returns bytes.
 export function netPDF(L, meta = {}) {
   const pages = L.pages;
   const N = pages.length;
@@ -826,12 +929,24 @@ export function netPDF(L, meta = {}) {
     const place = new Map(items.map((it) => [it.pc, it]));
     const D = drawList(L, (pc) => place.get(pc) || null, { ids: !!meta.ids, numbers: meta.numbers !== false, fs: 3.2 });
     const c = [];
+    const gsUsed = new Map();
+    const gs = (o) => { const k = n3(o); if (!gsUsed.has(k)) gsUsed.set(k, `GS${gsUsed.size + 1}`); return gsUsed.get(k); };
+    const images = [];
     c.push('2.834646 0 0 2.834646 0 0 cm');   // millimetres from here on
     c.push('1 J 1 j');
     const line = (segs) => { for (const [a, b] of segs) c.push(`${n3(a[0])} ${n3(a[1])} m ${n3(b[0])} ${n3(b[1])} l S`); };
     const fillPoly = (P) => { c.push(`${n3(P[0][0])} ${n3(P[0][1])} m ${P.slice(1).map((q) => `${n3(q[0])} ${n3(q[1])} l`).join(' ')} h f`); };
     // glue tabs (light grey)
     if (D.tab.length) { c.push('0.89 0.89 0.89 rg'); D.tab.forEach(fillPoly); }
+    // artwork, each face's clipped to the face
+    if (meta.art) {
+      for (const { p, P } of D.faces) {
+        const a = meta.art(p);
+        if (!a || (!a.fill && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
+        c.push(artPDF(p, a, P, gs, images));
+      }
+      if (gsUsed.size) c.push(`/${gs(1)} gs`);
+    }
     // lines: no fold, fold, valley, mountain, tab folds, then cuts on top
     const style = (rgb, w, dash) => c.push(`${rgb} RG ${w} w [${dash}] 0 d`);
     if (D.flat.length) { style('0.6 0.6 0.6', 0.18, '0.6 1.2'); line(D.flat); }
@@ -857,13 +972,15 @@ export function netPDF(L, meta = {}) {
     text(`${meta.name || 'Net'}`, m, top - 5, 4.2, 0, true, false);
     text(`Page ${pi + 1} of ${N}`, A4.w - m - textW(`Page ${pi + 1} of ${N}`, 3.4), top - 5, 3.4, 0, false, false);
     c.push('0.70 0.15 0.12 rg');
-    text('Print at Actual size / 100% (turn off "Fit to page").', m, top - 11, 3.2, 0, true, false);
+    text('Print at Actual size / 100% (turn off "Fit to page").', m, top - 10.5, 3.2, 0, true, false);
     c.push('0.25 0.25 0.25 rg');
-    text(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(L.plan.shortest)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside.`, m + 112, top - 11, 2.6, 0, false, false);
+    text(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(Math.round(L.plan.shortest * 10) / 10)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside of the form. Cut the solid lines, fold the dashed ones, glue equal numbers.`, m, top - 15.5, 2.5, 0, false, false);
     // footer: the 50 mm check line and the legend
     const fy = m + 15;
-    c.push('0 0 0 RG 0.35 w [] 0 d');
-    c.push(`${m} ${fy} m ${m + 50} ${fy} l S ${m} ${fy - 2} m ${m} ${fy + 2} l S ${m + 50} ${fy - 2} m ${m + 50} ${fy + 2} l S`);
+    c.push('0 0 0 RG 0.35 w [] 0 d 0 J');   // (square ends: the line is exactly 50 mm)
+    // (the end ticks sit just inside, so the whole mark is 50 mm from outer edge to outer edge)
+    const h = 0.175;
+    c.push(`${m} ${fy} m ${m + 50} ${fy} l S ${m + h} ${fy - 2} m ${m + h} ${fy + 2} l S ${m + 50 - h} ${fy - 2} m ${m + 50 - h} ${fy + 2} l S`);
     c.push('0 0 0 rg');
     text('50 mm check line: it must measure exactly 50 mm.', m + 54, fy - 1, 3, 0, true, false);
     const ly = m + 5;
@@ -882,7 +999,14 @@ export function netPDF(L, meta = {}) {
     const cn = next++, pn = next++;
     contents.push([cn, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`]);
     pageNums.push(pn);
-    objects.push([pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Contents ${cn} 0 R /Resources << /Font << /F1 ${font} 0 R /F2 ${fontB} 0 R >> >> >>`]);
+    const xo = images.map((im) => {
+      const n = next++;
+      const data = stencil(im.m);
+      contents.push([n, `<< /Type /XObject /Subtype /Image /Width ${im.m.w} /Height ${im.m.h} /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Interpolate true /Length ${data.length} >>\nstream\n${data}\nendstream`]);
+      return `/${im.name} ${n} 0 R`;
+    });
+    const ext = gsUsed.size ? ` /ExtGState << ${[...gsUsed].map(([o, k]) => `/${k} << /ca ${o} /CA ${o} >>`).join(' ')} >>` : '';
+    objects.push([pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Contents ${cn} 0 R /Resources << /Font << /F1 ${font} 0 R /F2 ${fontB} 0 R >>${ext}${xo.length ? ` /XObject << ${xo.join(' ')} >>` : ''} >> >>`]);
   });
   const info = next++;
   objects.push([1, '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>']);
