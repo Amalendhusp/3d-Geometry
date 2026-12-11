@@ -419,7 +419,7 @@ export class SolidsUI {
     if (empty) { sub.net = sub.model = 'Nothing on the table yet'; blocked.net = blocked.model = nothing; }
     else {
       sub.net = this.exFmt.net === 'svg' ? this.renderSVGLine() : this.renderNet();
-      sub.model = this.exFmt.model === 'glb' ? 'Assembled, with colours and art' : 'Assembled form, in millimetres';
+      sub.model = this.exFmt.model === 'glb' ? 'Assembled, with face colours' : 'Assembled form, in millimetres';
     }
     const v = this.renderVideo();
     sub.video = v.sub;
@@ -824,7 +824,7 @@ export class SolidsUI {
       name = `${base}.glb`;
       blob = new Blob([r.bytes], { type: 'model/gltf-binary' });
       this.lastModel = { kind: 'glb', pose, parts: r.parts, panels: r.panels, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name, bytes: r.bytes.length };
-      done = `3D model saved: ${name}, the assembled form, ${r.parts} part${r.parts === 1 ? '' : 's'}, ${r.triangles} triangles, ${size(r.sizeMM)} mm. One file, colours and art included.`;
+      done = `3D model saved: ${name}, the assembled form, ${r.parts} part${r.parts === 1 ? '' : 's'}, ${r.triangles} triangles, ${size(r.sizeMM)} mm. One file, with the face colours (artwork is not included in GLB).`;
     } else {
       const r = exportOBJ(ws.shell, ws.comp, { pose, name: base, header });
       name = `${base}.obj`;
