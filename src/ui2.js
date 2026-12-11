@@ -116,7 +116,8 @@ export class WorkspaceUI {
       inp.focus(); inp.select();
     });
     item('#wsExport', () => $('#exportShellBtn').click());
-    item('#wsImport', () => sui.protect(() => $('#wsImportFile').click()));
+    item('#wsBackup', () => sui.backupProjects());
+    item('#wsRestore', () => $('#wsImportFile').click());
     item('#wsHelp', () => { $('#helpDialog').hidden = false; });
     $('#wsImportFile').addEventListener('change', (e) => this.importFile(e));
     $$('[data-surface]').forEach((b) => b.addEventListener('click', () => { app.setSurface(b.dataset.surface); this.render(); }));
@@ -568,12 +569,11 @@ export class WorkspaceUI {
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    if (/\.json$/i.test(f.name)) {
-      let data = null;
-      try { data = JSON.parse(await f.text()); } catch { app.toast('That file could not be read as a saved model.'); return; }
-      ws.importProject(data, f.name);
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') {
+      await app.solidsUI.restoreFile(f);
       return;
     }
+    // (an .obj or .glb model still comes in as editable faces, added to the open project)
     const bytes = new Uint8Array(await f.arrayBuffer());
     const r = checkImport(f.name, bytes);
     this.lastImport = { name: f.name, ...r };

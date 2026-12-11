@@ -2,6 +2,9 @@ import { PRESETS } from './workspace.js';
 import { netSVGDoc, netLayoutA4, netPDF, smallerSizes, fileBase, A4, DEFAULT_SHORTEST } from './netprint.js';
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
+import { makeBackup, readBackup, restoreBackup } from './backup.js';
+import { studioThumbOf, THUMB_V } from './thumbs.js';
+import { projects } from './projects.js';
 import { BUILD } from '../version.js';
 
 // Where the app runs as an ordinary web page (it saves every file type).
@@ -149,18 +152,15 @@ export class SolidsUI {
     item('#loadShellBtn', () => this.openGallery());
     item('#saveShellBtn', () => this.saveProject());
     item('#importShellBtn', () => this.importFile());
+    item('#backupShellBtn', () => this.backupProjects());
     item('#exportShellBtn', () => this.openExport());
     $('#importShellFile').addEventListener('change', async (e) => {
       const f = e.target.files && e.target.files[0];
       e.target.value = '';
-      if (!f) return;
-      let data = null;
-      try { data = JSON.parse(await f.text()); } catch { app.toast('That file could not be read as a composition.'); return; }
-      if (app.space !== 'solids') app.setSpace('solids');
-      ws.importProject(data, f.name);
+      if (f) await this.restoreFile(f);
     });
     on('#galleryClose', () => { $('#galleryDialog').hidden = true; });
-    on('#galleryImport', () => { $('#galleryDialog').hidden = true; this.importFile(); });
+    on('#galleryImport', () => this.importFile());
     on('#newCancel', () => { $('#newDialog').hidden = true; });
     on('#saveCancel', () => { $('#saveDialog').hidden = true; this.afterSave = null; });
     on('#saveConfirm', () => this.confirmSave());
@@ -254,42 +254,123 @@ export class SolidsUI {
     $('#newDialog').hidden = false;
   }
 
-  importFile() { this.protect(() => $('#importShellFile').click()); }
+  // Restore backup…: choose a backup (or an older project .json).
+  importFile() { $('#importShellFile').click(); }
 
-  openGallery(mode = 'open') {
+  // Project backup…: one .json file with every project in the gallery, its
+  // artwork, layout and saved timelapse.
+  async backupProjects() {
+    const n = this.ws.projectList().length;
+    if (!n) { this.app.toast('Nothing to back up yet: Save puts the current project in the gallery first.', 6000); return null; }
+    let b;
+    try { b = await makeBackup(BUILD.version); } catch (err) { this.app.toast(`The backup could not be made (${err && err.message ? err.message : err}).`, 8000); return null; }
+    const text = JSON.stringify(b);
+    const name = `Paper Fold Studio backup ${this.stamp()}.json`;
+    this.lastBackup = { name, projects: b.count, timelapses: b.timelapses, bytes: text.length };
+    if (!(await this.download(new Blob([text], { type: 'application/json' }), name, { toast: true }))) return null;
+    const info = this.ws.projectInfo();
+    const unsaved = this.ws.isDirty() && this.ws.changes ? ` “${info.name}” has changes that are not saved: Save, then back up again to include them.` : '';
+    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}. Restore backup… puts them back in the gallery.${unsaved}`, 8000);
+    return this.lastBackup;
+  }
+
+  // Restore backup…: the projects go into the gallery (the open project is
+  // not touched), which then opens with them marked.
+  async restoreFile(f) {
+    const app = this.app;
+    let obj = null;
+    try { obj = JSON.parse(await f.text()); } catch { obj = null; }
+    const r = obj && readBackup(obj, f.name);
+    if (!r || !r.items.length) { app.toast(`Not restored: ${f.name} is not a Paper Fold Studio backup or project file.`, 7000); return null; }
+    const res = await restoreBackup(r.items);
+    if (!res) { app.toast('Not restored: the browser storage is full or blocked. Delete a project you no longer need, then try again.', 9000); return null; }
+    this.lastRestore = { file: f.name, kind: r.kind, added: res.added.map((e) => e.name), same: res.same.length, renamed: res.renamed, timelapses: res.timelapses, skipped: r.skipped };
+    const k = res.added.length;
+    const parts = [k ? `Restored ${k} project${k === 1 ? '' : 's'} from “${f.name}”` : `Nothing new in “${f.name}”`];
+    if (res.timelapses) parts.push(`${res.timelapses} with ${res.timelapses === 1 ? 'its' : 'their'} timelapse`);
+    if (res.same.length) parts.push(`${res.same.length} already here`);
+    if (res.renamed) parts.push(`${res.renamed} kept beside a save of the same name, marked “(restored)”`);
+    if (r.skipped) parts.push(`${r.skipped} could not be read`);
+    const text = `${parts.join(', ')}.`;
+    app.toast(text, 7000);
+    if (app.space !== 'solids') app.setSpace('solids');
+    this.openGallery('open', { mark: new Set([...res.added, ...res.same].map((e) => e.id)), note: `${text} Tap a card to open it.` });
+    return this.lastRestore;
+  }
+
+  // Open: a compact gallery. Each card shows the model whole, in the same
+  // three-quarter Studio view (thumbs.js), with its name underneath; a tap
+  // opens it (or, from Add, adds a copy). Thumbnails made before this view
+  // are drawn again, one at a time, while the gallery is open.
+  openGallery(mode = 'open', opts = {}) {
     const ws = this.ws;
     const adding = mode === 'add';
-    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open a saved project';
-    { const n = document.querySelector('#galleryDialog .gnote'); if (n) n.textContent = adding ? 'The copy is added beside your model (one Undo step); your project stays open.' : 'Opening replaces the current project. If it has unsaved changes you are asked first.'; }
+    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open';
+    const note = document.querySelector('#galleryDialog .gnote');
+    if (note) note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : 'Tap a project to open it. If the open one has unsaved changes you are asked first.');
+    $('#galleryImport').hidden = adding;
     const cards = $('#galleryCards');
     cards.replaceChildren();
     const list = ws.projectList();
     if (!list.length) {
       const p = document.createElement('p');
       p.className = 'empty';
-      p.textContent = 'No saved projects yet. Save puts the current project here.';
+      p.textContent = 'No saved projects yet. Save puts the current project here; Restore backup… brings back saved ones.';
       cards.appendChild(p);
     }
+    const redo = [];
+    const mark = opts.mark || null;
+    const cur = ws.projectInfo().id;
     for (const e of list) {
       const card = document.createElement('div');
       card.className = 'card';
       card.dataset.id = e.id;
-      const th = document.createElement('div');
+      if (mark && mark.has(e.id)) card.classList.add('marked');
+      if (e.id === cur) card.classList.add('current');
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'gopen';
+      const when = new Date(e.savedAt).toLocaleString();
+      go.title = `${e.name} · saved ${when}${e.summary ? ` · ${e.summary}` : ''}`;
+      go.setAttribute('aria-label', `${adding ? 'Add a copy of' : 'Open'} ${e.name}, saved ${when}`);
+      const th = document.createElement('span');
       th.className = 'thumb';
       if (e.thumb) th.style.backgroundImage = `url(${e.thumb})`;
+      if (!e.thumb || e.thumbV !== THUMB_V) { th.classList.add('pending'); redo.push({ e, th }); }
       const b = document.createElement('b'); b.textContent = e.name;
-      const sm = document.createElement('small'); sm.textContent = `${new Date(e.savedAt).toLocaleString()}${e.summary ? ` · ${e.summary}` : ''}`;
-      const row = document.createElement('div'); row.className = 'row';
-      const open = document.createElement('button'); open.type = 'button'; open.className = 'primary'; open.textContent = adding ? 'Add a copy' : 'Open';
-      if (adding) open.addEventListener('click', () => { $('#galleryDialog').hidden = true; ws.addFromSaved && ws.addFromSaved(e.data, e.name); });
-      else open.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
-      const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
-      del.addEventListener('click', () => { if (window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) { ws.deleteProject(e.id); this.openGallery(); } });
-      row.append(open, del);
-      card.append(th, b, sm, row);
+      go.append(th, b);
+      if (adding) go.addEventListener('click', () => { $('#galleryDialog').hidden = true; ws.addFromSaved && ws.addFromSaved(e.data, e.name); });
+      else go.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
+      card.appendChild(go);
+      if (!adding) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'gdel';
+        del.title = `Delete “${e.name}” from this browser`;
+        del.setAttribute('aria-label', `Delete ${e.name}`);
+        del.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>';
+        del.addEventListener('click', () => { if (window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) { ws.deleteProject(e.id); this.openGallery(mode); } });
+        card.appendChild(del);
+      }
       cards.appendChild(card);
     }
     $('#galleryDialog').hidden = false;
+    // Thumbnails from before the Studio view: drawn again from the saved
+    // model, one per frame, and kept with the project.
+    const run = this.thumbRun = {};
+    const next = () => {
+      if (this.thumbRun !== run || $('#galleryDialog').hidden) return;
+      const it = redo.shift();
+      if (!it) return;
+      const url = studioThumbOf(ws, it.e.data);
+      if (url) {
+        it.th.style.backgroundImage = `url(${url})`;
+        projects.setThumb(it.e.id, url, THUMB_V);
+      }
+      it.th.classList.remove('pending');
+      requestAnimationFrame(next);
+    };
+    if (redo.length) requestAnimationFrame(next);
   }
 
   clearExportMsg() {
@@ -616,7 +697,8 @@ export class SolidsUI {
   // capability (the viewer may confirm the name and size first); on an
   // ordinary web page it is a browser download. Resolves true once handed
   // over; on a refusal it says why and resolves false.
-  async download(blob, name, { quiet = [] } = {}) {
+  async download(blob, name, { quiet = [], toast = false } = {}) {
+    const say = (t) => (toast ? this.app.toast(t, 7000) : this.note(t, true));
     if (!this.dlSettled) await Promise.race([this.dlReady, new Promise((r) => setTimeout(r, 2500))]);
     const dl = this.dl;
     if (dl) {
@@ -636,7 +718,7 @@ export class SolidsUI {
           extension_not_enabled: `This view does not save .${ext} files.`,
         }[code] || 'Saving files is not available in this view.';
         this.lastDownload = { name, size: blob.size, type: blob.type, via: 'viewer', error: code };
-        if (!quiet.includes(code)) this.note(why, true);
+        if (!quiet.includes(code)) say(why);
         return false;
       }
     }
@@ -650,7 +732,7 @@ export class SolidsUI {
       this.lastDownload = { name, size: blob.size, type: blob.type, via: 'browser' };
       return true;
     } catch {
-      this.note('This browser view blocks downloads.', true);
+      say('This browser view blocks downloads.');
       return false;
     }
   }

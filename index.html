@@ -437,13 +437,18 @@
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 8px 0 14px; }
   .presets button { justify-content: flex-start; min-height: 46px; background: var(--ink-2); white-space: normal; text-align: left; line-height: 1.25; padding: 6px 12px; }
   .ghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 12px 0; }
-  .card { border-radius: 14px; background: rgba(255, 255, 255, 0.07); padding: 10px; display: grid; gap: 6px; }
-  .card .thumb { height: 116px; border-radius: 10px; background: #2b3160 center / cover no-repeat; }
-  .card b { font-size: 13.5px; overflow-wrap: anywhere; }
-  .card small { color: var(--muted); font-size: 11.5px; }
-  .card .row { display: flex; gap: 6px; }
-  .card .row button { min-height: 38px; flex: 1; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+  .card { position: relative; min-width: 0; }
+  .card .gopen { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; min-height: 0; padding: 6px; margin: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); white-space: normal; text-align: left; }
+  .card.marked .gopen { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
+  .card.current .gopen b::after { content: ' · open'; color: var(--muted); font-weight: 500; }
+  .card .thumb { display: block; aspect-ratio: 4 / 3; border-radius: 10px; background: #e4e0d6 center / cover no-repeat; }
+  .card .thumb.pending { background-image: linear-gradient(90deg, #e4e0d6, #d6d0c3, #e4e0d6); }
+  .card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 13px; line-height: 1.25; padding: 0 2px 2px; overflow: hidden; overflow-wrap: anywhere; }
+  .card .gdel { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; background: rgba(24, 28, 56, 0.55); color: #fff; opacity: 0.85; }
+  .card .gdel svg.i { width: 17px; height: 17px; }
+  @media (max-width: 560px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } #galleryDialog .sheet.wide { padding: 14px 12px; } }
+  .cards .empty { grid-column: 1 / -1; }
   .gnote { font-size: 12.5px; color: var(--muted); }
   .empty { color: var(--muted); padding: 18px 4px; }
 
@@ -754,6 +759,8 @@
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
   <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v11M8 10l4 4 4-4"/><path d="M4 17v3h16v-3"/></symbol>
+  <symbol id="i-backup" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"/><path d="M5 12v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 14V3M8 7l4-4 4 4"/><path d="M4 17v3h16v-3"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
@@ -828,8 +835,9 @@
   <button role="menuitem" id="loadShellBtn" title="The saved-project gallery"><svg class="i"><use href="#i-open"/></svg>Open…<span class="k">Ctrl O</span></button>
   <button role="menuitem" id="saveShellBtn"><svg class="i"><use href="#i-save"/></svg>Save<span class="k">Ctrl S</span></button>
   <hr>
-  <button role="menuitem" id="importShellBtn" title="Open a composition file from this device"><svg class="i"><use href="#i-import"/></svg>Import file…</button>
-  <button role="menuitem" id="exportShellBtn" title="Save a file: the project, the flat net (A4 PDF), the 3D model (.obj), an image of the view or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export…</button>
+  <button role="menuitem" id="exportShellBtn" title="Save a file: the 3D model (OBJ or GLB), the flat net (A4 PDF or SVG) or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export…</button>
+  <button role="menuitem" id="backupShellBtn" title="Save one file with every project in this browser's gallery"><svg class="i"><use href="#i-backup"/></svg>Project backup…</button>
+  <button role="menuitem" id="importShellBtn" title="Put projects from a backup (or an older project .json) back in the gallery"><svg class="i"><use href="#i-import"/></svg>Restore backup…</button>
   <hr>
   <button role="menuitem" id="paperBtn" title="Sheet size and colours"><svg class="i"><use href="#i-sheet"/></svg>Sheet…<span class="mk" id="sheetLabel"></span></button>
   <button role="menuitem" id="helpBtn"><svg class="i"><use href="#i-help"/></svg>Help</button>
@@ -889,7 +897,8 @@
   <button role="menuitem" id="wsSave"><svg class="i"><use href="#i-save"/></svg>Save</button>
   <button role="menuitem" id="wsSaveAs"><svg class="i"><use href="#i-save"/></svg>Save As…</button>
   <button role="menuitem" id="wsExport"><svg class="i"><use href="#i-export"/></svg>Export…</button>
-  <button role="menuitem" id="wsImport"><svg class="i"><use href="#i-import"/></svg>Import…</button>
+  <button role="menuitem" id="wsBackup" title="Save one file with every project in this browser's gallery"><svg class="i"><use href="#i-backup"/></svg>Project backup…</button>
+  <button role="menuitem" id="wsRestore" title="Put projects from a backup (or an older project .json) back in the gallery"><svg class="i"><use href="#i-import"/></svg>Restore backup…</button>
   <div class="ws-sep"></div>
   <div class="ws-mlabel">Scene · Worksurface</div>
   <div class="ws-seg" role="group" aria-label="Worksurface">
@@ -901,7 +910,7 @@
   </div>
   <div class="ws-sep"></div>
   <button role="menuitem" id="wsHelp"><svg class="i"><use href="#i-help"/></svg>Help</button>
-  <input id="wsImportFile" type="file" accept=".json,.obj,.glb,.svg,application/json,model/gltf-binary,image/svg+xml" hidden>
+  <input id="wsImportFile" type="file" accept=".json,.obj,.glb,application/json,model/gltf-binary" hidden>
 </div>
 
 <div class="glass ws-top" id="wsTop" role="toolbar" aria-label="Net">
@@ -1260,9 +1269,9 @@
 
 <div class="overlay" id="galleryDialog" hidden>
   <div class="sheet glass-sheet wide" role="dialog" aria-labelledby="galleryTitle">
-    <div class="ghead"><h2 id="galleryTitle">Open a saved project</h2><button type="button" id="galleryImport">Import file…</button></div>
+    <div class="ghead"><h2 id="galleryTitle">Open</h2><button type="button" id="galleryImport">Restore backup…</button></div>
     <div class="cards" id="galleryCards"></div>
-    <p class="gnote">Opening replaces the current project. If it has unsaved changes you are asked first.</p>
+    <p class="gnote">Tap a project to open it. If the open one has unsaved changes you are asked first.</p>
     <div class="actions"><button type="button" id="galleryClose">Close</button></div>
   </div>
 </div>

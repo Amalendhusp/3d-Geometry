@@ -372,6 +372,9 @@ async function idb(mode, fn) {
   });
 }
 const recordFor = (id) => (typeof indexedDB === 'undefined' ? Promise.resolve(null) : idb('readonly', (st) => st.get(id)));
+// For backups (backup.js): read and write a project's record by id.
+export const tlRecordGet = recordFor;
+export const tlRecordPut = (id, rec) => (typeof indexedDB === 'undefined' ? Promise.resolve(null) : idb('readwrite', (st) => st.put(rec, id)));
 
 W.tlKeep = function (id) {
   const tl = this.tl;
