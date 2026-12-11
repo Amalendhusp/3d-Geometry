@@ -8,7 +8,12 @@
 // - the tools you tap (their toolbar button) and the toolbar's state;
 // - Undo and Redo;
 // - the messages that reach Info (the captions);
-// - where the camera looks.
+// - where the camera looks;
+// - the copies drawn over the model while you decide: the green (or red)
+//   Mirror copy, the blue preview of the other form, the green copy of a
+//   solid being joined. Each is kept as plain triangles and lines when it
+//   appears, moves or turns, and an empty entry when it goes (hidden,
+//   cancelled or placed).
 // Faces that did not change share their entry with the sample before, so a
 // long session stays small. New, Open and Import start a new record (from
 // the model they bring).
@@ -25,8 +30,76 @@ const SAMPLE_MS = 66;
 const MAX_SAMPLES = 30000;
 const MAX_EVENTS = 6000;
 
-const m4 = new THREE.Matrix4();
+const m4 = new THREE.Matrix4(), m4b = new THREE.Matrix4(), m4c = new THREE.Matrix4();
 const v3 = new THREE.Vector3(), v3b = new THREE.Vector3();
+
+// The copies drawn over the model (each is rebuilt when it moves or turns).
+const GHOSTS = [
+  ['mirror', (ws) => ws.mirrorGhost],
+  ['preview', (ws) => ws.pvGroup],
+  ['join', (ws) => ws.joinGhostObj],
+  ['join', (ws) => ws.palm && ws.palm.ghost],
+  ['join', (ws) => ws.palm && ws.palm.band],
+  ['join', (ws) => ws.palm && ws.palm.bandA],
+];
+const shown = (o) => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+
+// Which copies show now, by identity (cheap: no geometry read).
+function ghostSig(ws) {
+  let sig = '';
+  for (const [kind, get] of GHOSTS) {
+    const g = get(ws);
+    if (!g || !g.parent || !shown(g)) continue;
+    let n = 0;
+    g.traverseVisible(() => { n++; });
+    sig += `${kind}:${g.uuid}:${n};`;
+  }
+  return sig;
+}
+
+const sameArr = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+const sameItem = (a, b) => a.t === b.t && a.c === b.c && a.o === b.o && a.dt === b.dt && a.ro === b.ro && a.lit === b.lit && sameArr(a.pos, b.pos) && sameArr(a.idx, b.idx);
+const sameEntry = (a, b) => a.k === b.k && a.items.length === b.items.length && a.items.every((x, i) => sameItem(x, b.items[i]));
+
+// Their triangles and lines in the shell's frame, colours as drawn (a copy
+// redrawn just as it was keeps its entry: prev).
+function ghostCapture(ws, prev) {
+  const out = [];
+  ws.shellGroup.updateWorldMatrix(true, false);
+  m4b.copy(ws.shellGroup.matrixWorld).invert();
+  for (const [kind, get] of GHOSTS) {
+    const g = get(ws);
+    if (!g || !g.parent || !shown(g)) continue;
+    g.updateWorldMatrix(true, true);
+    const items = [];
+    g.traverseVisible((o) => {
+      if (!(o.isMesh || o.isLineSegments) || !o.geometry) return;
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      // (artwork on the preview is left out: its pictures are the model's)
+      if (!mat || mat.map || !mat.color) return;
+      const pa = o.geometry.getAttribute('position');
+      if (!pa || !pa.count) return;
+      m4c.multiplyMatrices(m4b, o.matrixWorld);
+      const pos = new Float32Array(pa.count * 3);
+      for (let i = 0; i < pa.count; i++) {
+        v3.fromBufferAttribute(pa, i).applyMatrix4(m4c);
+        pos[3 * i] = v3.x; pos[3 * i + 1] = v3.y; pos[3 * i + 2] = v3.z;
+      }
+      const ix = o.geometry.index;
+      items.push({
+        t: o.isMesh ? 'mesh' : 'line', c: `#${mat.color.getHexString()}`, o: mat.transparent ? mat.opacity : 1,
+        dt: mat.depthTest !== false, ro: o.renderOrder || 0, lit: !!(o.isMesh && !mat.isMeshBasicMaterial),
+        pos, idx: ix ? Uint32Array.from(ix.array) : null,
+      });
+    });
+    if (!items.length) continue;
+    const e = { k: kind, items };
+    const was = prev && prev[out.length];
+    out.push(was && sameEntry(was, e) ? was : e);
+  }
+  if (!out.length) return null;
+  return prev && prev.length === out.length && out.every((e, i) => e === prev[i]) ? prev : out;
+}
 
 const differs = (a, b, eps = 1e-6) => {
   for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > eps) return true;
@@ -159,10 +232,19 @@ W.tlSample = function (force = false) {
     mk = out.join(',');
   }
   const mkMoved = mk !== (tl.mk || '');
-  if (!force && !geo && !camMoved && !barMoved && !mkMoved) { tl.lastAt = now; return; }
-  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0 };
+  // The copies over the model: read again only when one came, went or was redrawn.
+  const sig = ghostSig(this);
+  let ov = tl.ov || null, ovMoved = false;
+  if (sig !== (tl.ovSig || '')) {
+    const now2 = sig ? ghostCapture(this, ov) : null;
+    if (now2 !== ov) { ov = now2; ovMoved = true; }
+  }
+  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved) { tl.lastAt = now; return; }
+  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov };
+  // (a copy that came, went, moved or turned plays like a change of the model)
+  if (ovMoved && tl.samples.length) s.og = true;
   tl.samples.push(s);
-  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now;
+  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now; tl.ovSig = sig; tl.ov = ov;
   if (geo) tl.last = next;
   if (tl.samples.length > MAX_SAMPLES) this.tlThin();
 };
@@ -177,7 +259,9 @@ W.tlThin = function () {
   for (let i = 0; i < ss.length; i++) {
     const s = ss[i], a = ss[i - 1], b = ss[i + 1];
     const mid = i > 0 && i < half && i % 2 === 1 && b && b.t - a.t < 340 && s.bar === a.bar && s.mk === a.mk
-      && (s.geo ? a.geo && b.geo : !b.geo);
+      && (s.geo ? a.geo && b.geo : !b.geo)
+      // (a copy that turns keeps every other position; one that comes or goes is kept)
+      && (s.ov === a.ov || (a.ov && s.ov && b.ov && b.ov !== s.ov));
     if (!mid) out.push(s);
   }
   this.tl.samples = out;
@@ -367,7 +451,7 @@ W.tlSummary = function () {
   const tl = this.tl;
   if (!tl) return { changes: 0, taps: 0, seconds: 0 };
   let changes = 0;
-  for (const s of tl.samples) if (s.geo) changes++;
+  for (const s of tl.samples) if (s.geo || s.og) changes++;
   const taps = tl.events.filter((e) => e.k === 'tap').length;
   const last = tl.samples.length ? tl.samples[tl.samples.length - 1].t : 0;
   return { changes, taps, undo: tl.events.filter((e) => e.k === 'undo' || e.k === 'redo').length, msgs: tl.events.filter((e) => e.k === 'msg' && !e.minor).length, seconds: last / 1000, started: tl.started, sittings: tl.sittings || 1 };

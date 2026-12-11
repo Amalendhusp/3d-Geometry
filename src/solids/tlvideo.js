@@ -46,10 +46,10 @@ export function tlPlan(tl) {
   const jumps = new Set(), link = new Set();
   let cur = null;
   for (let i = 1; i < S.length; i++) {
-    if (!S[i].geo) continue;
+    if (!S[i].geo && !S[i].og) continue;
     const t = S[i].t;
     if (cur && t - S[cur.i1].t <= RUN_GAP) {
-      if (cur.i1 === i - 1 || S.slice(cur.i1 + 1, i).every((x) => !x.geo)) link.add(i);
+      if (cur.i1 === i - 1 || S.slice(cur.i1 + 1, i).every((x) => !x.geo && !x.og)) link.add(i);
       cur.i1 = i; cur.b = t; continue;
     }
     cur = { i0: i, i1: i, a: t - Math.min(t - S[i - 1].t, SPAN), b: t };
@@ -247,6 +247,64 @@ class Replay {
     this.geos = new Map();
     this.tex = new Map();
     this.lineMat = new THREE.LineBasicMaterial({ color: '#23263a', transparent: true, opacity: 0.42, depthWrite: false });
+    this.ghostNodes = new Map();
+  }
+
+  // A copy drawn over the model then (the green Mirror copy, the blue
+  // preview, a solid's copy where it would join), as recorded.
+  ghostNode(e) {
+    const group = new THREE.Group();
+    group.matrixAutoUpdate = false;
+    const parts = [];
+    const box = new THREE.Box3();
+    for (const it of e.items) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(it.pos, 3));
+      if (it.idx) g.setIndex(new THREE.BufferAttribute(it.idx, 1));
+      if (it.lit) g.computeVertexNormals();
+      g.computeBoundingBox();
+      box.union(g.boundingBox);
+      const opt = { color: it.c, transparent: true, opacity: it.o, depthTest: it.dt, depthWrite: false };
+      const m = it.t === 'line' ? new THREE.LineBasicMaterial(opt)
+        : it.lit ? new THREE.MeshStandardMaterial({ ...opt, side: THREE.DoubleSide, roughness: 0.7 })
+          : new THREE.MeshBasicMaterial({ ...opt, side: THREE.DoubleSide });
+      const o = it.t === 'line' ? new THREE.LineSegments(g, m) : new THREE.Mesh(g, m);
+      o.renderOrder = it.ro;
+      group.add(o);
+      parts.push({ o, m, op: it.o });
+    }
+    this.root.add(group);
+    const gh = { group, parts, box, kind: e.k };
+    this.ghostNodes.set(e, gh);
+    return gh;
+  }
+
+  dropGhost(gh) {
+    this.root.remove(gh.group);
+    for (const p of gh.parts) { p.o.geometry.dispose(); p.m.dispose(); }
+  }
+
+  // The copies at {A, B, s}: those that came or went fade across the change,
+  // one that turned moves on from where it was.
+  ghosts(st, box) {
+    const { A, B, s } = st;
+    const want = new Map();
+    const add = (smp, w) => {
+      if (!smp || !smp.ov || w <= 0) return;
+      for (const e of smp.ov) { const x = want.get(e); if (x) x.w += w; else want.set(e, { w, G: smp.G }); }
+    };
+    if (B && B.ov !== A.ov) { add(A, 1 - s); add(B, s); if (s > 0.5) for (const e of B.ov || []) want.get(e).G = B.G; } else add(A, 1);
+    for (const [e, gh] of this.ghostNodes) if (!want.has(e)) { this.dropGhost(gh); this.ghostNodes.delete(e); }
+    const bx = new THREE.Box3();
+    for (const [e, x] of want) {
+      const gh = this.ghostNodes.get(e) || this.ghostNode(e);
+      gh.group.matrix.fromArray(x.G);
+      gh.group.matrixWorldNeedsUpdate = true;
+      const w = clamp(x.w, 0, 1);
+      for (const p of gh.parts) p.m.opacity = p.op * w;
+      gh.group.visible = w > 0.01;
+      if (w > 0.3 && !gh.box.isEmpty()) box.union(bx.copy(gh.box).applyMatrix4(gh.group.matrix));
+    }
   }
 
   geo(vi) {
@@ -392,6 +450,7 @@ class Replay {
       this.setArt(nd, entry, clamp(w.op, 0, 1));
       if (w.op > 0.3) for (const v of nd.g.verts) box.expandByPoint(pA.copy(v).applyMatrix4(wm));
     }
+    this.ghosts(st, box);
     return box;
   }
 
@@ -404,6 +463,8 @@ class Replay {
   dispose() {
     for (const nd of this.nodes.values()) this.drop(nd);
     this.nodes.clear();
+    for (const gh of this.ghostNodes.values()) this.dropGhost(gh);
+    this.ghostNodes.clear();
     for (const g of this.geos.values()) { g.mesh.dispose(); g.line.dispose(); }
     for (const t of this.tex.values()) t.dispose();
     this.lineMat.dispose();
@@ -591,7 +652,7 @@ const surfaceDir = new THREE.Vector3();
 // The plan for the record as it is now (for the Export dialog: how long).
 W.tlPlanNow = function () {
   const tl = this.tl;
-  if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo)) return null;
+  if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo || s.og)) return null;
   return tlPlan(tl);
 };
 
@@ -608,7 +669,7 @@ W.tlVideoSize = () => tlVideoSize();
 // Resolves { blob, ext, mime, seconds, frames, width, height, codec }.
 W.tlExport = async function (opts = {}) {
   const ws = this, app = this.app, tl = this.tl;
-  if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo)) throw Object.assign(new Error('Nothing to replay yet: add, move or fold something first.'), { code: 'empty' });
+  if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo || s.og)) throw Object.assign(new Error('Nothing to replay yet: add, move or fold something first.'), { code: 'empty' });
   if (app.renderer.xr && app.renderer.xr.isPresenting) throw Object.assign(new Error('Leave AR or VR first, then export the timelapse.'), { code: 'xr' });
   // the model as it is now ends the record
   this.tlSample(true);
