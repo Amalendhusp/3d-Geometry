@@ -45,6 +45,8 @@ import './solids/topbar.js';
 import './solids/tapmark.js';
 import './solids/joystick.js';
 import './solids/netprint.js';
+import './solids/timelapse.js';
+import './solids/tlvideo.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

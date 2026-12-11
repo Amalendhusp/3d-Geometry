@@ -6,6 +6,8 @@ import { exportGLB, exportOBJ } from './export3d.js';
 import { BUILD } from '../version.js';
 import { zipFiles } from '../zip.js';
 
+const EX_ORDER = ['json', 'svg', 'model', 'png', 'video'];
+
 // Screen controls for the Solid → Unfold workspace.
 
 const $ = (sel) => document.querySelector(sel);
@@ -34,22 +36,31 @@ export class SolidsUI {
     on('#resetShellBtn', () => ws.resetLayout());
     on('#addCubeBtn', () => ws.addSolid(ws.addType));
     $('#addTypeSel').addEventListener('change', (e) => ws.setAddType(e.target.value));
-    on('#exportClose', () => { $('#exportDialog').hidden = true; });
-    // Export: four choices, then the chosen format's options and one Save.
-    this.exKind = ['json', 'svg', 'model', 'png'].includes(this.load('exportKind')) ? this.load('exportKind') : 'json';
+    // (closing Export while a video is being made stops it)
+    on('#exportClose', () => { if (this.tlBusy) this.tlBusy.abort(); $('#exportDialog').hidden = true; });
+    // Export: five choices, then the chosen format's options and one Save.
+    this.exKind = EX_ORDER.includes(this.load('exportKind')) ? this.load('exportKind') : 'json';
     this.modelFmt = this.load('exportModel') === 'obj' ? 'obj' : 'glb';
     $$('#exportDialog [data-ex]').forEach((b) => b.addEventListener('click', () => this.setExportKind(b.dataset.ex)));
     $('#exportDialog .ex-choices').addEventListener('keydown', (e) => {
       const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
       if (!(e.key in keys)) return;
       e.preventDefault();
-      const order = ['json', 'svg', 'model', 'png'];
+      if (this.tlBusy) return;
+      const order = EX_ORDER;
       const k = order[(order.indexOf(this.exKind) + keys[e.key] + order.length) % order.length];
       this.setExportKind(k);
       $(`#exportDialog [data-ex="${k}"]`).focus();
     });
     $$('#exportDialog [data-mfmt]').forEach((b) => b.addEventListener('click', () => { this.modelFmt = b.dataset.mfmt; this.store('exportModel', this.modelFmt); this.renderExport(); }));
     on('#exportSaveBtn', () => this.exportChosen());
+    // Timelapse: Stop while it is being made; Save again once it is made.
+    on('#tlStop', () => { if (this.tlBusy) this.tlBusy.abort(); });
+    on('#tlAgain', async () => {
+      const t = this.tlLast;
+      if (!t || this.tlBusy) return;
+      if (await this.download(t.blob, t.name)) this.note(`Video saved: ${t.name}.`);
+    });
     // Flat net: SVG at the model's size, or a PDF of A4 pages.
     this.netFmt = this.load('exportNet') === 'pdf' ? 'pdf' : 'svg';
     this.pdfShortest = DEFAULT_SHORTEST;
@@ -292,6 +303,7 @@ export class SolidsUI {
   }
 
   setExportKind(k) {
+    if (this.tlBusy) return;
     this.exKind = k;
     this.store('exportKind', k);
     const m = $('#exportMsg');
@@ -326,6 +338,11 @@ export class SolidsUI {
           : 'The outer shell at real size, in millimetres, with an .mtl file for its colours. Both files come together in one .zip; keep them side by side.';
       blocked = empty;
     } else if (k === 'png') label = 'Save image (.png)';
+    else if (k === 'video') {
+      const r = this.renderVideo();
+      blocked = r.blocked;
+      label = r.label;
+    }
     save.textContent = label;
     save.disabled = blocked;
   }
@@ -461,7 +478,110 @@ export class SolidsUI {
     if (k === 'svg') return this.exportNet();
     if (k === 'model') return this.exportModel(this.modelFmt);
     if (k === 'png') return this.exportPNG();
+    if (k === 'video') return this.exportVideo();
     return null;
+  }
+
+  // ------------------------------------------------------- timelapse
+
+  // What has been recorded so far (a video made from it stays valid for
+  // Save again until something more is recorded).
+  tlKeyNow() {
+    const tl = this.ws.tl;
+    return tl ? `${tl.started}|${tl.samples.length}|${tl.events.length}` : '';
+  }
+
+  // The file the browser can make: MP4, else WebM.
+  tlExt() {
+    if (typeof VideoEncoder !== 'undefined') return 'mp4';
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) return MediaRecorder.isTypeSupported('video/mp4') ? 'mp4' : MediaRecorder.isTypeSupported('video/webm') ? 'webm' : '';
+    return '';
+  }
+
+  // What the video will show, how long it runs and its size.
+  renderVideo() {
+    const ws = this.ws;
+    const note = $('#tlNote');
+    const busy = !!this.tlBusy;
+    $('#tlProgress').hidden = !busy;
+    $('#tlAgainRow').hidden = busy || !this.tlLast || this.tlLast.key !== this.tlKeyNow();
+    if (busy) return { blocked: true, label: 'Making the video…' };
+    const ext = this.tlExt();
+    const label = `Save video (.${ext || 'mp4'})`;
+    if (!ws.tlExport || !ext) {
+      note.textContent = 'This browser cannot make videos. Try Chrome, Edge, Safari 16.4 or later, or Firefox 130 or later.';
+      return { blocked: true, label };
+    }
+    const name = ws.projectInfo().name;
+    const plan = ws.tlPlanNow();
+    if (!plan) {
+      note.textContent = `Nothing to replay yet: add, move or fold something first. The timelapse records how you build “${name}” from the moment the project was started or opened.`;
+      return { blocked: true, label };
+    }
+    const s = ws.tlSummary();
+    const { w, h } = ws.tlVideoSize();
+    const pl = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+    const sec = Math.max(1, Math.round(plan.duration));
+    const parts = [pl(s.changes, 'change'), pl(plan.taps.length, 'tool highlight')];
+    if (s.undo) parts.push(pl(s.undo, 'Undo or Redo step', 'Undo and Redo steps'));
+    parts.push(pl(plan.caps.length, 'caption'));
+    const sittings = s.sittings > 1 ? ` It covers ${s.sittings} sittings, from when the project was first saved in this browser.` : '';
+    note.textContent = `A video of how you built “${name}”: ${parts.join(', ')}. About ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} long, with pauses left out and long stretches sped up; ${w} × ${h} pixels, ${ext === 'mp4' ? 'MP4' : 'WebM'}.${sittings}`;
+    return { blocked: false, label };
+  }
+
+  // Make the video (the model is replayed off screen, frame by frame), then
+  // save it under the project's name.
+  async exportVideo() {
+    const ws = this.ws;
+    if (this.tlBusy || !ws.tlExport) return;
+    const ac = new AbortController();
+    this.tlBusy = ac;
+    this.clearExportMsg();
+    // (the 3D view is drawn at the video's size meanwhile: keep it out of sight)
+    const c3 = this.app.renderer.domElement;
+    const vis0 = c3.style.visibility;
+    c3.style.visibility = 'hidden';
+    const pv = $('#tlPreview');
+    $('#tlBar').style.width = '0%';
+    $('#tlPct').textContent = '0%';
+    pv.getContext('2d').clearRect(0, 0, pv.width, pv.height);
+    this.renderExport();
+    $('#tlStop').focus({ preventScroll: true });
+    const name0 = ws.projectInfo().name;
+    const base = this.fileBase();
+    const t0 = performance.now();
+    let r;
+    try {
+      r = await ws.tlExport({
+        name: name0,
+        signal: ac.signal,
+        profile: {},
+        onProgress: (f, n, cv) => {
+          const pct = Math.min(100, Math.round((f / n) * 100));
+          $('#tlBar').style.width = `${pct}%`;
+          $('#tlPct').textContent = `${pct}%`;
+          const k = Math.min(360 / cv.width, 240 / cv.height);
+          const pw = Math.round(cv.width * k), ph = Math.round(cv.height * k);
+          if (pv.width !== pw || pv.height !== ph) { pv.width = pw; pv.height = ph; }
+          pv.getContext('2d').drawImage(cv, 0, 0, pw, ph);
+        },
+      });
+    } catch (e) {
+      this.tlBusy = null;
+      c3.style.visibility = vis0;
+      this.renderExport();
+      if (e && e.code === 'aborted') { if (!$('#exportDialog').hidden) this.note('Stopped: no video was saved. The model is as it was.'); return; }
+      this.note(e && e.message ? e.message : `The video could not be made (${e}).`, true);
+      return;
+    } finally {
+      if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
+    }
+    const name = `${base}.${r.ext}`;
+    const sec = Math.max(1, Math.round(r.seconds));
+    this.tlLast = { blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.renderExport();
+    if (await this.download(r.blob, name)) this.note(`Video saved: ${name}, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} long, ${r.width} × ${r.height}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}.`);
   }
 
   // The persistent issue list (Layout and Shape tools).

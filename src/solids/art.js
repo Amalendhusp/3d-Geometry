@@ -435,6 +435,24 @@ W.artTextureFor = function (id, a, opts = {}) {
   return t;
 };
 
+// A face's artwork painted onto a canvas of its own, for a frame recorded
+// earlier (the timelapse replays faces that may no longer exist).
+W.artCanvasOf = function (a, fr) {
+  const { wpx, hpx, VP } = texSize(fr);
+  const cv = document.createElement('canvas');
+  cv.width = wpx; cv.height = hpx;
+  const cx = cv.getContext('2d');
+  const sc = VP[0], sy = -VP[3];
+  cx.save();
+  cx.beginPath();
+  fr.uv.forEach(([u, v], i) => (i ? cx.lineTo((u - fr.u0) * sc, (fr.v1 - v) * sy) : cx.moveTo((u - fr.u0) * sc, (fr.v1 - v) * sy)));
+  cx.closePath();
+  cx.clip();
+  this.artPaint(cx, a, fr, VP);
+  cx.restore();
+  return cv;
+};
+
 // Overlay meshes for a face polygon (given in the coordinates of `pos`),
 // textured by the face's own frame: one for each side.
 W.artOverlay = function (fr, pos, normal, tex, eps, opacity = 1) {
