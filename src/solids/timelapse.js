@@ -130,7 +130,14 @@ const labelOf = (b) => {
   const t = b.getAttribute('aria-label') || (sr && sr.textContent) || (b.title || '').split(':')[0] || b.textContent || '';
   return t.replace(/\s+/g, ' ').trim().slice(0, 40);
 };
-const iconOf = (b) => { const u = b.querySelector && b.querySelector('use'); return u ? (u.getAttribute('href') || '').replace(/^#/, '') : null; };
+// (the icon shown: a button can hold two, such as the palm and the swirl)
+const iconOf = (b) => {
+  if (!b.querySelectorAll) return null;
+  const svgs = [...b.querySelectorAll('svg')];
+  const svg = svgs.find((s) => getComputedStyle(s).display !== 'none') || svgs[0];
+  const u = svg && svg.querySelector('use');
+  return u ? (u.getAttribute('href') || '').replace(/^#/, '') : null;
+};
 
 W.tlReset = function () {
   const keep = this.tl && this.tl.off;
