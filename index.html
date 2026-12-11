@@ -223,21 +223,39 @@
   .alt .s { color: var(--muted); font-variant-numeric: tabular-nums; }
   .legend-alt { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
   .legend-alt i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin: 0 4px 2px 6px; vertical-align: middle; }
-  /* Export: four choices, then the chosen format's options only. */
-  .sheet.export { width: min(460px, 100%); }
-  .ex-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 12px; }
-  .ex-choices button { flex-direction: column; gap: 3px; min-height: 76px; padding: 8px 4px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: center; }
-  .ex-choices button svg.i { width: 22px; height: 22px; }
-  .ex-choices button b { font-size: 12.5px; line-height: 1.15; }
-  .ex-choices button span { font-size: 11px; opacity: 0.75; }
-  .ex-choices button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
-  @media (max-width: 380px) { .ex-choices { grid-template-columns: repeat(2, 1fr); } .ex-choices button { min-height: 60px; } }
-  .ex-seg { margin: 0 0 10px; }
-  .ex-seg button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  /* Export: one compact list; a tap on a row saves that file. */
+  .sheet.export { width: min(420px, 100%); }
+  .ex-list { list-style: none; margin: 8px 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ex-list li { display: flex; align-items: stretch; gap: 4px; }
+  .ex-list button.ex-row { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); text-align: left; }
+  .ex-row svg.i { flex: none; width: 20px; height: 20px; }
+  .ex-row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .ex-row .t b { font-size: 13.5px; line-height: 1.2; }
+  .ex-row .t small { font-size: 11.5px; line-height: 1.25; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ex-row .f { flex: none; font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; padding: 3px 7px; border-radius: 8px; background: rgba(255,255,255,0.08); color: var(--washi); }
+  .ex-row[aria-disabled="true"] { opacity: 0.55; }
+  .ex-row[aria-busy="true"] { border-color: var(--saffron); }
+  .ex-list button.ex-side { flex: none; min-width: 64px; min-height: 48px; padding: 4px 8px; border-radius: 12px; background: var(--ink-2); border: 1px solid var(--line); font-size: 11.5px; line-height: 1.15; }
+  .ex-list button.ex-side[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
+  .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
+  .ex-web a { color: var(--saffron); font-weight: 700; word-break: break-all; }
+  /* Timelapse: the frame being made, a bar and Stop. */
+  .tl-progress { margin: 2px 0 10px; }
+  .tl-progress canvas { display: block; margin: 0 auto 8px; max-width: 100%; max-height: 34vh; width: auto; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #0d1024; }
+  .tl-bar { display: flex; align-items: center; gap: 8px; }
+  .tl-track { flex: 1; height: 6px; border-radius: 3px; background: var(--ink-2); overflow: hidden; }
+  .tl-track i { display: block; height: 100%; width: 0; background: var(--saffron); border-radius: 3px; transition: width 0.15s linear; }
+  #tlPct { min-width: 3.2em; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  #tlStop { min-height: 36px; padding: 4px 12px; }
   .sheet p.ex-msg:empty { display: none; }
   .sheet p.ex-msg { color: var(--washi); }
   .sheet p.ex-msg.bad { color: #ffb4a8; }
   .ex-issue .check { border-left: 3px solid #ff9f6e; }
+  .ex-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+  .ex-sizes p { flex: 1 0 100%; margin: 0 0 2px; font-size: 12.5px; opacity: 0.85; }
+  .ex-sizes button { flex: 1 1 calc(50% - 6px); min-height: 40px; padding: 6px 8px; border-radius: 10px; background: var(--ink-2); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.2; }
+  .ex-sizes button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
+  .ex-sizes button:disabled { opacity: 0.45; }
   .sheet p.check { margin: 0 0 8px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
 
   @media (max-width: 640px) {
@@ -506,6 +524,11 @@
   .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
   .ws-lift[hidden] { display: none; }
   .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  .ws-lift .i { width: 26px; height: 26px; }
+  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] .i { filter: none; }
+  #wsPalm .palm-on, #wsPalm[aria-pressed="true"] .palm-off { display: none; }
+  #wsPalm[aria-pressed="true"] .palm-on { display: block; }
   /* The joystick: a small dark thumb cap in the middle of the round control; drag it, and it springs back on release. */
   .ws-joy { position: relative; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
   .ws-joy .joy-ring { position: absolute; inset: 9px; border-radius: 50%; border: 1px dashed rgba(250, 248, 240, 0.3); pointer-events: none; }
@@ -723,6 +746,8 @@
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z"/><path d="M4.5 9a8 8 0 0 1 13.6-3.4L20 7.5"/><path d="M20 4v3.5h-3.5"/><path d="M19.5 15a8 8 0 0 1-13.6 3.4L4 16.5"/><path d="M4 20v-3.5h3.5"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4v4h4"/></symbol>
   <symbol id="i-turn" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></symbol>
+  <symbol id="i-palm" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 12v-1.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1.2a6.5 6.5 0 0 1-5.2-2.6L3.4 15.6a1.6 1.6 0 0 1 2.5-2L8 15.6V13"/></symbol>
+  <symbol id="i-facejoin" viewBox="0 0 24 24"><path d="M2.5 7.5h6v9h-6zM15.5 7.5h6v9h-6z"/><path d="M9.5 12h4.5M11.8 9.8 14 12l-2.2 2.2"/></symbol>
   <symbol id="i-tip" viewBox="0 0 24 24"><path d="M12 19a7 7 0 1 1 5-2.1"/><path d="M20 19h-4v-4"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></symbol>
   <symbol id="i-labels" viewBox="0 0 24 24"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></symbol>
@@ -745,6 +770,7 @@
   <symbol id="i-draw" viewBox="0 0 24 24"><path d="M4 20l1.2-4.4L16.4 4.4a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/><path d="M14.6 6.2l3.2 3.2"/></symbol>
   <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20.5 3.5 11.8 12.2"/><path d="M13.6 14l-3.6-3.6"/><path d="M9.6 14.4c-1.7-.2-3.2.9-3.5 2.6-.2 1.3-.9 2.3-2.4 2.9 2.7 1 5.7.4 7-1.4.9-1.3.6-3-1.1-4.1z"/></symbol>
   <symbol id="i-bucket" viewBox="0 0 24 24"><path d="M11 4.5 18.5 12l-6.5 6.5L4.5 11z"/><path d="M4.5 11h14"/><path d="M8.5 7.5 6 5"/><path d="M20 15.5c0 1.6-1.2 2.6-1.2 3.4a1.2 1.2 0 0 0 2.4 0c0-.8-1.2-1.8-1.2-3.4z"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/><path d="m8 9.5 3.5 2.5L8 14.5Z"/></symbol>
   <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
   <symbol id="t-modify" viewBox="0 0 24 24"><path d="M4 18 10 6l8 4-6 10Z"/><circle cx="18" cy="10" r="2.2"/></symbol>
   <symbol id="t-remove" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></symbol>
@@ -781,7 +807,7 @@
   <button role="menuitem" id="saveShellBtn"><svg class="i"><use href="#i-save"/></svg>Save<span class="k">Ctrl S</span></button>
   <hr>
   <button role="menuitem" id="importShellBtn" title="Open a composition file from this device"><svg class="i"><use href="#i-import"/></svg>Import file…</button>
-  <button role="menuitem" id="exportShellBtn" title="Save a file: the composition, the flat net as SVG, the 3D model or an image of the view"><svg class="i"><use href="#i-export"/></svg>Export…</button>
+  <button role="menuitem" id="exportShellBtn" title="Save a file: the project, the flat net (A4 PDF), the 3D model (.obj), an image of the view or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export…</button>
   <hr>
   <button role="menuitem" id="paperBtn" title="Sheet size and colours"><svg class="i"><use href="#i-sheet"/></svg>Sheet…<span class="mk" id="sheetLabel"></span></button>
   <button role="menuitem" id="helpBtn"><svg class="i"><use href="#i-help"/></svg>Help</button>
@@ -895,6 +921,8 @@
   <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
   <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide: drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
+  <button type="button" class="glass ws-lift" id="wsSpin" aria-pressed="false" hidden title="Turn the mirror image: drag the green copy to turn it about the face it joins"><svg class="i" aria-hidden="true"><use href="#i-turn"/></svg><span class="sr">Turn the mirror image</span></button>
+  <button type="button" class="glass ws-lift" id="wsPalm" aria-pressed="false" hidden title="Join by touch: tap a face of the solid to move, then a matching face of the solid that stays"><svg class="i palm-off" aria-hidden="true"><use href="#i-facejoin"/></svg><svg class="i palm-on" aria-hidden="true"><use href="#i-palm"/></svg><span class="sr">Join by touch</span></button>
   <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
@@ -1269,46 +1297,25 @@
 <div class="overlay" id="exportDialog" hidden>
   <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <div class="ex-choices" role="radiogroup" aria-label="What to save">
-      <button type="button" role="radio" data-ex="json" aria-checked="true"><svg class="i"><use href="#i-save"/></svg><b>Project</b><span>JSON</span></button>
-      <button type="button" role="radio" data-ex="svg" aria-checked="false"><svg class="i"><use href="#i-net"/></svg><b>Flat net</b><span>SVG</span></button>
-      <button type="button" role="radio" data-ex="model" aria-checked="false"><svg class="i"><use href="#i-solid"/></svg><b>3D model</b><span>GLB or OBJ</span></button>
-      <button type="button" role="radio" data-ex="png" aria-checked="false"><svg class="i"><use href="#i-gallery"/></svg><b>View image</b><span>PNG</span></button>
+    <ul class="ex-list" aria-label="Tap a file to save it">
+      <li><button type="button" class="ex-row" data-ex="json"><svg class="i"><use href="#i-save"/></svg><span class="t"><b>Project</b><small id="exSub-json">Everything, to carry on later</small></span><span class="f">.json</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="pdf"><svg class="i"><use href="#i-net"/></svg><span class="t"><b>Flat net</b><small id="exSub-pdf">Printable pages</small></span><span class="f">A4 PDF</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="obj"><svg class="i"><use href="#i-solid"/></svg><span class="t"><b>3D model</b><small id="exSub-obj">The assembled form, in millimetres</small></span><span class="f">.obj</span></button></li>
+      <li><button type="button" class="ex-row" data-ex="png"><svg class="i"><use href="#i-gallery"/></svg><span class="t"><b>View image</b><small id="exSub-png">The object alone, see-through background</small></span><span class="f">.png</span></button><button type="button" class="ex-side" id="pngScene" aria-pressed="false" title="Include the scene behind the object">With scene</button></li>
+      <li><button type="button" class="ex-row" data-ex="video"><svg class="i"><use href="#i-video"/></svg><span class="t"><b>Timelapse</b><small id="exSub-video">How you built it</small></span><span class="f" id="exFmt-video">.mp4</span></button></li>
+    </ul>
+    <div class="ex-issue" id="netIssue" hidden>
+      <p class="check" id="netCheck" role="status"></p>
+      <div class="actions start" id="netShowRow"><button type="button" id="netShowBtn">Show the face</button></div>
+      <div class="ex-sizes" id="pdfSizes" role="group" aria-label="Smaller sizes that fit" hidden></div>
     </div>
-    <section class="ex-opts" data-for="json">
-      <p class="note">Everything you need to carry on later: objects, folds, cuts and hinges, the layout and your artwork. Open it again with ☰ → Import….</p>
-    </section>
-    <section class="ex-opts" data-for="svg" hidden>
-      <p class="note">Full size in millimetres, from the flat layout: cut lines, mountain and valley folds, and your artwork.</p>
-      <div class="checks">
-        <label><input type="checkbox" id="svgLabels" checked> Matching edge numbers</label>
-        <label><input type="checkbox" id="svgIds"> Panel IDs</label>
-        <label><input type="checkbox" id="svgTabs"> Glue tabs</label>
-      </div>
-      <div class="ex-issue" id="svgIssue" hidden>
-        <p class="check" id="svgCheck" role="status"></p>
-        <div class="actions start"><button type="button" id="svgIssuesBtn">Show on the net</button><button type="button" id="svgUnfoldBtn">Unfold</button></div>
-      </div>
-    </section>
-    <section class="ex-opts" data-for="model" hidden>
-      <div class="ws-seg ex-seg" role="group" aria-label="File type">
-        <button type="button" data-mfmt="glb" aria-pressed="true">GLB</button><button type="button" data-mfmt="obj" aria-pressed="false">OBJ + MTL</button>
-      </div>
-      <div class="checks">
-        <label><input type="radio" name="modelPose" value="assembled" checked> Assembled form</label>
-        <label><input type="radio" name="modelPose" value="current"> Current folded pose</label>
-      </div>
-      <p class="note" id="modelNote"></p>
-    </section>
-    <section class="ex-opts" data-for="png" hidden>
-      <div class="checks">
-        <label><input type="radio" name="pngBg" value="transparent" checked> Object only, transparent</label>
-        <label><input type="radio" name="pngBg" value="scene"> With the scene behind</label>
-      </div>
-      <p class="note">The 3D view as it is now, without the toolbars or highlights.</p>
-    </section>
+    <div class="tl-progress" id="tlProgress" hidden>
+      <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
+      <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
+    </div>
     <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
-    <div class="actions"><button type="button" id="exportClose">Close</button><button type="button" class="primary" id="exportSaveBtn">Save</button></div>
+    <p class="ex-web" id="exWeb" hidden>Open the web app, <a href="https://amalendhusp.github.io/3d-Geometry/" target="_blank" rel="noopener">amalendhusp.github.io/3d-Geometry</a>, to save the .obj: save the Project (.json) here first, then open it there with ☰ → Import….</p>
+    <div class="actions"><button type="button" id="exportClose">Close</button></div>
   </div>
 </div>
 
@@ -1318,7 +1325,7 @@
     <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
       <dt>The screen</dt>
-      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate, Turn while Mirror shows a 3D copy, the palm switch with Cut &amp; Join), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
       <dt>Tools on and off</dt>
       <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
       <dt>Messages</dt>
@@ -1336,19 +1343,23 @@
       <dt>Move, Rotate and the joystick</dt>
       <dd>Move slides what you press. Rotate turns a folded form in any direction (a face within 10° of face down settles flat) and a flat net on the table. With either, the round control below Brush and Fill becomes a joystick with a small dark cap: tap an object to select it, then drag the cap up to lift it, down to lower it, or sideways to slide it across the table. The further you push, the faster it goes, up to a gentle top speed, so a small push makes a fine adjustment. Let go and the cap springs back and the object stops at once. It never goes below the table or through another form. Each drag of the model, and each joystick gesture, is one Undo step. (Keyboard: focus the joystick and hold an arrow key.)</dd>
       <dt>Cut &amp; Join</dt>
-      <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to detach it, and drag it to a matching face to join it face to face (green joins; red says what is in the way).</dd>
+      <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to split it off (the faces where they met come back, one on each solid, so each unfolds to a complete net), and drag it to a matching face to join it face to face (green joins; red says what is in the way). <em>Join by touch:</em> tap the round control at the bottom of the left toolbar; it shows a palm while it is on. Tap a face of the solid to move (outlined in saffron), then a matching face of the solid that stays: a green copy of the first solid shows where it joins, the two faces flush with their edges matched, and the face it joins is outlined. Drag the green copy to turn it about the centre of that face; it settles where the faces match again (quarter turns for a square). Red means something is in the way (Info names the face), and turning it back to a free position makes it green. Tap the green copy to join them (one Undo step); tap empty space to cancel, and the solid stays where it was. Either way the selection clears and the palm turns off. If the faces do not match, Info says how they differ. The two faces that meet go inside the joined object, so its net leaves both out.</dd>
       <dt>Mirror</dt>
-      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel.</dd>
+      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel. On a 3D form, the round Turn control below Brush and Fill lets you turn the copy first: with Turn on, drag the copy to turn it about the face it joins. It stays flush and settles where the faces match (every 90° for a square face); red means it would pass through the model, so turn it on to a green position, then tap it.</dd>
       <dt>Brush and Fill</dt>
       <dd>Brush draws tapered strokes on the face you start on; Fill fills a closed outline, or the face itself. Each keeps its own colour and opacity. While one is on, the round control shows its colour: tap it to open the colour picker (swatches, Hue and Shade sliders for any colour, and Opacity), or drag it up or down to set the opacity. A tap outside the picker or Esc closes it, keeps the colour and paints nothing. Below 100%, a fill makes the paper see-through. Each stroke or fill is one Undo step, and artwork stays on its face through folding and in exports.</dd>
       <dt>Preview</dt>
-      <dd>The ghost at the top right turns Preview on and off; its small tag says what it shows (3D, 2D, or 2D·3D for both). Preview shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Tapping the ghost keeps Edit, Fold or Delete on. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
+      <dd>The ghost at the top right turns Preview on and off; its small tag says what it shows (3D, 2D, or 2D·3D for both). Preview shows each object's counterpart beside it: a flat net shows the 3D form it folds into, and a closed form shows its net. Both are the same translucent blue whatever the original is painted, at actual size, with their edges drawn. Drag a preview to put it anywhere: only the object you press moves (all its pieces together, at the same scale and turn), the other previews and the models stay where they are, and previews may overlap. The one under your finger stays with it for the whole drag, even across another, and the one moved last is on top. Tap a face on a model or on its preview and it lights up on both, which shows which preview belongs to which object. A face, edge or hinge you select lights up on the model and the preview, and Info's <em>Show face tags</em> labels the faces on both. Tapping the ghost keeps Edit, Fold or Delete on. Move, Rotate, Cut &amp; Join, Mirror, the top bar and Undo or Redo turn Preview off; it stays off until you turn it on again.</dd>
       <dt>Info and Error</dt>
       <dd>Info always opens at the top, on the geometry of the selection (or the whole workspace): objects, faces, edges, vertices and symmetry. Below are <em>Show face tags</em>, the optional activity (<em>Make another net for this cube</em>), <em>Details</em> and the <em>Latest action</em> line. A tap outside closes it. Error lists the layout issues (folds left, overlaps, warped panels); tap one to highlight it.</dd>
       <dt>Unfold, Refold, Arrange, Alternate</dt>
       <dd>Unfold (2D) lays every object flat as its net, and Refold (3D) folds every net that can close back into its form. Arrange tidies the table (flat nets side by side, folded forms set down and moved apart) and fits everything in view. Alternate offers other valid nets for the selected object; Accept keeps one, and Undo returns to yours.</dd>
       <dt>Projects and Export</dt>
-      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) offers four files: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (.svg, full size in millimetres with cut and fold lines and your artwork), <em>3D model</em> (GLB in metres, or OBJ + MTL in millimetres in one .zip) and <em>View image</em> (.png, the object alone or with the scene). Choose one to see its options. A net is drawn only when everything is flat: if something is folded or the form is closed, Export says why and offers Unfold or Show on the net. In the Claude app, the app asks you to confirm each file, and a GLB model comes inside a .zip.</dd>
+      <dd>Save keeps the project in this browser and Open lists your saved projects. Import reads a project (.json) or an object (.obj, .glb). Export (☰ → Export…) is one short list, and a tap on a row saves that file at once: <em>Project</em> (.json, to carry on later), <em>Flat net</em> (an A4 PDF, below), <em>3D model</em> (one .obj file in millimetres, the assembled form), <em>View image</em> (.png, the object alone, or with the scene when <em>With scene</em> beside it is on) and <em>Timelapse</em> (an .mp4 video of how you built it, below). Each row says what it will save, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .json, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj files, so Export then shows a link to the web app, where the project (saved here as .json, then imported there) exports its .obj.</dd>
+      <dt>Printable nets</dt>
+      <dd>One tap on Export → Flat net saves an A4 PDF of the net. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The shortest face edge is 30 mm (glue tabs not counted), at one scale on every page. Every face stays whole; a net too large for a page is split only along fold lines, and pieces are packed and turned inside the margins. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. If a face is too large for A4 at 30 mm, Export names it first (<em>Show the face</em> highlights it) and then offers smaller sizes that fit, each saving at once. Print at Actual size / 100% (not “Fit to page”) and check that the line on each page measures 50 mm. If something cannot be cut from flat paper (a warped face, say), Export names it and <em>Show the face</em> highlights it.</dd>
+      <dt>Timelapse</dt>
+      <dd>Export → Timelapse makes a video of how you built the model: placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. The copies drawn while you decide are in it too, when they appeared: the blue Preview as you showed, moved and hid it, the green Mirror copy as it turned (red where it was in the way) until you placed or cancelled it, and the copy of a solid you were joining. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Saving can take a little while; Stop cancels it and the model stays as it is. Tapping Timelapse again before anything changes saves the same video once more.</dd>
       <dt>AR and VR</dt>
       <dd>AR shows the model in your room on a device that supports it. In VR, grab the yellow bar at the table's front edge to move, raise or lower the table and the round knobs to turn it; the control panel on your left has the same tools. Point and hold the trigger, or pinch with tracked hands, to use them.</dd>
     </dl>

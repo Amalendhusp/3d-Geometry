@@ -318,27 +318,8 @@ W.previewBuild = function (items) {
     const red = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: '#ff5a4a', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, roughness: 0.7 }));
     red.raycast = () => {}; red.renderOrder = 5; red.userData.ui = true; g.add(red);
   }
-  // Which object each preview is: its number (as in Info), above it.
-  const seenK = new Set();
-  for (const it of items) {
-    if (seenK.has(it.k)) continue;
-    seenK.add(it.k);
-    const mine = items.filter((x) => x.k === it.k);
-    const bb = new THREE.Box3();
-    for (const m of mine) for (const w of m.polys) for (const v of w) bb.expandByPoint(v);
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 64;
-    const cx = c.getContext('2d');
-    cx.fillStyle = 'rgba(30,60,110,0.85)';
-    cx.beginPath(); cx.roundRect(4, 4, 248, 56, 26); cx.fill();
-    cx.fillStyle = '#fff'; cx.font = '700 34px system-ui, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-    cx.fillText(it.scale < 0.995 ? `Object ${it.k + 1} · ${Math.round(it.scale * 100)}%` : `Object ${it.k + 1}`, 128, 34);
-    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
-    spr.position.set((bb.min.x + bb.max.x) / 2, bb.max.y + this.edgeLen * 0.35, (bb.min.z + bb.max.z) / 2);
-    spr.scale.set(this.edgeLen * 1.6, this.edgeLen * 0.4, 1);
-    spr.renderOrder = 8; spr.raycast = () => {}; spr.userData.ui = true;
-    g.add(spr);
-  }
+  // (No floating "Object N" labels since 0.19: tapping a face of a model or
+  // of its preview lights it on both, which shows which belong together.)
   if (this.artDrawGhost) this.artDrawGhost(g, items);
   g.raycast = () => {};
   this.shellGroup.add(g);

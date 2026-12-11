@@ -1,8 +1,11 @@
 // Linked previews, part two.
-//  - The 2D net (Solid) and 3D form (Shape) previews can each be dragged to
-//    another place on the table (one finger on the preview); each keeps its
-//    own place.
-//  - Their labels sit beside them (behind their far edge), off the faces.
+//  - Each object's preview can be dragged to another place on the table (one
+//    finger on it): only that object's preview moves, all its pieces
+//    together, at the same scale and turned the same way; the other previews
+//    and the models stay where they are. Its flat net and its folded form
+//    each keep their own place. Previews may overlap.
+//  - No labels float over the previews: a face tapped on either side lights
+//    on both (below), which shows which preview belongs to which object.
 //  - A face tapped on the model lights up on its preview, and a face tapped
 //    on a preview lights up on the model (both stay lit until another tap).
 //  - Solid Modify shows the net by itself and keeps it up to date while you
@@ -26,17 +29,31 @@ const $ = (s) => document.querySelector(s);
 // ------------------------------------------------------------ placement
 
 // Which previews are up: '2d' (flat nets), '3d' (folded forms; a form that
-// is moving counts as one) or both ('2d+3d'). Each such set keeps its own
-// place, so a flat net and a folded form can each be dragged where you like.
+// is moving counts as one) or both ('2d+3d'). When this changes, the
+// previews that were not moved by hand are laid out afresh.
 W.pvKindKey = function (items) {
   const ks = new Set();
   for (const it of items || []) ks.add(it.kind === '2d' ? '2d' : '3d');
   return ks.size ? [...ks].sort().join('+') : this.previewKindNow();
 };
-W.pvOffsetFor = function (kind = this.pvKindCur || this.previewKindNow()) {
-  if (!this.pvOffset) this.pvOffset = {};
-  if (!this.pvOffset[kind]) this.pvOffset[kind] = new THREE.Vector3();
-  return this.pvOffset[kind];
+
+// Each object's preview has its own place: an offset per object and per
+// kind of preview ('2d' net or '3d' form). An object is named by its oldest
+// face, so its preview keeps its place while faces are added to it. A zero
+// offset: where the layout puts it.
+const age = (id) => { const [a, b] = String(id).split(':').map(Number); return (a || 0) * 1000 + (b || 0); };
+W.pvObjKey = function (ids) {
+  let best = null;
+  for (const id of ids || []) if (best === null || age(id) < age(best) || (age(id) === age(best) && String(id) < String(best))) best = id;
+  return String(best);
+};
+const kindClass = (kind) => (kind === '2d' ? '2d' : '3d');
+W.pvGroupKey = function (it) { return `${it.obj}|${it.kc || kindClass(it.kind)}`; };
+W.pvOffsetFor = function (key) {
+  if (!this.pvOffsets) this.pvOffsets = new Map();
+  let v = this.pvOffsets.get(key);
+  if (!v) { v = new THREE.Vector3(); this.pvOffsets.set(key, v); }
+  return v;
 };
 
 // While Alternate is browsing an object, its preview is that net.
@@ -80,48 +97,50 @@ W.pvAltPolys = function (r, i) {
   return sub.panels.map((p) => ({ id: p.id, verts: sub.worldPoly(p).map((v) => v.applyQuaternion(q)) }));
 };
 
-// The user's offset applies to every preview item (and so to everything
-// derived from them: bounds, linked highlights, artwork).
+// Each preview item knows its object (obj) and kind (kc). A preview moved by
+// hand sits at the same place relative to the model (not to the table, whose
+// size itself follows the previews): its corner at the model's right-hand
+// far corner, plus the offset its drag gave it. Only its own items move (an
+// object's net may be several pieces: they move together).
 const layout0 = W.previewLayout;
 W.previewLayout = function () {
   const L = layout0.call(this);
   this.pvKindCur = this.pvKindKey(L.items);
-  const off = this.pvOffsetFor(this.pvKindCur);
-  if (off.lengthSq() > 0 && L.items.length) {
-    // A preview that was moved sits at the same place relative to the model
-    // (not to the table, whose size itself follows the preview): its corner
-    // at the model's right-hand far corner, plus the offset given by the drag.
-    const mb = new THREE.Box3();
-    for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
+  const groups = new Map();
+  for (const it of L.items) {
+    const row = L.report && L.report[it.k];
+    it.obj = this.pvObjKey(row && row.ids ? row.ids : it.ids);
+    it.kc = kindClass(it.kind);
+    const key = this.pvGroupKey(it);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(it);
+  }
+  // (offsets of objects that are gone are forgotten)
+  if (this.pvOffsets) {
+    const objs = new Set((L.report || []).map((r) => this.pvObjKey(r.ids)));
+    for (const key of [...this.pvOffsets.keys()]) if (!objs.has(key.slice(0, key.lastIndexOf('|')))) this.pvOffsets.delete(key);
+  }
+  let anchor = null;
+  for (const [key, its] of groups) {
+    const off = this.pvOffsets && this.pvOffsets.get(key);
+    if (!off || off.lengthSq() === 0) continue;
+    if (!anchor) {
+      const mb = new THREE.Box3();
+      for (const p of this.shell.panels) for (const v of this.shell.worldPoly(p)) mb.expandByPoint(v);
+      anchor = mb.isEmpty() ? new THREE.Vector3() : new THREE.Vector3(mb.max.x + this.edgeLen * 0.5, 0, mb.min.z);
+    }
     const ib = new THREE.Box3();
-    for (const it of L.items) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
-    const anchor = mb.isEmpty() ? new THREE.Vector3() : new THREE.Vector3(mb.max.x + this.edgeLen * 0.5, 0, mb.min.z);
-    const d = anchor.add(off).sub(new THREE.Vector3(ib.min.x, 0, ib.min.z));
-    for (const it of L.items) for (const w of it.polys) for (const v of w) { v.x += d.x; v.z += d.z; }
+    for (const it of its) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
+    const d = anchor.clone().add(off).sub(new THREE.Vector3(ib.min.x, 0, ib.min.z));
+    for (const it of its) { it.placed = true; for (const w of it.polys) for (const v of w) { v.x += d.x; v.z += d.z; } }
   }
   return L;
 };
 
-// Labels beside the preview (behind its far edge), never over its faces.
 const build0 = W.previewBuild;
 W.previewBuild = function (items) {
   build0.call(this, items);
-  const g = this.pvGroup;
-  if (!g) return;
-  const order = [];
-  for (const it of items) if (!order.includes(it.k)) order.push(it.k);
-  const sprites = g.children.filter((o) => o.isSprite);
-  sprites.forEach((spr, i) => {
-    const k = order[i];
-    const bb = new THREE.Box3();
-    for (const it of items) if (it.k === k) for (const w of it.polys) for (const v of w) bb.expandByPoint(v);
-    if (bb.isEmpty()) return;
-    spr.position.set((bb.min.x + bb.max.x) / 2, this.edgeLen * 0.02, bb.min.z - this.edgeLen * 0.32);
-    spr.scale.set(this.edgeLen * 1.3, this.edgeLen * 0.325, 1);
-    spr.userData.k = k;
-  });
-  this.pvLabelSprites = sprites;
-  this.pvDrawFaceLink();
+  if (this.pvGroup) this.pvDrawFaceLink();
 };
 
 // ---------------------------------------------------------------- picking
@@ -134,12 +153,15 @@ W.pvPick = function (ray) {
   const R = new THREE.Ray(o, d);
   let best = null;
   const hit = new THREE.Vector3();
+  // (where two previews lie together, the one moved last is on top)
+  const eps = this.edgeLen * 1e-4;
+  const top = (it) => (this.pvLastDragged && it.obj !== undefined && this.pvGroupKey(it) === this.pvLastDragged ? 1 : 0);
   for (const it of this.pvItems) {
     it.polys.forEach((w, j) => {
       for (let i = 1; i < w.length - 1; i++) {
         if (!R.intersectTriangle(w[0], w[i], w[i + 1], false, hit)) continue;
         const t = hit.distanceTo(o);
-        if (!best || t < best.t) best = { item: it, j, id: it.ids && it.ids[j], k: it.k, point: hit.clone(), t };
+        if (!best || t < best.t - eps || (t <= best.t + eps && top(it) > top(best.item))) best = { item: it, j, id: it.ids && it.ids[j], k: it.k, point: hit.clone(), t };
       }
     });
   }
@@ -241,24 +263,30 @@ T.down = function (ptr, override) {
   return down0.call(this, ptr, override);
 };
 
+// Dragging moves the preview pressed, and only it: the object's whole
+// preview (all the pieces of its net), held under the finger for the whole
+// drag, even where it passes over another preview.
 // opts.tap(q): what a press that never moved does (by default, light the face).
 T.beginPreviewDrag = function (ptr, pv, opts = {}) {
   const ws = this.ws;
-  const kind = ws.pvKindKey(ws.pvItems);
-  ws.pvKindCur = kind;
-  const off = ws.pvOffsetFor(kind);
-  const word = (pv.item && pv.item.kind ? pv.item.kind : kind) === '2d' ? 'Net' : 'Form';
-  const size0 = (() => { const b = new THREE.Box3(); for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) b.expandByPoint(v); return b.getSize(new THREE.Vector3()); })();
+  const it0 = pv.item;
+  if (!it0 || it0.obj === undefined) return null;
+  const key = ws.pvGroupKey(it0);
+  const mine = ws.pvItems.filter((it) => ws.pvGroupKey(it) === key);
+  const off = ws.pvOffsetFor(key);
+  const word = it0.kind === '2d' ? 'Net' : 'Form';
+  const box = new THREE.Box3();
+  for (const it of mine) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
+  const size0 = box.getSize(new THREE.Vector3());
   const mb = new THREE.Box3();
   for (const p of ws.shell.panels) for (const v of ws.shell.worldPoly(p)) mb.expandByPoint(v);
-  // In the model-relative terms used above: where the preview is now.
+  // In the model-relative terms used above: where this preview is now.
   if (off.lengthSq() === 0) {
-    const ib = new THREE.Box3();
-    for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) ib.expandByPoint(v);
-    if (!mb.isEmpty() && !ib.isEmpty()) off.set(ib.min.x - (mb.max.x + ws.edgeLen * 0.5), 0, ib.min.z - mb.min.z);
+    if (!mb.isEmpty() && !box.isEmpty()) off.set(box.min.x - (mb.max.x + ws.edgeLen * 0.5), 0, box.min.z - mb.min.z);
     if (off.lengthSq() === 0) off.set(1e-6, 0, 0);
     // (the preview as drawn is at this offset: a drag moves it from there)
-    ws.pvPrevOffV = off.clone(); ws.pvPrevOff = off.toArray().join(','); ws.pvPrevKey = kind;
+    if (!ws.pvPrevOffs) ws.pvPrevOffs = new Map();
+    ws.pvPrevOffs.set(key, off.clone());
   }
   const off0 = off.clone();
   // (the point you hold stays under your finger: it slides on a level plane at its height)
@@ -269,8 +297,6 @@ T.beginPreviewDrag = function (ptr, pv, opts = {}) {
   const limit = Math.max(0.004, ws.edgeLen * 0.06);
   // The preview may go anywhere near the model: the table and the mat grow
   // to hold it (it is kept within reach, so it never wanders off).
-  const box = new THREE.Box3();
-  for (const it of ws.pvItems) for (const w of it.polys) for (const v of w) box.expandByPoint(v);
   const c0 = box.getCenter(new THREE.Vector3()).sub(off0);   // the centre is (model anchor + offset + half size)
   const reach = Math.max(0.6, ws.edgeLen * 4);
   const T0 = mb.isEmpty() ? null : { minX: mb.min.x - reach - size0.x / 2, maxX: mb.max.x + reach + size0.x / 2, minZ: mb.min.z - reach - size0.z / 2, maxZ: mb.max.z + reach + size0.z / 2 };
@@ -285,16 +311,15 @@ T.beginPreviewDrag = function (ptr, pv, opts = {}) {
       const next = off0.clone().add(d);
       if (T0) { const c = c0.clone().add(next); next.x += THREE.MathUtils.clamp(c.x, T0.minX, T0.maxX) - c.x; next.z += THREE.MathUtils.clamp(c.z, T0.minZ, T0.maxZ) - c.z; }
       off.copy(next);
+      ws.pvLastDragged = key;
       apply();
-      ws.setTag(`${word} preview · moving`, ws.shellGroup.localToWorld(c0.clone().add(off).add(new THREE.Vector3(0, ws.edgeLen * 0.4, 0))));
     },
     end: (q) => {
-      ws.hideTag();
       if (!moved) { if (opts.tap) opts.tap(q); else ws.pvTapped(pv); return; }
-      ws.app.toast(`${word} preview moved; it stays there while you work (it is read-only).`, 2500);
+      ws.app.toast(`${word} preview moved (only this object's; the others stay where they are). It stays there while you work.`, 2500);
       ws.app.notify?.();
     },
-    cancel: () => { ws.hideTag(); off.copy(off0); apply(); },
+    cancel: () => { off.copy(off0); apply(); },
     // (an offset set at the start but never moved stays: it reproduces the same place)
   };
 };

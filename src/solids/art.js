@@ -435,6 +435,24 @@ W.artTextureFor = function (id, a, opts = {}) {
   return t;
 };
 
+// A face's artwork painted onto a canvas of its own, for a frame recorded
+// earlier (the timelapse replays faces that may no longer exist).
+W.artCanvasOf = function (a, fr) {
+  const { wpx, hpx, VP } = texSize(fr);
+  const cv = document.createElement('canvas');
+  cv.width = wpx; cv.height = hpx;
+  const cx = cv.getContext('2d');
+  const sc = VP[0], sy = -VP[3];
+  cx.save();
+  cx.beginPath();
+  fr.uv.forEach(([u, v], i) => (i ? cx.lineTo((u - fr.u0) * sc, (fr.v1 - v) * sy) : cx.moveTo((u - fr.u0) * sc, (fr.v1 - v) * sy)));
+  cx.closePath();
+  cx.clip();
+  this.artPaint(cx, a, fr, VP);
+  cx.restore();
+  return cv;
+};
+
 // Overlay meshes for a face polygon (given in the coordinates of `pos`),
 // textured by the face's own frame: one for each side.
 W.artOverlay = function (fr, pos, normal, tex, eps, opacity = 1) {
@@ -829,6 +847,7 @@ W.artCount = function () { let n = 0; for (const a of this.comp.art.values()) if
 // background (colour, opacity), its filled regions (an image of each, with
 // the rest points of its corner pixel and the pixel steps along i and j), and
 // its strokes (Pen: points along the line; Brush: the outline of the mark).
+// A region also carries its mask (m: run lengths) for a PDF stencil.
 W.artForExport = function (P) {
   const a = this.comp.art.get(P.id);
   if (this.artEmpty(a)) return null;
@@ -850,7 +869,7 @@ W.artForExport = function (P) {
   const regions = (a.g || []).map((g) => {
     const M = mul(VL, g.T);
     const img = maskCanvas(g);
-    return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
+    return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, m: g.m, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
   });
   return { fill: a.f || null, fillO: a.fo ?? 1, regions, strokes };
 };

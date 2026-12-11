@@ -169,6 +169,8 @@ export class WorkspaceUI {
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
+    on('#wsSpin', () => ws.setMirrorSpin?.(!ws.mirrorSpin));
+    on('#wsPalm', () => ws.setPalm?.(!ws.palmOn));
     this.initInk();
     this.initJoy();
     on('#wsUndo', () => app.actions.undo());
@@ -731,6 +733,8 @@ export class WorkspaceUI {
     }
     this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
+    { const sb = $('#wsSpin'); const ok = !!ws.mirrorSpinApplies?.(); sb.hidden = !ok; sb.setAttribute('aria-pressed', String(ok && !!ws.mirrorSpin)); }
+    { const pb = $('#wsPalm'); const ok = !!ws.palmApplies?.(); pb.hidden = !ok; pb.setAttribute('aria-pressed', String(!!ws.palmOn)); pb.title = ws.palmOn ? 'Join by touch is on: tap a face of the solid to move, then a matching face of the solid that stays (tap to turn it off)' : 'Join by touch: tap a face of the solid to move, then a matching face of the solid that stays'; }
     { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
