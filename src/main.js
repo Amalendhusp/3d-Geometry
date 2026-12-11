@@ -50,6 +50,7 @@ import './solids/tlvideo.js';
 import './solids/mirrorturn.js';
 import './solids/palmjoin.js';
 import './solids/facectl.js';
+import './solids/split.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
