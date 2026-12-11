@@ -4,11 +4,89 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Paper Fold Studio</title>
+<meta name="pfs-build" content="0.20.0-preview.1">
+<script>
+/* Start-up (before the first paint): only the loading screen shows until
+   the scene is ready (main.js calls __pfsBoot.done()). If the scripts do
+   not load or the app cannot start, the screen says so and offers Retry,
+   which fetches the scripts afresh and loads the page again. Scripts from
+   another version than this page (a tab reopened from the browser's
+   cache) are refreshed the same way, once. Saved projects stay in the
+   browser throughout. */
+(function () {
+  var d = document.documentElement;
+  d.classList.add('booting');
+  var B = window.__pfsBoot = { state: 'loading', t0: Date.now(), log: [] };
+  var $ = function (id) { return document.getElementById(id); };
+  var say = function (msg, retry) {
+    B.msg = msg;
+    var m = $('bootMsg'), r = $('bootRetry'), sc = $('bootScreen');
+    if (m) m.textContent = msg;
+    if (r) r.hidden = !retry;
+    if (sc) sc.setAttribute('data-state', B.state);
+  };
+  B.done = function () {
+    if (B.state === 'done') return;
+    B.state = 'done';
+    clearTimeout(B.slowT); clearTimeout(B.stuckT);
+    d.classList.remove('booting');
+    d.classList.add('booted');
+    var sc = $('bootScreen');
+    if (sc) { sc.setAttribute('data-state', 'done'); setTimeout(function () { sc.hidden = true; }, 450); }
+  };
+  // Once per visit, an automatic refresh first (it mends a page and
+  // scripts from different versions); after that, Retry.
+  var once = function (k) {
+    try { if (sessionStorage.getItem(k)) return false; sessionStorage.setItem(k, '1'); return true; } catch (e) { return false; }
+  };
+  B.fail = function (why, err) {
+    if (B.state !== 'loading') return;
+    B.why = why;
+    B.err = String((err && (err.stack || err.message)) || err || '');
+    B.log.push(why + ': ' + B.err.slice(0, 200));
+    clearTimeout(B.slowT); clearTimeout(B.stuckT);
+    if (once('pfs.boot.update')) { B.retry('update'); return; }
+    B.state = 'failed';
+    say(why === 'load' ? 'Paper Fold Studio could not load: part of it did not arrive. Check the connection, then tap Retry.' : 'Paper Fold Studio could not start. Tap Retry to load it again. Your saved projects are kept.', true);
+    var r = $('bootRetry'); if (r) try { r.focus(); } catch (e) { /* ignore */ }
+  };
+  B.retry = function (reason) {
+    B.state = 'retrying';
+    say(reason === 'update' ? 'Updating to the latest version…' : 'Loading again…', false);
+    var urls = [location.href.split('#')[0]];
+    try {
+      performance.getEntriesByType('resource').forEach(function (e) {
+        if (e.name.indexOf(location.origin) === 0 && /\.(js|json|css)(\?|$)/.test(e.name) && urls.indexOf(e.name) < 0) urls.push(e.name);
+      });
+    } catch (e) { /* ignore */ }
+    var all = Promise.all(urls.map(function (u) { return fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(function () {}); }));
+    Promise.race([all, new Promise(function (res) { setTimeout(res, 8000); })]).then(function () { location.reload(); });
+  };
+  B.slowT = setTimeout(function () { if (B.state === 'loading') say('Still loading… on a slow connection this can take a little while.', false); }, 8000);
+  B.stuckT = setTimeout(function () { if (B.state === 'loading') say('Still loading. If nothing happens, tap Retry.', true); }, 30000);
+  // A script that did not arrive, or an error while starting.
+  window.addEventListener('error', function (e) {
+    if (B.state !== 'loading') return;
+    var t = e.target;
+    if (t && t !== window && t.tagName) { if (t.tagName === 'SCRIPT') B.fail('load', t.src); return; }
+    B.fail('start', e.error || e.message);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { if (B.state === 'loading' && !window.__pfsJS) B.fail('load', e.reason); });
+  // Scripts from an earlier version never call done(): update them once,
+  // or else show what they built.
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      if (B.state !== 'loading' || window.__pfsJS || !window.app) return;
+      if (once('pfs.boot.update')) B.retry('update'); else B.done();
+    }, 3000);
+  });
+})();
+</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Paint a sheet of paper, draw crease lines and fold it in WebXR with hands, controllers or touch.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
 <style>
   /* Layout: full-bleed 3D table, ink-coloured control bars float over it (top: sheet + session, bottom: tool dock). */
   :root {
@@ -27,6 +105,30 @@
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
+  /* Start-up: nothing but the loading screen until the scene is ready. */
+  html.booting body > :not(#bootScreen) { visibility: hidden !important; }
+  html.booting body { overflow: hidden; }
+  #bootScreen {
+    position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px;
+    background: var(--scene, #e4e0d6); color: #2a2c3c; text-align: center;
+    font-family: "Zen Kaku Gothic New", system-ui, -apple-system, "Segoe UI", sans-serif;
+    transition: opacity 0.35s ease;
+  }
+  #bootScreen[data-state="done"] { opacity: 0; pointer-events: none; }
+  #bootScreen[hidden] { display: none; }
+  #bootScreen .boot-in { display: grid; justify-items: center; gap: 14px; max-width: 320px; }
+  #bootScreen svg { width: 64px; height: 64px; }
+  #bootScreen h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.01em; }
+  #bootScreen .boot-bar { width: 140px; height: 3px; border-radius: 2px; background: rgba(42, 44, 60, 0.12); overflow: hidden; }
+  #bootScreen .boot-bar i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #f0b44c; animation: bootSlide 1.1s ease-in-out infinite; }
+  #bootScreen[data-state="failed"] .boot-bar { visibility: hidden; }
+  #bootScreen p { margin: 0; min-height: 2.6em; font-size: 14px; line-height: 1.35; color: #55586a; }
+  #bootRetry { min-height: 44px; padding: 0 22px; border: 0; border-radius: 12px; background: #181c38; color: #f6f3ea; font: inherit; font-weight: 700; cursor: pointer; }
+  #bootRetry[hidden] { display: none; }
+  @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  @media (prefers-reduced-motion: reduce) { #bootScreen .boot-bar i { animation: none; width: 100%; opacity: 0.6; } #bootScreen { transition: none; } }
+  /* The workspace's own bars belong to the workspace only. */
+  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors) { display: none !important; }
   body {
     background: var(--scene);
     color: var(--washi);
@@ -751,6 +853,15 @@
 </script>
 </head>
 <body>
+<div id="bootScreen" role="status" aria-live="polite" data-state="loading">
+  <div class="boot-in">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 46 32 10v36Z" fill="#fbf6ea" stroke="#2a2c3c" stroke-width="2.4" stroke-linejoin="round"/><path d="M32 10 56 40l-24 14Z" fill="#ecd7ad" stroke="#2a2c3c" stroke-width="2.4" stroke-linejoin="round"/><path d="M32 12v40" stroke="#d8452f" stroke-width="2" stroke-dasharray="4.5 3.5"/></svg>
+    <h1>Paper Fold Studio</h1>
+    <div class="boot-bar" aria-hidden="true"><i></i></div>
+    <p id="bootMsg">Loading…</p>
+    <button type="button" id="bootRetry" hidden onclick="window.__pfsBoot &amp;&amp; window.__pfsBoot.retry('retry')">Retry</button>
+  </div>
+</div>
 <div id="stage"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
