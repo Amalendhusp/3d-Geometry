@@ -234,12 +234,13 @@ W.mirrorClear = function () {
   if (this.blockPanels && this.mirrorBlock) { this.blockPanels = null; this.mirrorBlock = false; this.refreshStyles?.(); }
 };
 
-W.mirrorShow = function (plan) {
+W.mirrorShow = function (plan, { quiet = false } = {}) {
   this.mirrorClear();
   this.mirrorPlan = plan;
   const g = new THREE.Group();
   g.userData.ui = true;
-  const col = plan.bad ? '#ff5a4a' : '#3fcf6a';
+  // (red where it is blocked; pale while it is turned between matching positions)
+  const col = plan.blocker || (plan.bad && !plan.unseated) ? '#ff5a4a' : plan.unseated ? '#b9ecc6' : '#3fcf6a';
   const pos = [], idx = [], line = [];
   let n = 0;
   for (const f of plan.faces) {
@@ -290,6 +291,7 @@ W.mirrorShow = function (plan) {
   if (plan.blocker) { this.blockPanels = new Set([plan.blocker]); this.mirrorBlock = true; this.refreshStyles(); }
   const what = plan.kind === 'shape' ? `Mirror ${plan.comp.length} face${plan.comp.length === 1 ? '' : 's'} across the orange edge of P${plan.P.no}` : `Mirror across face P${plan.P.no}`;
   this.mirrorMsg = plan.bad ? `Does not fit: ${plan.bad}.` : `${what}?`;
+  if (quiet) return;
   this.app.toast(plan.bad
     ? `Does not fit: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or tap empty space to cancel.`
     : `${what} (green preview${plan.lift ? `, shown where it will be: the form and its mirror image rise ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}). Tap the green image to add it; tap empty space to cancel.`, 8000);

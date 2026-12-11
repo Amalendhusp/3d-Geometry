@@ -524,6 +524,11 @@
   .ws-lift { width: 52px; height: 52px; min-width: 52px; border-radius: 50%; padding: 0; align-self: center; font-size: 26px; line-height: 1; font-weight: 700; display: grid; place-items: center; color: var(--washi); }
   .ws-lift[hidden] { display: none; }
   .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  .ws-lift .i { width: 26px; height: 26px; }
+  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] .i { filter: none; }
+  #wsPalm .palm-on, #wsPalm[aria-pressed="true"] .palm-off { display: none; }
+  #wsPalm[aria-pressed="true"] .palm-on { display: block; }
   /* The joystick: a small dark thumb cap in the middle of the round control; drag it, and it springs back on release. */
   .ws-joy { position: relative; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
   .ws-joy .joy-ring { position: absolute; inset: 9px; border-radius: 50%; border: 1px dashed rgba(250, 248, 240, 0.3); pointer-events: none; }
@@ -741,6 +746,8 @@
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z"/><path d="M4.5 9a8 8 0 0 1 13.6-3.4L20 7.5"/><path d="M20 4v3.5h-3.5"/><path d="M19.5 15a8 8 0 0 1-13.6 3.4L4 16.5"/><path d="M4 20v-3.5h3.5"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4v4h4"/></symbol>
   <symbol id="i-turn" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></symbol>
+  <symbol id="i-palm" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 12v-1.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1.2a6.5 6.5 0 0 1-5.2-2.6L3.4 15.6a1.6 1.6 0 0 1 2.5-2L8 15.6V13"/></symbol>
+  <symbol id="i-facejoin" viewBox="0 0 24 24"><path d="M2.5 7.5h6v9h-6zM15.5 7.5h6v9h-6z"/><path d="M9.5 12h4.5M11.8 9.8 14 12l-2.2 2.2"/></symbol>
   <symbol id="i-tip" viewBox="0 0 24 24"><path d="M12 19a7 7 0 1 1 5-2.1"/><path d="M20 19h-4v-4"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></symbol>
   <symbol id="i-labels" viewBox="0 0 24 24"><path d="m9 6-6 6 6 6M15 6l6 6-6 6"/></symbol>
@@ -914,6 +921,8 @@
   <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
   <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide: drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
+  <button type="button" class="glass ws-lift" id="wsSpin" aria-pressed="false" hidden title="Turn the mirror image: drag the green copy to turn it about the face it joins"><svg class="i" aria-hidden="true"><use href="#i-turn"/></svg><span class="sr">Turn the mirror image</span></button>
+  <button type="button" class="glass ws-lift" id="wsPalm" aria-pressed="false" hidden title="Join by touch: tap a face of the solid to move, then a matching face of the solid that stays"><svg class="i palm-off" aria-hidden="true"><use href="#i-facejoin"/></svg><svg class="i palm-on" aria-hidden="true"><use href="#i-palm"/></svg><span class="sr">Join by touch</span></button>
   <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
@@ -1316,7 +1325,7 @@
     <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
       <dt>The screen</dt>
-      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dd>☰ (top left): New, Open, Save, Save As, Export, Import, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: Unfold (2D) and Refold (3D), Arrange and Alternate. Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them (the colour while drawing, the joystick with Move or Rotate, Turn while Mirror shows a 3D copy, the palm switch with Cut &amp; Join), and Undo and Redo at the bottom. Right: Edit, Fold and Delete, then Move, Rotate, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
       <dt>Tools on and off</dt>
       <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, Arrange, Alternate, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
       <dt>Messages</dt>
@@ -1336,7 +1345,7 @@
       <dt>Cut &amp; Join</dt>
       <dd>On a flat net, pull a panel away from a hinge to cut that edge, or drag a piece to a matching free edge to join it. In 3D, drag a solid away from the others to detach it, and drag it to a matching face to join it face to face (green joins; red says what is in the way).</dd>
       <dt>Mirror</dt>
-      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel.</dd>
+      <dd>Tap a free edge of a flat net, or a face of a closed 3D form. The mirror image shows in green (or red when it is blocked); tap the green image to add it, or empty space to cancel. On a 3D form, the round Turn control below Brush and Fill lets you turn the copy first: with Turn on, drag the copy to turn it about the face it joins. It stays flush and settles where the faces match (every 90° for a square face); red means it would pass through the model, so turn it on to a green position, then tap it.</dd>
       <dt>Brush and Fill</dt>
       <dd>Brush draws tapered strokes on the face you start on; Fill fills a closed outline, or the face itself. Each keeps its own colour and opacity. While one is on, the round control shows its colour: tap it to open the colour picker (swatches, Hue and Shade sliders for any colour, and Opacity), or drag it up or down to set the opacity. A tap outside the picker or Esc closes it, keeps the colour and paints nothing. Below 100%, a fill makes the paper see-through. Each stroke or fill is one Undo step, and artwork stays on its face through folding and in exports.</dd>
       <dt>Preview</dt>
