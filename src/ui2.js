@@ -170,8 +170,12 @@ export class WorkspaceUI {
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
-    on('#wsSpin', () => ws.setMirrorSpin?.(!ws.mirrorSpin));
-    on('#wsPalm', () => ws.setPalm?.(!ws.palmOn));
+    // Mirror and Cut & Join: the palm (face selection), then the swirl (Rotate preview)
+    on('#wsFace', () => ws.faceCtlTap?.());
+    $('#wsFace').addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (d && ws.faceCtlStep?.(d)) e.preventDefault();
+    });
     this.initInk();
     this.initJoy();
     on('#wsUndo', () => app.actions.undo());
@@ -733,8 +737,18 @@ export class WorkspaceUI {
     }
     this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
-    { const sb = $('#wsSpin'); const ok = !!ws.mirrorSpinApplies?.(); sb.hidden = !ok; sb.setAttribute('aria-pressed', String(ok && !!ws.mirrorSpin)); }
-    { const pb = $('#wsPalm'); const ok = !!ws.palmApplies?.(); pb.hidden = !ok; pb.setAttribute('aria-pressed', String(!!ws.palmOn)); pb.title = ws.palmOn ? 'Join by touch is on: tap a face of the solid to move, then a matching face of the solid that stays (tap to turn it off)' : 'Join by touch: tap a face of the solid to move, then a matching face of the solid that stays'; }
+    {
+      const fb = $('#wsFace');
+      const c = ws.faceCtl?.();
+      fb.hidden = !c;
+      if (c) {
+        if (fb.dataset.icon !== c.icon) fb.dataset.icon = c.icon;
+        if (fb.getAttribute('aria-label') !== c.label) fb.setAttribute('aria-label', c.label);
+        if (fb.title !== c.title) fb.title = c.title;
+        if (c.icon === 'swirl') fb.setAttribute('aria-pressed', String(!!c.pressed));
+        else fb.removeAttribute('aria-pressed');
+      }
+    }
     { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();

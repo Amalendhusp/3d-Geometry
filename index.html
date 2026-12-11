@@ -654,10 +654,15 @@
   .ws-lift[hidden] { display: none; }
   .ws-lift[aria-pressed="true"] { background: var(--saffron); color: var(--ink); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
   .ws-lift .i { width: 26px; height: 26px; }
-  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
-  body.ws .ws-lift.glass:is(#wsSpin, #wsPalm, #wsMulti)[aria-pressed="true"] .i { filter: none; }
-  #wsPalm .palm-on, #wsPalm[aria-pressed="true"] .palm-off { display: none; }
-  #wsPalm[aria-pressed="true"] .palm-on { display: block; }
+  body.ws .ws-lift.glass:is(#wsFace, #wsMulti)[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  body.ws .ws-lift.glass:is(#wsFace, #wsMulti)[aria-pressed="true"] .i { filter: none; }
+  /* One round control for Mirror and Cut & Join: a palm while faces are
+     chosen, a swirl (centred) once a preview can turn. */
+  #wsFace { position: relative; }
+  #wsFace .i { position: absolute; inset: 0; margin: auto; }
+  #wsFace[data-icon="palm"] .face-swirl, #wsFace[data-icon="swirl"] .face-palm { display: none; }
+  #wsFace[data-icon="palm"] { color: var(--saffron); border-color: rgba(255, 196, 80, 0.55); }
+  #wsFace[data-icon="swirl"] .i { width: 28px; height: 28px; }
   /* The joystick: a small dark thumb cap in the middle of the round control; drag it, and it springs back on release. */
   .ws-joy { position: relative; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
   .ws-joy .joy-ring { position: absolute; inset: 9px; border-radius: 50%; border: 1px dashed rgba(250, 248, 240, 0.3); pointer-events: none; }
@@ -886,6 +891,7 @@
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M12 7 7.5 9.5v5L12 17l4.5-2.5v-5z"/><path d="M4.5 9a8 8 0 0 1 13.6-3.4L20 7.5"/><path d="M20 4v3.5h-3.5"/><path d="M19.5 15a8 8 0 0 1-13.6 3.4L4 16.5"/><path d="M4 20v-3.5h3.5"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4 4v4h4"/></symbol>
   <symbol id="i-turn" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></symbol>
+  <symbol id="i-swirl" viewBox="0 0 24 24"><path d="M12.98 12.64 L13.21 12.48 L13.49 12.39 L13.8 12.37 L14.12 12.42 L14.45 12.55 L14.76 12.75 L15.04 13.03 L15.27 13.37 L15.44 13.78 L15.53 14.22 L15.53 14.7 L15.44 15.2 L15.26 15.68 L14.97 16.15 L14.59 16.56 L14.13 16.92 L13.59 17.19 L12.98 17.36 L12.34 17.43 L11.67 17.38 L11.01 17.2 L10.37 16.9 L9.77 16.47 L9.25 15.93 L8.82 15.29 L8.5 14.57 L8.32 13.78 L8.27 12.95 L8.38 12.1 L8.64 11.27 L9.05 10.48 L9.61 9.75 L10.3 9.13 L11.11 8.63 L12.01 8.27 L12.98 8.07 L14 8.04 L15.02 8.2 L16.01 8.54 L16.95 9.05 L17.79 9.74 L18.52 10.58 L19.1 11.55 L19.5 12.63 L19.71 13.78 L19.72 14.96 L19.52 16.15 L19.1 17.31 L18.48 18.39 L17.67 19.36 L16.68 20.18 L15.55 20.83 L14.31 21.27 L12.98 21.5 L11.62 21.49 L10.27 21.24 L8.96 20.75 L7.74 20.03 L6.65 19.09 L5.73 17.97 L5.01 16.68 L4.52 15.27 L4.28 13.78 L4.31 12.25 L4.6 10.73 L5.17 9.26 L5.99 7.91 L7.04 6.7 L8.31 5.68 L9.75 4.89 L11.32 4.36 L12.98 4.11"/><path d="M10.66 7.89 L12.98 4.11 L8.84 2.5"/></symbol>
   <symbol id="i-palm" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V13"/><path d="M17 12v-1.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1.2a6.5 6.5 0 0 1-5.2-2.6L3.4 15.6a1.6 1.6 0 0 1 2.5-2L8 15.6V13"/></symbol>
   <symbol id="i-facejoin" viewBox="0 0 24 24"><path d="M2.5 7.5h6v9h-6zM15.5 7.5h6v9h-6z"/><path d="M9.5 12h4.5M11.8 9.8 14 12l-2.2 2.2"/></symbol>
   <symbol id="i-tip" viewBox="0 0 24 24"><path d="M12 19a7 7 0 1 1 5-2.1"/><path d="M20 19h-4v-4"/></symbol>
@@ -1063,8 +1069,7 @@
   <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
   <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide: drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
   <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
-  <button type="button" class="glass ws-lift" id="wsSpin" aria-pressed="false" hidden title="Turn the mirror image: drag the green copy to turn it about the face it joins"><svg class="i" aria-hidden="true"><use href="#i-turn"/></svg><span class="sr">Turn the mirror image</span></button>
-  <button type="button" class="glass ws-lift" id="wsPalm" aria-pressed="false" hidden title="Join by touch: tap a face of the solid to move, then a matching face of the solid that stays"><svg class="i palm-off" aria-hidden="true"><use href="#i-facejoin"/></svg><svg class="i palm-on" aria-hidden="true"><use href="#i-palm"/></svg><span class="sr">Join by touch</span></button>
+  <button type="button" class="glass ws-lift" id="wsFace" hidden data-icon="palm" aria-label="Face selection" title="Face selection is on: tap a face"><svg class="i face-palm" aria-hidden="true"><use href="#i-palm"/></svg><svg class="i face-swirl" aria-hidden="true"><use href="#i-swirl"/></svg></button>
   <div class="glass ws-col">
     <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
     <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>

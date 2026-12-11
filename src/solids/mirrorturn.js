@@ -1,15 +1,18 @@
 // Mirror: turn the green copy before placing it.
 //
-// When Mirror shows the mirror image of a closed 3D form against one of its
-// faces, the round control at the bottom of the left toolbar (Turn) lets a
-// drag on the copy turn it about the axis through the centre of that face,
-// square to it. The copy stays flush with the face all the while, and it
-// settles in the orientations where its face matches the face it joins (the
-// face's own symmetries: quarter turns for a square, thirds for an
-// equilateral triangle, a half turn for a rectangle). Where the copy would
-// pass through the model it turns red, with the face in the way; turning it
-// back to a free orientation makes it green again. A tap on the green copy
-// adds it as it is turned (one Undo step); a tap on empty space cancels.
+// Choosing Mirror switches face selection on: the round control at the
+// bottom of the left toolbar shows a palm. A tap on a face of a closed 3D
+// form shows its mirror image against that face, in green where it fits,
+// and the palm becomes a swirl (Rotate preview), as in Cut & Join. A tap on
+// the swirl switches rotation on: a drag on the copy then turns it about the
+// axis through the centre of that face, square to it. The copy stays flush
+// with the face all the while, and it settles in the orientations where its
+// face matches the face it joins (the face's own symmetries: quarter turns
+// for a square, thirds for an equilateral triangle, a half turn for a
+// rectangle). Where the copy would pass through the model it turns red,
+// with the face in the way; turning it back to a free orientation makes it
+// green again. A tap on the green copy adds it as it is turned, with
+// rotation on or off (one Undo step); a tap on empty space cancels.
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
@@ -123,13 +126,37 @@ W.mirrorSpinApplies = function () {
 };
 
 W.setMirrorSpin = function (on) {
-  this.mirrorSpin = !!on && this.mirrorSpinApplies();
+  const can = this.mirrorSpinApplies();
+  this.mirrorSpin = !!on && can;
+  if (!can) return;
   const plan = this.mirrorPlan;
-  const steps = plan && plan.turn ? plan.turn.syms.length : 1;
+  const steps = plan.turn.syms.length;
   this.app.toast(this.mirrorSpin
-    ? `Turn: drag the green copy to turn it about face P${plan.P.no}; it stays flush and settles where the faces match (${steps > 1 ? `${steps} positions, every ${Math.round(360 / steps)}°` : 'only one position for this face'}). Tap the green copy to add it; tap empty space to cancel.`
-    : 'Turn off: a drag turns the view again. Tap the green copy to add it.', 6000);
+    ? `Rotate preview: drag the green copy around face P${plan.P.no}. It stays flush and settles where the faces match (${steps > 1 ? `${steps} positions, every ${Math.round(360 / steps)}°` : 'only one position for this face'}). Tap the green copy to add it; tap empty space to cancel.`
+    : 'Rotate preview off: a drag turns the view again. Tap the green copy to add it; tap empty space to cancel.', 6000);
   this.app.notify?.();
+};
+
+W.mirrorTurnSay = function (plan) {
+  const turned = deg(plan.turn.angle);
+  this.app.toast(plan.blocker
+    ? `Turned ${turned}°: red, the copy would pass through face P${plan.blocker.no}. Turn it back to a green position, or tap empty space to cancel.`
+    : `Turned ${turned}°: green, it fits flush against face P${plan.P.no}. Tap the green copy to add it.`, 6000);
+};
+
+// One step to the next matching position (the arrow keys on the swirl).
+W.mirrorStep = function (dir) {
+  if (!this.mirrorSpinApplies()) return false;
+  const plan = this.mirrorPlan, t = plan.turn;
+  const list = t.syms;
+  let i = 0, bd = Infinity;
+  list.forEach((a, k) => { const d = angDist(a, t.angle); if (d < bd) { bd = d; i = k; } });
+  const a = list[((i + dir) % list.length + list.length) % list.length];
+  this.mirrorTurnTo(plan, a);
+  this.mirrorRedraw(plan);
+  this.mirrorTurnSay(plan);
+  this.app.notify?.();
+  return true;
 };
 
 // Redraw the copy where it is now (no message).
@@ -146,15 +173,17 @@ const commit6 = W.mirrorCommit;
 W.mirrorCommit = function () { const r = commit6.call(this); if (r) { this.mirrorSpin = false; this.app.notify?.(); } return r; };
 const tap6 = W.tap;
 W.tap = function (ptr) {
-  const had = this.state.tool === 'mirror' && !!this.mirrorPlan;
+  const was = this.state.tool === 'mirror' ? this.mirrorPlan : null;
+  const had = !!was;
   const r = tap6.call(this, ptr);
-  if (had && !this.mirrorPlan) this.mirrorSpin = false;
+  // (a new preview starts with Rotate preview off)
+  if (this.mirrorPlan !== was) this.mirrorSpin = false;
   if (had || this.mirrorPlan) this.app.notify?.();
   return r;
 };
 
-// While Turn is on, a drag that starts on the copy turns it; a short press
-// is still a tap (green adds it).
+// While Rotate preview is on, a drag that starts on the copy turns it; a
+// short press is still a tap (green adds it).
 const down6 = T.down;
 T.down = function (ptr, override) {
   const ws = this.ws;
@@ -187,10 +216,7 @@ T.down = function (ptr, override) {
       const a = ws.mirrorTurnSnap(plan, shown, true);
       ws.mirrorTurnTo(plan, a);
       ws.mirrorRedraw(plan);
-      const turned = deg(a);
-      ws.app.toast(plan.blocker
-        ? `Turned ${turned}°: red, the copy would pass through face P${plan.blocker.no}. Turn it back to a green position, or tap empty space to cancel.`
-        : `Turned ${turned}°: green, it fits flush against face P${plan.P.no}. Tap the green copy to add it.`, 6000);
+      ws.mirrorTurnSay(plan);
       ws.app.notify?.();
     },
     cancel: () => {
