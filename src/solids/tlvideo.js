@@ -83,9 +83,10 @@ export function tlPlan(tl) {
   };
   hold(INTRO);
   const tap = (e) => {
-    // (a refusal's reason is read before the next tool lights up)
+    // (a caption is read before the next tool lights up: a refusal's reason
+    // in full, other news for at least a second and a bit)
     const c = caps[caps.length - 1];
-    if (c && c.attention && V - c.v < c.min) hold(c.min - (V - c.v));
+    if (c) { const need = c.attention ? c.min : Math.min(c.min, 1.3); if (V - c.v < need) hold(need - (V - c.v)); }
     if (V - lastTapV < TAP_GAP) hold(TAP_GAP - (V - lastTapV));
     taps.push({ v: V, key: e.key, label: e.label, icon: e.icon });
     lastTapV = V;
@@ -689,9 +690,12 @@ W.tlExport = async function (opts = {}) {
   const cam = new THREE.PerspectiveCamera(app.camera.fov, Wd / Hd, 0.01, app.camera.far);
   const frost = new Frost(Wd, Hd, Math.min(kx, ky));
   const box = new THREE.Box3(), look = new THREE.Box3();
-  const sm = { dir: null, c: null, rad: null };
+  const sm = { dir: null, c: null, rad: null, min: 0.04 };
   // (the camera frames what the next moments will show, so it is ready for it)
   const boxes = sampleBoxes(tl), sv = tl.samples.map((x) => videoAt(plan, x.t));
+  // (and never closer than about half the model's largest size: the first
+  // square shows on the table, not as a close-up of the mat)
+  { const sp = new THREE.Sphere(); for (const b of boxes) if (b) sm.min = Math.max(sm.min, 0.5 * b.getBoundingSphere(sp).radius); }
   let tick = performance.now();
   r.setAnimationLoop(null);
   try {
@@ -762,7 +766,7 @@ function frameCamera(app, cam, st, box, sm, stage, Wd, Hd, v, plan, dt) {
   const center = new THREE.Vector3(), sphere = new THREE.Sphere();
   if (box.isEmpty()) { center.set(c(3), c(4), c(5)); sphere.radius = 0.12; }
   else { box.getCenter(center); box.getBoundingSphere(sphere); }
-  const rad = Math.max(0.04, sphere.radius);
+  const rad = Math.max(sm.min, sphere.radius);
   const a = (tau) => 1 - Math.exp(-dt / tau);
   if (!sm.dir) { sm.dir = surfaceDir.clone(); sm.c = center.clone(); sm.rad = rad; }
   else {
