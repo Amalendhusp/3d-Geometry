@@ -84,9 +84,9 @@ export function tlPlan(tl) {
   hold(INTRO);
   const tap = (e) => {
     // (a caption is read before the next tool lights up: a refusal's reason
-    // in full, other news for at least a second and a bit)
+    // in full, other news for at least 1.5 s)
     const c = caps[caps.length - 1];
-    if (c) { const need = c.attention ? c.min : Math.min(c.min, 1.3); if (V - c.v < need) hold(need - (V - c.v)); }
+    if (c) { const need = c.attention ? c.min : Math.min(c.min, 1.5); if (V - c.v < need) hold(need - (V - c.v)); }
     if (V - lastTapV < TAP_GAP) hold(TAP_GAP - (V - lastTapV));
     taps.push({ v: V, key: e.key, label: e.label, icon: e.icon });
     lastTapV = V;
@@ -138,7 +138,11 @@ export function tlPlan(tl) {
   const duration = V;
   caps.forEach((c, i) => {
     const nx = caps[i + 1];
-    const end = Math.max(c.v + c.min, (c.again ?? c.v) + Math.min(c.min, 1.6), c.v + maxDwell(c.text, c.attention));
+    let end = Math.max(c.v + c.min, (c.again ?? c.v) + Math.min(c.min, 1.6), c.v + maxDwell(c.text, c.attention));
+    // (news gives way when the next tool lights up, so the two are not read
+    // together; a refusal's reason stays while the answer to it is tapped)
+    const nt = c.attention ? null : taps.find((t) => t.v > c.v + 1e-6);
+    if (nt) end = Math.min(end, Math.max(c.v + Math.min(c.min, 1.5), (c.again ?? c.v) + Math.min(c.min, 1.5), nt.v + 0.1));
     c.v1 = Math.min(end, nx ? nx.v : duration - OUTRO + 0.6);
     delete c.norms; delete c.again;
   });
@@ -693,8 +697,9 @@ W.tlExport = async function (opts = {}) {
   const sm = { dir: null, c: null, rad: null, min: 0.04 };
   // (the camera frames what the next moments will show, so it is ready for it)
   const boxes = sampleBoxes(tl), sv = tl.samples.map((x) => videoAt(plan, x.t));
-  // (and never closer than about half the model's largest size: the first
-  // square shows on the table, not as a close-up of the mat)
+  // (and never closer than about half the model's largest size, the whole
+  // of it while the table is still empty: the opening shows the table, and
+  // the first square on it, not a close-up of the mat)
   { const sp = new THREE.Sphere(); for (const b of boxes) if (b) sm.min = Math.max(sm.min, 0.5 * b.getBoundingSphere(sp).radius); }
   let tick = performance.now();
   r.setAnimationLoop(null);
@@ -713,6 +718,7 @@ W.tlExport = async function (opts = {}) {
       look.copy(box);
       for (let q = st.i; q < boxes.length && sv[q] <= v + LOOK; q++) if (boxes[q]) look.union(boxes[q]);
       if (look.isEmpty()) for (let q = st.i; q < boxes.length; q++) if (boxes[q]) { look.copy(boxes[q]); break; }
+      sm.empty = box.isEmpty();
       frameCamera(app, cam, st, look, sm, stage, Wd, Hd, v, plan, 1 / fps);
       t0 = lap('scene', t0);
       r.render(app.scene, cam);
@@ -766,7 +772,7 @@ function frameCamera(app, cam, st, box, sm, stage, Wd, Hd, v, plan, dt) {
   const center = new THREE.Vector3(), sphere = new THREE.Sphere();
   if (box.isEmpty()) { center.set(c(3), c(4), c(5)); sphere.radius = 0.12; }
   else { box.getCenter(center); box.getBoundingSphere(sphere); }
-  const rad = Math.max(sm.min, sphere.radius);
+  const rad = Math.max(sm.empty ? 2 * sm.min : sm.min, sphere.radius);
   const a = (tau) => 1 - Math.exp(-dt / tau);
   if (!sm.dir) { sm.dir = surfaceDir.clone(); sm.c = center.clone(); sm.rad = rad; }
   else {
