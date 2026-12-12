@@ -67,6 +67,16 @@ W.recessPick = function (ptr, hit) {
   let Lpx = Infinity;
   for (let i = 0; i < n; i++) Lpx = Math.min(Lpx, Math.hypot(S[i].x - S[(i + 1) % n].x, S[i].y - S[(i + 1) % n].y));
   const rv = THREE.MathUtils.clamp(0.22 * Lpx, 7, 16), re = THREE.MathUtils.clamp(0.14 * Lpx, 5, 11);
+  // the middle of the face always grabs the face, however small it is on screen
+  const C = S.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
+  const segDist = (p, a, b) => {
+    const abx = b.x - a.x, aby = b.y - a.y, l2 = abx * abx + aby * aby;
+    const t = l2 < 1e-9 ? 0 : THREE.MathUtils.clamp(((p.x - a.x) * abx + (p.y - a.y) * aby) / l2, 0, 1);
+    return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y);
+  };
+  let inr = Infinity;
+  for (let i = 0; i < n; i++) inr = Math.min(inr, segDist(C, S[i], S[(i + 1) % n]));
+  if (Math.hypot(m.x - C.x, m.y - C.y) <= 0.5 * inr) return { kind: 'face' };
   let best = null;
   for (let k = 0; k < n; k++) {
     const d = Math.hypot(S[k].x - m.x, S[k].y - m.y);
@@ -640,9 +650,15 @@ W.recessSamples = function ({ startup = false } = {}) {
     this.addSolidPieces('cube', this.solidFacesFor('cube', E, new THREE.Vector3(gap / 2, E / 2, -gap / 2), new THREE.Quaternion()));
   }, { defaultNet: true });
   if (startup) { this.history = []; this.future = []; } else this.pushHistory(before);
-  this.fitScene?.({ dur: startup ? 0 : 0.45 });
+  // framed between the side toolbars, so on a phone none of them is behind one
+  const frame = (dur) => {
+    const box = this.sceneWorldBox?.();
+    if (box && this.app.fitBox && !this.app.renderer?.xr?.isPresenting) this.app.fitBox(box, { dur, rails: true });
+    else this.fitScene?.({ dur });
+  };
+  frame(startup ? 0 : 0.45);
   // (at start-up the table settles after the first frames: frame it again then)
-  if (startup && typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(() => requestAnimationFrame(() => { this.app.layoutTable?.(); this.fitScene?.({ dur: 0 }); }));
+  if (startup && typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(() => requestAnimationFrame(() => { this.app.layoutTable?.(); frame(0); }));
   if (this.state.mtool !== 'recess') this.setModeTool('recess');
   this.app.toast('Recess samples. In front: a truncated cube and a cube with a bevelled edge, built from coordinates like an imported file. Behind: a box with a pocket, and a cube. Recess is on: pull a triangle out until it becomes a corner, or the bevel out until it becomes an edge; push an edge or a corner in to cut it.', 9000);
   this.app.notify?.();
