@@ -51,6 +51,7 @@ import './solids/mirrorturn.js';
 import './solids/palmjoin.js';
 import './solids/split.js';
 import './solids/cjlift.js';
+import './solids/recess.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -1522,6 +1523,13 @@ function startApp() {
     document.body.appendChild(box);
     return;
   }
+  // A preview build opens with solids ready for trying Recess (not in
+  // automated test browsers, unless the address asks with ?samples).
+  try {
+    const q = new URLSearchParams(location.search);
+    const ws = window.app.solids;
+    if (/preview/.test(BUILD.version) && !q.has('nosamples') && (q.has('samples') || !navigator.webdriver) && ws && ws.comp.isEmpty() && ws.recessSamples) ws.recessSamples({ startup: true });
+  } catch (err) { console.error(err); }
   // Revealed once the first frames of the scene are drawn.
   let n = 0;
   const frame = () => { if (++n >= 2) { if (boot && boot.done) boot.done(); } else requestAnimationFrame(frame); };

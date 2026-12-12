@@ -23,10 +23,11 @@ const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const MODE_TOOLS = {
-  // (group: the right toolbar's two groups, Edit · Fold · Delete and Move ·
+  // (group: the right toolbar's two groups, Edit · Recess · Fold · Delete and Move ·
   // Rotate · Cut & Join · Mirror; Preview is its own ghost toggle at the top right)
   shape: [
     { key: 'modify', group: 1, name: 'Edit', tip: 'Tap an edge between two faces to switch it between hinge and cut; drag a corner to change its angle, or an edge to make the face deeper or narrower (flat or folded; it stops at the last valid position)' },
+    { key: 'recess', group: 1, name: 'Recess', tip: 'Drag a face of a closed solid out or in: its corners slide along the edges leaving them (dashed), so it keeps its size, grows or shrinks, and a face that shrinks to a corner or an edge goes. Push an edge or a corner in to bevel it or slice it off. It stops at the last valid position and Info says why' },
     { key: 'fold', group: 1, name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },
     { key: 'remove', group: 1, name: 'Delete', tip: 'Tap a face to remove it, or the edge between two faces to merge them' },
     { key: 'move', group: 2, name: 'Move', tip: 'Drag a shape or net to move it whole; near a matching free edge of another piece it snaps on and joins with a hinge' },
@@ -999,7 +1000,7 @@ W.setModeTool = function (key) {
   this.holdKeys = null;
   if (this.state.mtool === key) { this.state.mtool = null; this.state.tool = 'select'; this.app.toast(`${t.name} off.`); this.refreshStyles(); this.app.notify?.(); return; }
   this.state.mtool = key;
-  const internal = { fold: 'open', cut: 'scissors', modify: 'modify2d', remove: 'remove', move: 'move', rotate: 'rotate' }[key];
+  const internal = { fold: 'open', cut: 'scissors', modify: 'modify2d', recess: 'recess', remove: 'remove', move: 'move', rotate: 'rotate' }[key];
   if (internal === 'open') {
     this.setTool(internal);
     this.state.openMode = 'group';

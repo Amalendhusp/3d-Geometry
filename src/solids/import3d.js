@@ -14,7 +14,7 @@ import { SolidsWorkspace } from './workspace.js';
 
 const W = SolidsWorkspace.prototype;
 
-function objPolys(text) {
+export function objPolys(text) {
   const v = [], polys = [];
   const unit = /^#.*\bmillimet/im.test(text) ? 0.001 : 1;
   for (const line of text.split(/\r?\n/)) {

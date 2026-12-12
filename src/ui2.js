@@ -2,6 +2,7 @@ import { SHAPES, shapeByKey } from './solids/pieces.js';
 import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
+import { BUILD } from './version.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -10,7 +11,7 @@ import { checkImport } from './solids/importcheck.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const TOOL_ICON = { modify: 't-modify', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
+const TOOL_ICON = { modify: 't-modify', recess: 't-recess', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
 const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta', icosa: 'p-icosa', dodeca: 'p-dodeca' };
 
 // The brief form of a message for the canvas: its first sentence, or the
@@ -106,6 +107,9 @@ export class WorkspaceUI {
     const sui = app.solidsUI;
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
+    // (preview builds: a workspace ready for trying Recess)
+    if (/preview/.test(BUILD.version)) $('#wsRecessSamples').hidden = false;
+    item('#wsRecessSamples', () => sui.protect(() => { ws.newEmpty(); ws.recessSamples?.(); }));
     item('#wsSave', () => sui.saveProject());
     item('#wsSaveAs', () => {
       const inp = $('#saveName');
@@ -734,7 +738,7 @@ export class WorkspaceUI {
     { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
-    // Tools: Edit · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
+    // Tools: Edit · Recess · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
     // (Preview is the ghost at the top right; its tag says what it shows.)
     {
       const pb = $('#wsPreview'), on = !!ws.previewIsOn?.(), tag = this.ghostTag();
@@ -743,7 +747,8 @@ export class WorkspaceUI {
       if (tg.textContent !== tag) tg.textContent = tag;
       pb.setAttribute('aria-label', `Preview (${tag === '2D·3D' ? '2D and 3D' : tag})${on ? ', on' : ''}`);
     }
-    const sig = `one|${ws.state.mtool}`;
+    const recessOk = !!ws.recessEligible?.();
+    const sig = `one|${ws.state.mtool}|${recessOk}`;
     const boxes = [$('#wsTools'), $('#wsTools2')];
     if (boxes[0].dataset.sig !== sig) {
       boxes[0].dataset.sig = sig;
@@ -757,6 +762,8 @@ export class WorkspaceUI {
           b.setAttribute('aria-label', t.name);
           b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
           if (t.later) b.classList.add('later');
+          // Recess needs a closed solid; without one it says so in Info.
+          if (t.key === 'recess' && !recessOk) b.setAttribute('aria-disabled', 'true');
           b.innerHTML = `<svg class="i"><use href="#${TOOL_ICON[t.key]}"/></svg><span class="sr">${t.name}</span>`;
           b.addEventListener('click', () => ws.setModeTool(t.key));
           box.appendChild(b);
