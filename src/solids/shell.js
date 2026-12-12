@@ -820,7 +820,7 @@ function mulberry32(a) {
 }
 
 // Do two (already inset) convex planar polygons intersect?
-function polysIntersect(A, B, tol) {
+export function polysIntersect(A, B, tol) {
   const nA = A.n, nB = B.n;
   const coplanar = Math.abs(nA.dot(nB)) > 0.9995 && Math.abs(B.c.clone().sub(A.c).dot(nA)) < tol;
   if (coplanar) return overlap2D(A.poly, B.poly, nA, tol);
