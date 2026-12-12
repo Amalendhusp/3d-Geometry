@@ -52,6 +52,7 @@ import './solids/palmjoin.js';
 import './solids/split.js';
 import './solids/cjlift.js';
 import './solids/recess.js';
+import './solids/reshape.js'; // Edit experiment: reshape a solid directly (remove this line to take it out)
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -1523,12 +1524,16 @@ function startApp() {
     document.body.appendChild(box);
     return;
   }
-  // A preview build opens with solids ready for trying Recess (not in
-  // automated test browsers, unless the address asks with ?samples).
+  // A preview build opens with solids ready for trying Recess, the Edit
+  // experiment with a cube (not in automated test browsers, unless the
+  // address asks with ?samples).
   try {
     const q = new URLSearchParams(location.search);
     const ws = window.app.solids;
-    if (/preview/.test(BUILD.version) && !q.has('nosamples') && (q.has('samples') || !navigator.webdriver) && ws && ws.comp.isEmpty() && ws.recessSamples) ws.recessSamples({ startup: true });
+    const want = !q.has('nosamples') && (q.has('samples') || !navigator.webdriver) && ws && ws.comp.isEmpty();
+    // (the Edit experiment build opens with one cube, Edit on)
+    if (/-exp/.test(BUILD.version) && want && ws.reshapeSample) ws.reshapeSample({ startup: true });
+    else if (/preview/.test(BUILD.version) && want && ws.recessSamples) ws.recessSamples({ startup: true });
   } catch (err) { console.error(err); }
   // Revealed once the first frames of the scene are drawn.
   let n = 0;

@@ -26,7 +26,7 @@ export const MODE_TOOLS = {
   // (group: the right toolbar's two groups, Edit · Recess · Fold · Delete and Move ·
   // Rotate · Cut & Join · Mirror; Preview is its own ghost toggle at the top right)
   shape: [
-    { key: 'modify', group: 1, name: 'Edit', tip: 'Tap an edge between two faces to switch it between hinge and cut; drag a corner to change its angle, or an edge to make the face deeper or narrower (flat or folded; it stops at the last valid position)' },
+    { key: 'modify', group: 1, name: 'Edit', tip: 'On a closed solid, grab a corner, an edge or a face and drag it (a face moves along its normal); a face bent out of plane shows the fold that divides it, and releasing works out the net again. Tap an edge between two faces to switch it between hinge and cut. On a flat or open net, drag a corner to change its angle or an edge to make the face deeper or narrower. It stops at the last valid position' },
     { key: 'recess', group: 1, name: 'Recess', tip: 'Drag a face of a closed solid out or in: its corners slide along the edges leaving them (dashed), so it keeps its size, grows or shrinks, and a face that shrinks to a corner or an edge goes. Push an edge or a corner in to bevel it or slice it off. It stops at the last valid position and Info says why' },
     { key: 'fold', group: 1, name: 'Fold', tip: 'Drag a panel to swing it about its hinge. Edges about to meet light up amber; near enough, the form takes the closing pose (green, a neighbouring panel turns to meet it if needed) and releasing joins them. Pull away to leave it open' },
     { key: 'remove', group: 1, name: 'Delete', tip: 'Tap a face to remove it, or the edge between two faces to merge them' },
