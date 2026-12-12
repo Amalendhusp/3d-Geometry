@@ -49,8 +49,8 @@ import './solids/timelapse.js';
 import './solids/tlvideo.js';
 import './solids/mirrorturn.js';
 import './solids/palmjoin.js';
-import './solids/facectl.js';
 import './solids/split.js';
+import './solids/cjlift.js';
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -1240,6 +1240,12 @@ class App {
         else if (k === '0' || k === 'home') this.solids.resetView();
         else if (k === 'u') this.solids.topUnfold();
         else if (k === 'r') this.solids.topRefold();
+        else if ((k === '[' || k === ']') && !this.solids.tools.isBusy()) {
+          // [ and ] step a Mirror or Cut & Join preview to the previous or
+          // next matching position about its face.
+          const d = k === ']' ? 1 : -1;
+          if (this.solids.mirrorStep?.(d) || this.solids.palmStep?.(d)) e.preventDefault();
+        }
         else if (k.startsWith('arrow') && !this.solids.tools.isBusy()) {
           // Arrow keys turn the view in every tool.
           e.preventDefault();

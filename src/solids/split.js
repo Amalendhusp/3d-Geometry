@@ -6,17 +6,18 @@
 //   - toward a solid it is joined to (C): B and everything joined on C's
 //     side (B–C–D) move together, and B's other joins (to A) split;
 //   - toward A: A and B move together, and B–C splits;
-//   - sideways, into open space: B comes away by itself, every join of B
-//     splits.
+//   - sideways, into open space: B is the starting piece.
 // The direction is read on the screen, from where the press started, once
-// the finger or pointer has moved a little (so a solid on top is "up", one
-// beside it "left" or "right"), and it holds for the whole drag: turning
-// back changes nothing. From then on the moving group is outlined (orange)
+// the finger or pointer has moved a little, and it holds for the whole drag.
+// Before outlining the group, also carry every solid it supports through
+// an upward-facing join, using the work surface's up axis. From then on
+// the moving group is outlined (orange)
 // with the joins that will split, and the faces where it meets the rest
 // show on both sides, before release. Joins inside the group stay joined;
 // release on a matching face of another solid joins the whole group there
 // (green). A group that would take every solid of the form moves the form
-// as it is. (A hand or controller takes the solid it holds by itself.)
+// as it is. A hand, controller or Lift drag starts with the held solid
+// and also carries the solids it supports.
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
@@ -41,23 +42,25 @@ W.splitGraph = function (comp) {
     for (const h of u.hidden) {
       const v = h.partner ? unitOfPiece.get(h.partner) : null;
       if (!v || v === u) continue;
-      links.get(u).push({ to: v, h, at: centroid(h.w) });
+      links.get(u).push({ to: v, h, at: centroid(h.w), upward: h.n.y > 1e-6 });
     }
     u.centre = centroid(u.panels.flatMap((p) => sh.worldPoly(p)));
   }
   return { U, links };
 };
 
-// What moves when `u` goes toward its joined solid `v` (null: by itself):
-// u, and everything joined to v without passing through u.
+// Select the drag side, then carry the stack above every moving solid.
 W.splitGroup = function (G, u, v) {
   const group = new Set([u]);
-  if (!v) return group;
-  const q = [v];
-  group.add(v);
-  while (q.length) {
-    const x = q.shift();
-    for (const l of G.links.get(x)) if (!group.has(l.to)) { group.add(l.to); q.push(l.to); }
+  if (v) {
+    const side = new Set([v]);
+    for (const x of side) {
+      for (const link of G.links.get(x)) if (link.to !== u) side.add(link.to);
+    }
+    for (const x of side) group.add(x);
+  }
+  for (const x of group) {
+    for (const link of G.links.get(x)) if (link.upward) group.add(link.to);
   }
   return group;
 };
@@ -112,13 +115,26 @@ W.splitToward = function (G, u, a, b) {
 const cj8 = T.beginCutJoinSolid;
 T.beginCutJoinSolid = function (ptr, hit) {
   const ws = this.ws;
-  if (ws.liftOn || ws.state.mode !== 'shape' || ptr.kind !== 'screen' || !hit || !hit.panel) return cj8.call(this, ptr, hit);
+  if (ws.state.mode !== 'shape' || !hit || !hit.panel) return cj8.call(this, ptr, hit);
   const comp = ws.componentOf(hit.panel);
   if (!comp.every((p) => p.M.elements.every((x, i) => Math.abs(x - [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1][i]) < 1e-9))) return cj8.call(this, ptr, hit);
   let G = null;
   try { G = ws.splitGraph(comp); } catch (err) { G = null; }
   const u = G && G.U.unitOf.get(hit.panel.id);
   if (!u || !G.links.get(u).length) return cj8.call(this, ptr, hit);
+  const start = (p, toward) => {
+    const group = ws.splitGroup(G, u, toward);
+    const det = group.size === G.U.units.length ? null : ws.splitDetach(G, group, comp);
+    ws.splitDet = det;
+    try {
+      const gesture = cj8.call(this, p, hit);
+      ws.splitLast = { toward: toward ? toward.name : null, size: group.size, ids: det ? [...det.partIds] : comp.map((p) => p.id), splits: det ? det.splits : 0 };
+      return gesture;
+    } finally {
+      ws.splitDet = undefined;
+    }
+  };
+  if (ws.liftOn || ptr.kind !== 'screen') return start(ptr, null);
   // The press as it was (the pointer object is reused for every event).
   const at = { id: ptr.id, kind: ptr.kind, ray: ptr.ray.clone() };
   at.pick = () => ws.app.pickActive(at.ray);
@@ -129,12 +145,7 @@ T.beginCutJoinSolid = function (ptr, hit) {
   const decide = (p) => {
     decided = true;
     const s1 = ws.splitScreen(p.ray.at(1, new THREE.Vector3()));
-    const v = ws.splitToward(G, u, s0, s1);
-    const group = ws.splitGroup(G, u, v);
-    const det = group.size === G.U.units.length ? null : ws.splitDetach(G, group, comp);
-    ws.splitDet = det;
-    try { g = cj8.call(this, at, hit); } finally { ws.splitDet = undefined; }
-    ws.splitLast = { toward: v ? v.name : null, size: group.size, ids: det ? [...det.partIds] : comp.map((p) => p.id), splits: det ? det.splits : 0 };
+    g = start(at, ws.splitToward(G, u, s0, s1));
   };
   return {
     move: (p) => {
@@ -147,7 +158,7 @@ T.beginCutJoinSolid = function (ptr, hit) {
     },
     end: (p) => {
       if (g) { g.end(p); return; }
-      if (!decided) ws.app.toast(`Drag this ${u.name} toward a solid it is joined to to take that side along, or sideways to take it away by itself.`, 5000);
+      if (!decided) ws.app.toast(`Drag this ${u.name} to split it. Joined solids above it come along. Drag toward a neighbour to take that side too.`, 5000);
     },
     cancel: (p) => { if (g) g.cancel?.(p); },
   };

@@ -38,6 +38,7 @@ const GHOSTS = [
   ['mirror', (ws) => ws.mirrorGhost],
   ['preview', (ws) => ws.pvGroup],
   ['join', (ws) => ws.joinGhostObj],
+  ['join', (ws) => ws.cjGhostObj],
   ['join', (ws) => ws.palm && ws.palm.ghost],
   ['join', (ws) => ws.palm && ws.palm.band],
   ['join', (ws) => ws.palm && ws.palm.bandA],
@@ -130,7 +131,7 @@ const labelOf = (b) => {
   const t = b.getAttribute('aria-label') || (sr && sr.textContent) || (b.title || '').split(':')[0] || b.textContent || '';
   return t.replace(/\s+/g, ' ').trim().slice(0, 40);
 };
-// (the icon shown: a button can hold two, such as the palm and the swirl)
+// (the icon shown: a button can hold more than one)
 const iconOf = (b) => {
   if (!b.querySelectorAll) return null;
   const svgs = [...b.querySelectorAll('svg')];
