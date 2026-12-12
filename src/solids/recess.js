@@ -23,6 +23,7 @@ import { objPolys } from './import3d.js';
 const W = SolidsWorkspace.prototype;
 const T = SolidsTools.prototype;
 const ORANGE = '#f28c28';
+const GUIDE = '#1f5fd6';   // dashed guides: blue reads on paper and on the mat
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 const mm = (x) => Math.round(Math.abs(x) * 1000);
 
@@ -90,7 +91,7 @@ W.recessPick = function (ptr, hit) {
 W.recessStart = function (P, pick, tgt, ptr, hit) {
   const pcs = tgt.pcs;
   const mesh = meshFrom(pcs.map((pc) => ({ key: pc.id, verts: pc.verts })));
-  const job = { pid: P.id, kind: pick.kind, pcs, ids: new Set(pcs.map((pc) => pc.id)), mesh, cache: {}, spare: new Map(), st: this.stateById() };
+  const job = { pid: P.id, kind: pick.kind, pcs, ids: new Set(pcs.map((pc) => pc.id)), mesh, cache: {}, spare: new Map(), st: this.stateById(), order: this.comp.pieces.slice() };
   job.origin = pcs[0].origin ?? null;
   job.noOf = new Map(tgt.comp.map((p) => [p.solidId, p.no]));
   job.low0 = this.lowestY(tgt.comp);
@@ -239,10 +240,10 @@ W.recessWhy = function (job, e) {
 // new face for the whole drag).
 W.recessApply = function (job, polys) {
   const byKey = new Map(polys.map((p) => [p.key, p]));
-  const spare = new Set(job.spare.values());
   const out = [];
-  for (const pc of this.comp.pieces) {
-    if (spare.has(pc)) continue;   // a new face: placed again below, if still there
+  // from the pieces as they were when the drag began, so a face that one
+  // step merged away (flush with the rim) comes back when the next needs it
+  for (const pc of job.order) {
     if (!job.ids.has(pc.id)) { out.push(pc); continue; }
     const p = byKey.get(pc.id);
     if (!p) continue;
@@ -337,10 +338,23 @@ W.recessMaterials = function () {
   this.recessMat = {
     line: keep(new THREE.MeshBasicMaterial({ color: ORANGE, depthTest: false, transparent: true, opacity: 0.95 })),
     fill: keep(new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
-    guide: keep(new THREE.MeshBasicMaterial({ color: '#fff1d6', depthTest: false, transparent: true, opacity: 0.85 })),
-    dot: keep(new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.9 })),
+    guide: keep(new THREE.MeshBasicMaterial({ color: GUIDE, depthTest: false, transparent: true, opacity: 0.9 })),
+    dot: keep(new THREE.MeshBasicMaterial({ color: GUIDE, depthTest: false, transparent: true, opacity: 0.95 })),
   };
   return this.recessMat;
+};
+
+// Length (shell units) of one CSS pixel at the grabbed feature.
+W.recessPixel = function (job) {
+  const cam = this.app.camera;
+  const el = this.app.renderer.domElement;
+  const h = el.clientHeight || el.height || 800;
+  const at = (job && (job.ends?.[0] || job.plan?.corners?.[0]?.p0)) || new THREE.Vector3();
+  this.shellGroup.updateMatrixWorld(true);
+  const w = this.shellGroup.localToWorld(at.clone());
+  const d = cam.isPerspectiveCamera ? cam.position.distanceTo(w) : 1;
+  const span = cam.isPerspectiveCamera ? 2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / (cam.zoom || 1) : (cam.top - cam.bottom) / (cam.zoom || 1);
+  return span / h;
 };
 
 // The grabbed feature in orange (as it is now), its guides dashed.
@@ -355,6 +369,8 @@ W.recessOverlay = function (job, { guides = true } = {}) {
   const g = this.recessGroup;
   const M = this.recessMaterials();
   const L = this.edgeLen;
+  // a size in pixels at the feature, so the marks stay readable at any zoom
+  const px = this.recessPixel(job);
   const rod = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
   const ball = new THREE.SphereGeometry(1, 12, 8);
   const lines = [], dots = [];
@@ -372,7 +388,7 @@ W.recessOverlay = function (job, { guides = true } = {}) {
       const ev = r.t >= 0 ? job.evOut : job.evIn;
       const pts = ev.groups.map((gr) => gr.reduce((a, i) => a.add(ev.P[i]), new THREE.Vector3()).divideScalar(gr.length));
       if (pts.length === 2) lines.push(pts);
-      for (const p of pts) dots.push([p, L * 0.05, M.line]);
+      for (const p of pts) dots.push([p, Math.max(L * 0.05, px * 5), M.line]);
     }
   } else {
     const cap = r && r.kind === 'cut' ? mesh.faces.find((x) => x.key === 'cap') : null;
@@ -381,12 +397,12 @@ W.recessOverlay = function (job, { guides = true } = {}) {
       for (let i = 0; i < P.length; i++) lines.push([P[i], P[(i + 1) % P.length]]);
       fill = P;
     } else if (job.kind === 'edge') lines.push(job.ends);
-    else dots.push([job.ends[0], L * 0.05, M.line]);
+    else dots.push([job.ends[0], Math.max(L * 0.05, px * 5), M.line]);
   }
   // guides: dashes from the far end of each guide edge out past the corner
   const dashes = [];
   if (guides && job.guides) {
-    const dl = L * 0.045, gap = L * 0.035;
+    const dl = Math.max(L * 0.045, px * 7), gap = Math.max(L * 0.035, px * 5);
     for (const [w, p, d] of job.guides) {
       const a = w.clone();
       const b = d ? p.clone().addScaledVector(d, job.ext * 0.5) : p.clone();
@@ -397,7 +413,7 @@ W.recessOverlay = function (job, { guides = true } = {}) {
     // where converging guides meet (the face snaps there)
     const ev = job.kind === 'face' ? (r && r.t < 0 ? job.evIn : job.evOut) : null;
     if (ev && (ev.kind === 'vertex' || ev.kind === 'edge') && !(r && (r.kind === 'vertex' || r.kind === 'edge'))) {
-      for (const gr of ev.groups) dots.push([gr.reduce((a, i) => a.add(ev.P[i]), new THREE.Vector3()).divideScalar(gr.length), L * 0.03, M.dot]);
+      for (const gr of ev.groups) dots.push([gr.reduce((a, i) => a.add(ev.P[i]), new THREE.Vector3()).divideScalar(gr.length), Math.max(L * 0.03, px * 3.5), M.dot]);
     }
   }
   const inst = (list, radius, mat) => {
@@ -409,8 +425,8 @@ W.recessOverlay = function (job, { guides = true } = {}) {
     m.userData.ui = true;
     g.add(m);
   };
-  inst(dashes, L * 0.007, M.guide);
-  inst(lines, L * 0.014, M.line);
+  inst(dashes, Math.max(L * 0.007, px * 1.3), M.guide);
+  inst(lines, Math.max(L * 0.014, px * 1.8), M.line);
   for (const [p, rad, mat] of dots) {
     const s = new THREE.Mesh(ball, mat);
     s.scale.setScalar(rad);
@@ -473,7 +489,7 @@ W.recessCommit = function (job, before) {
     switch (r.kind) {
       case 'vertex': msg = `${job.faceName} pulled ${r.t > 0 ? 'out' : 'in'} until its guides met at one point: it is gone and its corners are now one vertex.`; break;
       case 'edge': msg = `${job.faceName} pulled ${r.t > 0 ? 'out' : 'in'} until its guides met along a line: it is gone and its corners are now one edge.`; break;
-      case 'flush': msg = r.merged ? `${job.faceName} is flush with the rim and now one flat face with ${r.merged} face${r.merged === 1 ? '' : 's'} round it${face ? ` (P${face.no})` : ''}.` : `${job.faceName} moved to the ends of its guide edges; the faces between are gone.${r.why === 'concave' ? ' The flat faces there stay separate (together they would not be convex).' : ''}`; break;
+      case 'flush': msg = r.merged ? `${job.faceName} reached the rim: it and the ${r.merged} face${r.merged === 1 ? '' : 's'} round it are now one flat face${face ? `, P${face.no}` : ''}.` : `${job.faceName} moved to the ends of its guide edges; the faces between are gone.${r.why === 'concave' ? ' The flat faces there stay separate (together they would not be convex).' : ''}`; break;
       case 'raised': msg = `${job.faceName} raised ${mm(r.t - (ev ? ev.t : 0))} mm above the rim, with the outline it had when the drag began.`; break;
       default: {
         const grow = job.plan.edges.reduce((a, e) => a + e.c * e.L0, 0) * r.t;
