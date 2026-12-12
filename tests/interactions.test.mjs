@@ -530,6 +530,64 @@ test('a sideways drag on the bottom cube carries the cube on it; the side cube s
   assert.deepEqual(ws.joyTarget().map((p) => p.id).sort(), ws.componentOf(exposed(ws, base)).map((p) => p.id).sort());
 });
 
+// A phone camera looks down from in front, so a drag toward the viewer
+// runs down the screen, where the solid underneath is drawn.
+function phoneCamera(ws) {
+  return cameraAt(ws, vec(edge * 1.6, edge * 4.6, edge * 4.8), vec(edge, edge * 1.5, 0));
+}
+
+test('a solid underneath or on top is never the drag direction; one beside is', () => {
+  const { ws, ids: [a, b, c, d, e] } = makeWorkspace([[0, 0, 0], [1, 0, 0], [2, 0, 0], [1, 1, 0], [2, 1, 0]]);
+  phoneCamera(ws);
+  const graph = ws.splitGraph(ws.componentOf(exposed(ws, d)));
+  const held = unitById(ws, graph, d);
+  const grab = vec(edge, edge * 2, 0);
+  const screenDrag = (delta) => [ws.splitScreen(grab), ws.splitScreen(grab.clone().add(delta))];
+  const toward = (unit, a0, a1) => { const v = ws.splitToward(graph, unit, a0, a1); return v ? origin(ws, v.panels[0]) : null; };
+  // the scene shows the old trouble: toward the viewer runs at the cube below on screen
+  const [s0, s1] = screenDrag(vec(0, 0, edge));
+  const below = ws.splitScreen(vec(edge, edge, 0)).sub(ws.splitScreen(centre(ws, d)));
+  assert.ok(s1.clone().sub(s0).normalize().dot(below.normalize()) > Math.cos(Math.PI / 4), 'on screen the drag points at the cube below');
+  assert.equal(toward(held, s0, s1), null, 'toward the viewer: the cube below is not taken');
+  assert.equal(toward(held, ...screenDrag(vec(0, 0, -edge))), null, 'away from the viewer: nothing');
+  assert.equal(toward(held, ...screenDrag(vec(-edge, 0, 0))), null, 'to the left: open space');
+  assert.equal(toward(held, ...screenDrag(vec(edge, 0, 0))), e, 'to the right: the cube beside it');
+  // from the bottom row, the cube on top is not pointed at either (it comes along anyway)
+  const base = unitById(ws, graph, b);
+  const g2 = vec(edge, edge * 0.5, edge * 0.5);
+  const up = [ws.splitScreen(g2), ws.splitScreen(g2.clone().add(vec(0, 0, -edge)))];
+  assert.equal(toward(base, ...up), null);
+  assert.deepEqual(unitOrigins(ws, ws.splitGroup(graph, base, null)), [b, d]);
+});
+
+test('on a phone, dragging the top cube of a stack toward the viewer takes it alone', () => {
+  const { ws, ids: [a, b, c, d] } = makeWorkspace([[0, 0, 0], [1, 0, 0], [2, 0, 0], [1, 1, 0]]);
+  const camera = phoneCamera(ws);
+  const panel = exposed(ws, d, vec(0, 1, 0));
+  const point = vec(edge, edge * 2, 0);
+  const hit = { panel, point, normal: vec(0, 1, 0), distance: point.distanceTo(camera.position) };
+  ws.app.pickActive = () => hit;
+  const ptr = {
+    id: 32, kind: 'screen',
+    ray: new Ray(camera.position, point.clone().sub(camera.position).normalize()),
+    pick: () => hit,
+    onPlane: (plane) => ptr.ray.intersectPlane(plane, new Vector3()),
+  };
+  const at = [a, b, c, d].map((id) => centre(ws, id));
+  assert.equal(ws.tools.down(ptr), true);
+  ptr.ray.direction.copy(point.clone().add(vec(0, 0, edge * 3.5)).sub(camera.position).normalize());
+  ws.tools.move(ptr);
+  assert.equal(ws.splitLast.toward, null);
+  assert.equal(ws.splitLast.splits, 1);
+  assert.deepEqual(unitOrigins(ws, ws.detach.group), [d]);
+  ws.tools.up(ptr);
+  assert.equal(ws.history.length, 1);
+  const moved = centre(ws, d).sub(at[3]);
+  assert.ok(moved.z > 3 * edge && Math.abs(moved.y) < 1e-8, 'the top cube slid toward the viewer at its height');
+  assert.equal(ws.shell.pieces().length, 2, 'two objects: the row and the cube');
+  for (const [i, id] of [a, b, c].entries()) assert.ok(centre(ws, id).distanceTo(at[i]) < 1e-8, 'the row stayed');
+});
+
 test('Cut & Join joystick: lift a joined pair, let go, slide it to a higher face, tap the green copy', () => {
   const { ws, ids: [low, high, p, q] } = makeWorkspace([[0, 0, 0], [0, 1, 0], [2, 0, 0], [3, 0, 0]]);
   cameraAt(ws, vec(0.2, 0.4, 1.5), vec(0.2, 0.1, 0));

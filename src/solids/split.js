@@ -9,6 +9,12 @@
 //   - sideways, into open space: B is the starting piece.
 // The direction is read on the screen, from where the press started, once
 // the finger or pointer has moved a little, and it holds for the whole drag.
+// The drag slides the solid across the work surface, so only a solid joined
+// beside it (its join less than 45° from upright) can be pointed at: one it
+// sits on, or one sitting on it, never can, however the camera shows them.
+// A stacked solid dragged any way comes away alone (the one below stays;
+// what is above it comes along), even on a phone, whose camera looks down so
+// a drag toward the viewer runs down the screen, toward the solid beneath.
 // Before outlining the group, also carry every solid it supports through
 // an upward-facing join, using the work surface's up axis. From then on
 // the moving group is outlined (orange)
@@ -29,6 +35,9 @@ const T = SolidsTools.prototype;
 const pairKey = (e) => e.uses.map((u) => `${u.panel.id}#${u.i}`).sort().join('|');
 const centroid = (w) => w.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(w.length);
 const CONE = Math.cos(45 * Math.PI / 180);   // within 45° of a joined solid: toward it
+// A join whose face turns more than 45° up or down (|n.y| > this) is above or
+// below: a drag across the surface never runs toward it.
+const LEVEL = Math.sin(45 * Math.PI / 180);
 const DECIDE_PX = 10;                          // the drag reads its direction after this many pixels
 
 // The solids of a form and how they are joined (face to face).
@@ -97,6 +106,7 @@ W.splitScreen = function (v) {
 };
 
 // The joined solid a drag on screen from a to b points at (null: none).
+// Only solids joined beside u count: see LEVEL.
 W.splitToward = function (G, u, a, b) {
   const d = b.clone().sub(a);
   if (d.length() < 1e-6) return null;
@@ -104,6 +114,7 @@ W.splitToward = function (G, u, a, b) {
   const c = this.splitScreen(this.shellGroup.localToWorld(u.centre.clone()));
   let best = null, bc = CONE;
   for (const l of G.links.get(u)) {
+    if (Math.abs(l.h.n.y) > LEVEL) continue;   // above or below: not across the surface
     const s = this.splitScreen(this.shellGroup.localToWorld(l.at.clone())).sub(c);
     if (s.length() < 4) continue;   // seen end on: it cannot be pointed at
     const cos = d.dot(s.normalize());
@@ -158,7 +169,7 @@ T.beginCutJoinSolid = function (ptr, hit) {
     },
     end: (p) => {
       if (g) { g.end(p); return; }
-      if (!decided) ws.app.toast(`Drag this ${u.name} to split it. Joined solids above it come along. Drag toward a neighbour to take that side too.`, 5000);
+      if (!decided) ws.app.toast(`Drag this ${u.name} to split it. Joined solids above it come along. Drag toward a solid joined beside it to take that side too.`, 5000);
     },
     cancel: (p) => { if (g) g.cancel?.(p); },
   };
