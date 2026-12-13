@@ -618,11 +618,13 @@
   .ws-name .dirty { color: var(--saffron); font-weight: 500; font-size: 12px; margin-left: 6px; }
   .ws-menu { position: fixed; z-index: 30; left: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 62px); width: min(300px, calc(100vw - 2 * var(--gap))); padding: 6px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 90px); overflow: auto; }
   .ws-menu > button { justify-content: flex-start; width: 100%; min-height: 40px; gap: 10px; }
+  .ws-menu > * { flex-shrink: 0; }   /* (a long menu scrolls; its rows keep their height) */
   .ws-sep { height: 1px; background: var(--glass-edge); margin: 4px 6px; }
   .ws-mlabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px 2px; }
   .ws-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
   .ws-seg button { flex: 1; min-height: 36px; font-size: 12.5px; padding: 0 6px; }
   /* Theme: six choices, three to a row, each with a small swatch (its sky, table and paper) */
+  .ws-sounds button { min-height: 38px; }
   .ws-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
   .ws-themes button { min-height: 38px; font-size: 12.5px; padding: 0 6px; gap: 7px; justify-content: flex-start; }
   .ws-sw { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
@@ -1075,7 +1077,7 @@
     <button type="button" data-theme="warm" title="Warm terrace: the default"><span class="ws-sw" aria-hidden="true"></span>Warm</button><button type="button" data-theme="soft" title="Soft: muted colours and gentle light"><span class="ws-sw" aria-hidden="true"></span>Soft</button><button type="button" data-theme="bold" title="Bold: deeper colours and stronger contrast"><span class="ws-sw" aria-hidden="true"></span>Bold</button><button type="button" data-theme="earth" title="Earth: clay, stone, wood and muted greens"><span class="ws-sw" aria-hidden="true"></span>Earth</button><button type="button" data-theme="dark" title="Dark: a dusk terrace with a lit work table"><span class="ws-sw" aria-hidden="true"></span>Dark</button><button type="button" data-theme="light" title="Light: bright daylight and pale, neutral materials"><span class="ws-sw" aria-hidden="true"></span>Light</button>
   </div>
   <div class="ws-mlabel" id="wsSoundLabel">Sound</div>
-  <div class="ws-seg" role="group" aria-labelledby="wsSoundLabel">
+  <div class="ws-seg ws-sounds" role="group" aria-labelledby="wsSoundLabel">
     <button type="button" data-sound="silent" title="No sound (every visit starts silent)">Silent</button><button type="button" data-sound="nature" title="Nature: soft water, birds and wind">Nature</button><button type="button" data-sound="dance" title="Light dance: a gentle instrumental beat, quietly">Light dance</button>
   </div>
   <div class="ws-sep"></div>
