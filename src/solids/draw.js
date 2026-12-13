@@ -127,6 +127,20 @@ W.setInk = function (key, value, tool = null) {
   this.app.notify?.();
 };
 
+// Brush's size, as a fraction of the edge length (a drag on the round
+// control sets it; strokes already made keep theirs), and its diameter in mm.
+W.brushWidth = function () {
+  const d = this.state.draw || (this.initDraw(), this.state.draw);
+  return d.brush.wf || ART_WIDTHS[d.brush.width] || ART_WIDTHS[1];
+};
+W.setBrushWidth = function (wf) {
+  const d = this.state.draw || (this.initDraw(), this.state.draw);
+  const lo = 0.0005 / this.edgeLen, hi = 0.02 / this.edgeLen;   // 0.5 mm to 20 mm across
+  d.brush.wf = Math.min(hi, Math.max(lo, wf));
+  this.app.notify?.();
+};
+W.brushMM = function () { return this.brushWidth() * this.edgeLen * 1000; };
+
 W.setDrawOption = function (key, value) {
   const d = this.state.draw || (this.initDraw(), this.state.draw);
   if (d[key] === value) return;
@@ -215,7 +229,7 @@ T.beginDraw = function (ptr) {
   if (d.tool !== 'brush') return null;
   const ink = d.brush;
   const kind = ink.style === 'pen' ? null : 'brush';
-  const w = ART_WIDTHS[ink.width] * ws.edgeLen;
+  const w = (ink.wf || ART_WIDTHS[ink.width]) * ws.edgeLen;
   const pts = [];
   const add = (p) => {
     if (!p) return;

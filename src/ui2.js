@@ -2,6 +2,7 @@ import { SHAPES, shapeByKey } from './solids/pieces.js';
 import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
+import { PRESETS } from './solids/presets.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -10,7 +11,7 @@ import { checkImport } from './solids/importcheck.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const TOOL_ICON = { modify: 't-modify', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
+const TOOL_ICON = { modify: 't-net', recess: 't-recess', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-foldcube', cut: 't-join', mirror: 't-mirror' };
 const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta', icosa: 'p-icosa', dodeca: 'p-dodeca' };
 
 // The brief form of a message for the canvas: its first sentence, or the
@@ -29,6 +30,25 @@ export function briefOf(msg) {
   }
   if (cut < 0) { cut = first.lastIndexOf(' ', 96); if (cut < 30) cut = 96; }
   return `${first.slice(0, cut).replace(/[,;:—\s]+$/, '')}…`;
+}
+
+// Brush's sample on its round control, on a 42-unit disc where 1 unit is
+// 1 px: the brush's width (0.5 mm draws 2 px, 20 mm 40 px) and a tapered
+// stroke (a gentle S) at that width. (Timelapse draws the same.)
+export function brushSampleShape(mm) {
+  const px = 2 + (Math.min(20, Math.max(0.5, mm)) - 0.5) / 19.5 * 38;
+  const w = Math.min(20, Math.max(1.6, px));
+  const P = [[6, 28], [15, 8], [26, 36], [36, 14]];
+  const at = (t) => { const u = 1 - t; const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1].map((j) => k.reduce((s, c, i) => s + c * P[i][j], 0)); };
+  const L = [], R = [], N = 28;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, p = at(t), q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01));
+    let dx = q[0] - o[0], dy = q[1] - o[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const h = (w / 2) * (0.22 + 0.78 * Math.sin(Math.PI * t) ** 0.7);   // tapered at both ends
+    L.push(`${(p[0] - dy * h).toFixed(2)} ${(p[1] + dx * h).toFixed(2)}`);
+    R.push(`${(p[0] + dy * h).toFixed(2)} ${(p[1] - dx * h).toFixed(2)}`);
+  }
+  return { px, d: `M${L.join('L')}L${R.reverse().join('L')}Z` };
 }
 
 // Whether a message needs the person's attention now (it shows over the
@@ -106,6 +126,21 @@ export class WorkspaceUI {
     const sui = app.solidsUI;
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
+    // (test scenes, each in a new workspace: kept out of the menu; the test
+    // harness opens one with ?preset=joined, or lists them all with ?presets)
+    {
+      const box = $('#wsPresets');
+      for (const pr of PRESETS) {
+        const b = document.createElement('button');
+        b.setAttribute('role', 'menuitem');
+        b.dataset.preset = pr.key;
+        b.title = pr.tip;
+        b.textContent = pr.name;
+        b.addEventListener('click', () => { setMenu(false); sui.protect(() => { ws.newEmpty(); ws.loadPreset(pr.key); }); });
+        box.appendChild(b);
+      }
+      box.hidden = !new URLSearchParams(location.search).has('presets');
+    }
     item('#wsSave', () => sui.saveProject());
     item('#wsSaveAs', () => {
       const inp = $('#saveName');
@@ -116,7 +151,8 @@ export class WorkspaceUI {
       inp.focus(); inp.select();
     });
     item('#wsExport', () => $('#exportShellBtn').click());
-    item('#wsImport', () => sui.protect(() => $('#wsImportFile').click()));
+    item('#wsBackup', () => sui.backupProjects());
+    item('#wsRestore', () => $('#wsImportFile').click());
     item('#wsHelp', () => { $('#helpDialog').hidden = false; });
     $('#wsImportFile').addEventListener('change', (e) => this.importFile(e));
     $$('[data-surface]').forEach((b) => b.addEventListener('click', () => { app.setSurface(b.dataset.surface); this.render(); }));
@@ -126,11 +162,11 @@ export class WorkspaceUI {
     // and the new action starts from there (no jump to the end pose).
     // Unfold is one tap: each assembly keeps a layout that already works, else gets a single net, else a split with the fewest extra cuts (details in Info → Last Unfold).
     // (each turns the Preview off at once, before the action starts)
-    for (const id of ['#wsUnfold', '#wsRefold', '#wsArrange', '#wsAlternate']) on(id, () => ws.previewOff?.(id.slice(3).toLowerCase()));
+    // 2D also spaces loose pieces apart; after it, the round control at the
+    // left steps through the layouts of the selected net (toolset.js).
+    for (const id of ['#wsUnfold', '#wsRefold']) on(id, () => ws.previewOff?.(id.slice(3).toLowerCase()));
     on('#wsUnfold', () => { app.toast('Unfolding: looking for a net that does not overlap…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets('auto')), 60); });
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
-    on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
-    on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
     // Web / AR / VR (the choices in the view-mode menu; each closes it)
     $$('[data-session]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.session;
@@ -160,19 +196,15 @@ export class WorkspaceUI {
       pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(kind); });
       on(more, () => { if ($('#wsPickerPanel').hidden || this.pickerKind !== kind) this.openPicker(kind); else this.closePicker(); });
     }
-    // The bar while adding
-    $$('[data-place-mode]').forEach((b) => b.addEventListener('click', () => ws.setPlaceLoose(b.dataset.placeMode === 'loose')));
-    on('#wsPlaceDone', () => ws.cancelPlacing());
-    on('#wsPlaceOk', () => ws.confirmPlace());
-    on('#wsPlaceNo', () => ws.cancelConfirm());
+    // The choices with the picker while adding
+    on('#wsPlaceOk2', () => ws.confirmPlace());
+    on('#wsPlaceNo2', () => ws.cancelConfirm());
     // Brush and Fill (left), and the round colour control while drawing
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
-    on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
-    on('#wsSpin', () => ws.setMirrorSpin?.(!ws.mirrorSpin));
-    on('#wsPalm', () => ws.setPalm?.(!ws.palmOn));
     this.initInk();
     this.initJoy();
+    this.initMode();
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Preview: the ghost at the top right. A view toggle only: Edit, Fold or
@@ -224,24 +256,30 @@ export class WorkspaceUI {
       if (drag?.moved || dragged() || !ws.drawIsOn?.()) return;
       if (pop.hidden) this.openInkPop(); else this.closeInkPop();
     });
-    // a drag up or down: opacity
+    // a drag up or down: Brush's size (its diameter shows beside the
+    // circle), Fill's opacity
     box.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!ws.drawIsOn?.()) return;
-      drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, moved: false };
+      const brush = ws.state.draw.tool === 'brush';
+      drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, w0: brush ? ws.brushWidth() : 0, brush, moved: false };
     });
     box.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const dy = e.clientY - drag.y0;
       if (!drag.moved && Math.abs(dy) < 7) return;
-      if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+      if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } if (drag.brush) box.classList.add('sizing'); }
       e.preventDefault();
-      ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
+      if (drag.brush) { ws.setBrushWidth(drag.w0 * 2 ** (-dy / 60)); this.showInkSize(); }   // up: wider
+      else ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      if (drag.moved) dragEnd = performance.now();
+      if (drag.moved) dragEnd = this.inkDragEnd = performance.now();
+      if (drag.brush && drag.moved) { this.note?.(`Brush size: ${ws.brushMM().toFixed(1)} mm across.`); setTimeout(() => this.showInkSize(false), 900); }
+      box.classList.remove('sizing');
       drag = null;
+      this.renderInk();
     };
     box.addEventListener('pointerup', end);
     box.addEventListener('pointercancel', end);
@@ -250,6 +288,7 @@ export class WorkspaceUI {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (pop.hidden) this.openInkPop(); else this.closeInkPop(); return; }
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
+      if (ws.state.draw.tool === 'brush') { ws.setBrushWidth(ws.brushWidth() * (e.key === 'ArrowUp' ? 1.15 : 1 / 1.15)); this.showInkSize(); clearTimeout(this.inkSizeT); this.inkSizeT = setTimeout(() => this.showInkSize(false), 1200); return; }
       ws.setInk('o', ws.drawInk().o + (e.key === 'ArrowUp' ? 0.05 : -0.05));
     });
     // A tap outside closes it, and does nothing else on the model.
@@ -326,6 +365,146 @@ export class WorkspaceUI {
       if (keys.size) keyPush(); else release();
     });
     box.addEventListener('blur', () => { if (held?.id === 'keys') release(); });
+  }
+
+  // An Info line.
+  note(text, attention = false) { this.app.statusText = text; this.noteAction(text, { attention }); }
+
+  // Brush's size beside the round control, while it changes.
+  showInkSize(show = true) {
+    const el = $('#wsInkSize'), box = $('#wsInk');
+    if (!show || box.hidden) { el.hidden = true; return; }
+    const ws = this.ws;
+    const mm = ws.brushMM();
+    const r = box.getBoundingClientRect();
+    el.hidden = false;
+    el.style.left = `${Math.round(r.right + 10)}px`;
+    el.style.top = `${Math.round(r.top + r.height / 2 - el.offsetHeight / 2)}px`;
+    const dot = el.querySelector('.ink-dot');
+    const px = Math.max(3, Math.min(30, mm * 2.4));
+    dot.style.width = dot.style.height = `${px.toFixed(1)}px`;
+    const ink = ws.state.draw.brush;
+    dot.style.setProperty('--ink-col', ink.c);
+    el.querySelector('.ink-mm').textContent = `Ø ${mm.toFixed(1)} mm`;
+  }
+
+  // The round control: each tool's one switch (toolset.js). A tap turns it
+  // on or off. With Move's swirl on, a drag up or down on it raises or
+  // lowers the object (one Undo step per drag). After 2D, with no tool, a
+  // tap shows the next layout of the selected net.
+  initMode() {
+    const ws = this.ws;
+    const box = $('#wsMode');
+    let held = null;
+    const FULL = 40;
+    box.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      held = { id: e.pointerId, y0: e.clientY, lift: false };
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      const dy = e.clientY - held.y0;
+      if (!held.lift) {
+        if (Math.abs(dy) < 8) return;
+        if (ws.roundKind?.() !== 'move') { held.moved = true; return; }
+        if (!ws.roundOn?.()) { held.moved = true; if (!held.said) { held.said = true; this.note('Turn the swirl on (tap it) to raise or lower the object by dragging it.', true); } return; }
+        if (!ws.joyStart?.()) { held.moved = true; return; }
+        held.lift = true;
+        box.classList.add('lifting');
+        try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      e.preventDefault();
+      ws.joySet(0, Math.max(-1, Math.min(1, -dy / FULL)));
+    });
+    const up = (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      const h = held;
+      held = null;
+      box.classList.remove('lifting');
+      if (h.lift) { ws.joyEnd?.(); h.done = true; this.liftEnd = performance.now(); }
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+    // (a child losing the press to the circle is not the end of it)
+    box.addEventListener('lostpointercapture', (e) => { if (e.target === box) up(e); });
+    box.addEventListener('contextmenu', (e) => e.preventDefault());
+    box.addEventListener('click', () => {
+      if (performance.now() - (this.liftEnd || -1e9) < 400) return;
+      ws.roundTap?.();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (ws.roundKind?.() !== 'move' || !ws.roundOn?.() || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      if (!ws.joy && !ws.joyStart?.()) return;
+      ws.joySet(0, e.key === 'ArrowUp' ? 0.5 : -0.5);
+    });
+    box.addEventListener('keyup', (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && ws.joy) ws.joyEnd?.(); });
+  }
+
+  renderMode() {
+    const ws = this.ws;
+    const box = $('#wsMode');
+    const k = ws.roundKind?.() || null;
+    box.hidden = !k;
+    if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
+    const on = !!ws.roundOn?.();
+    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 's-pent', move: 't-swirl', recess: 't-guides', layouts: 'a-alt' };
+    const NAME = {
+      edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
+      fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
+      delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
+      move: on ? 'Swirl on (as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Swirl off: drag the object to slide it along the table. Tap to turn and lift it again',
+      recess: on ? 'Guides on: a corner or edge cut marks the midpoints and ends of the edges it runs along, snaps to them and turns them green when it reaches them. Tap to turn the guides off' : 'Guides off. Tap to mark the midpoints and ends of the edges a cut runs along, and snap the cut to them',
+      layouts: 'Next layout of the selected net',
+    };
+    const use = box.querySelector('use');
+    if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
+    const n = k === 'layouts' ? ws.layoutLabel() : '';
+    const nEl = box.querySelector('.ws-mode-n');
+    if (nEl.dataset.n !== n) {
+      nEl.dataset.n = n;
+      nEl.replaceChildren();
+      if (n) {
+        const [a, b] = n.split('/');
+        const span = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
+        nEl.append(span('fr-n', a), span('fr-bar', ''), span('fr-d', b));
+      }
+    }
+    box.classList.toggle('counts', !!n);
+    box.classList.toggle('swirl', k === 'move');
+    if (box.getAttribute('aria-pressed') !== String(on)) box.setAttribute('aria-pressed', String(on));
+    const label = k === 'layouts' ? `${n ? `Layout ${n.replace('/', ' of ')}` : 'Layouts'}: tap for the next valid layout of the selected net` : NAME[k];
+    if (box.title !== label) { box.title = label; $('#wsModeName').textContent = label; }
+  }
+
+  // The choices while adding, beside the picker that is on.
+  renderPlaceOpts() {
+    const ws = this.ws;
+    const el = $('#wsPlaceOpts');
+    const kind = ws.placing ? ws.placing.kind : null;
+    // (only a seam that adding would open asks: ✓ opens it, ✕ keeps it)
+    const ask = !!ws.placeConfirm;
+    const show = !!kind && ask;
+    el.hidden = !show;
+    if (!show) return;
+    $('#wsPlaceOk2').hidden = !ask;
+    $('#wsPlaceNo2').hidden = !ask;
+    const pick = $(kind === 'solid' ? '#wsPicker3d' : '#wsPicker');
+    // Directly above the picker, in the toolbar's own strip, so the table
+    // stays free to tap; where there is no room above, past its arrow.
+    const r = (pick.closest('.ws-col') || pick).getBoundingClientRect();
+    const h = el.offsetHeight;
+    const topBar = $('#wsTop')?.getBoundingClientRect();
+    const floor = Math.max(8, topBar && topBar.height ? topBar.bottom + 8 : 8);
+    if (r.top - h - 6 >= floor) {
+      el.style.left = `${Math.round(r.left + (r.width - el.offsetWidth) / 2)}px`;
+      el.style.top = `${Math.round(r.top - h - 6)}px`;
+    } else {
+      const more = pick.parentElement && pick.parentElement.querySelector('.ws-more');
+      const right = more && !more.hidden ? Math.max(r.right, more.getBoundingClientRect().right) : r.right;
+      el.style.left = `${Math.round(right + 6)}px`;
+      el.style.top = `${Math.round(r.top)}px`;
+    }
   }
 
   // What the ghost shows now: 3D beside a flat net, 2D beside a folded form
@@ -441,6 +620,18 @@ export class WorkspaceUI {
     this.closeInkPop();
   }
 
+  // Brush's round control: a tapered stroke at the brush's width (at rest)
+  // and a circle as wide as the brush (while its size is dragged), on a
+  // 42-unit paper disc where 1 unit is 1 px: 0.5 mm draws 2 px, 20 mm 40 px.
+  renderBrushSample(box, mm) {
+    const { px, d } = brushSampleShape(mm);
+    const key = px.toFixed(2);
+    if (box.dataset.sample === key) return;
+    box.dataset.sample = key;
+    box.querySelector('.ink-size').setAttribute('r', (px / 2).toFixed(2));
+    box.querySelector('.ink-stroke').setAttribute('d', d);
+  }
+
   renderInk() {
     const ws = this.app.solids;
     const d = ws.state.draw;
@@ -459,9 +650,14 @@ export class WorkspaceUI {
     if (!d.on) { this.closeInkPop(); return; }
     const ink = d[d.tool];
     box.style.setProperty('--ink-col', rgba(ink.c, ink.o));
+    box.style.setProperty('--ink-hex', ink.c);
+    box.style.setProperty('--ink-o', String(ink.o));
+    const brush = d.tool === 'brush';
+    box.classList.toggle('brush', brush);
+    if (brush) this.renderBrushSample(box, ws.brushMM());
     const pick = $('#wsInkPick');
     if (pick.value !== ink.c) pick.value = ink.c;
-    box.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)} (tap to choose; drag up or down to change the opacity)`);
+    box.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)}${d.tool === 'brush' ? `, ${ws.brushMM().toFixed(1)} mm across (tap to choose; drag up or down to change the size)` : ' (tap to choose; drag up or down to change the opacity)'}`);
     if (!$('#wsInkPop').hidden) this.inkSync?.();
   }
 
@@ -474,13 +670,13 @@ export class WorkspaceUI {
     if (!this.cornerObs) {
       const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
       this.cornerObs = new MutationObserver(again);
-      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
       addEventListener('resize', again);
     }
     const H = innerHeight, cw = corner.getBoundingClientRect();
     const x0 = innerWidth - Math.max(cw.width, 50) - 14;
     let lift = 10;
-    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) {
+    for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) {
       if (el.hidden || !el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
@@ -568,12 +764,11 @@ export class WorkspaceUI {
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    if (/\.json$/i.test(f.name)) {
-      let data = null;
-      try { data = JSON.parse(await f.text()); } catch { app.toast('That file could not be read as a saved model.'); return; }
-      ws.importProject(data, f.name);
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') {
+      await app.solidsUI.restoreFile(f);
       return;
     }
+    // (an .obj or .glb model still comes in as editable faces, added to the open project)
     const bytes = new Uint8Array(await f.arrayBuffer());
     const r = checkImport(f.name, bytes);
     this.lastImport = { name: f.name, ...r };
@@ -706,39 +901,24 @@ export class WorkspaceUI {
       p2.setAttribute('aria-pressed', String(placingKind === 'shape'));
       p3.setAttribute('aria-pressed', String(placingKind === 'solid'));
     }
-    // The bar while adding
+    // While adding: the picker stays lit, its choices sit with it (see
+    // renderPlaceOpts), and what placing says goes to Info's latest line.
     {
-      const bar = $('#wsPlaceBar');
       document.body.classList.toggle('placing', !!placingKind);
-      bar.hidden = !placingKind;
       if (placingKind) {
-        const solid = placingKind === 'solid';
-        const name = solid ? TEMPLATES[ws.state.solidType].name : shapeByKey(ws.state.shapeType).name;
-        $('#wsPlaceIcon').setAttribute('href', `#${solid ? SOLID_ICON[ws.state.solidType] : `s-${ws.state.shapeType}`}`);
-        $('#wsPlaceName').textContent = name;
-        const ask = !!ws.placeConfirm;
-        $('#wsPlaceMode').hidden = solid || ask;
-        $$('[data-place-mode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose)));
-        $('#wsPlaceOk').hidden = !ask;
-        $('#wsPlaceNo').hidden = !ask;
-        $('#wsPlaceDone').hidden = ask;
         const m = ws.placeMsg || { text: '', tone: 'info' };
-        const msg = $('#wsPlaceMsg');
-        if (msg.textContent !== m.text) msg.textContent = m.text;
-        msg.dataset.tone = m.tone;
-        // (the bar shows no text: what it says is Info's latest line)
         if (m.text && this.placeNoted !== m.text) { this.placeNoted = m.text; const at = m.tone === 'bad' || m.tone === 'ask'; queueMicrotask(() => this.noteAction(m.text, { attention: at })); }
-        bar.setAttribute('aria-label', `Adding: ${name}`);
       }
     }
     this.renderInk();
-    { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
-    { const sb = $('#wsSpin'); const ok = !!ws.mirrorSpinApplies?.(); sb.hidden = !ok; sb.setAttribute('aria-pressed', String(ok && !!ws.mirrorSpin)); }
-    { const pb = $('#wsPalm'); const ok = !!ws.palmApplies?.(); pb.hidden = !ok; pb.setAttribute('aria-pressed', String(!!ws.palmOn)); pb.title = ws.palmOn ? 'Join by touch is on: tap a face of the solid to move, then a matching face of the solid that stays (tap to turn it off)' : 'Join by touch: tap a face of the solid to move, then a matching face of the solid that stays'; }
-    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
+    this.renderMode();
+    this.renderPlaceOpts();
+    // (the joystick is Cut & Join's; Move lifts with its swirl)
+    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !(ok && ws.palmApplies?.()); if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
-    // Tools: Edit · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
+    // Tools: Edit · Recess · Fold · Delete, then Move · Cut & Join · Mirror
+    // (Move's swirl turns; Rotate has no button of its own).
     // (Preview is the ghost at the top right; its tag says what it shows.)
     {
       const pb = $('#wsPreview'), on = !!ws.previewIsOn?.(), tag = this.ghostTag();
@@ -747,7 +927,8 @@ export class WorkspaceUI {
       if (tg.textContent !== tag) tg.textContent = tag;
       pb.setAttribute('aria-label', `Preview (${tag === '2D·3D' ? '2D and 3D' : tag})${on ? ', on' : ''}`);
     }
-    const sig = `one|${ws.state.mtool}`;
+    const recessOk = !!ws.recessEligible?.();
+    const sig = `one|${ws.state.mtool}|${recessOk}`;
     const boxes = [$('#wsTools'), $('#wsTools2')];
     if (boxes[0].dataset.sig !== sig) {
       boxes[0].dataset.sig = sig;
@@ -759,8 +940,10 @@ export class WorkspaceUI {
           b.dataset.mtool = t.key;
           b.title = `${t.name}: ${t.tip}`;
           b.setAttribute('aria-label', t.name);
-          b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
+          b.setAttribute('aria-pressed', String(ws.state.mtool === t.key || (t.key === 'move' && ws.state.mtool === 'rotate')));
           if (t.later) b.classList.add('later');
+          // Recess needs a closed solid; without one it says so in Info.
+          if (t.key === 'recess' && !recessOk) b.setAttribute('aria-disabled', 'true');
           b.innerHTML = `<svg class="i"><use href="#${TOOL_ICON[t.key]}"/></svg><span class="sr">${t.name}</span>`;
           b.addEventListener('click', () => ws.setModeTool(t.key));
           box.appendChild(b);

@@ -49,11 +49,22 @@ import './solids/timelapse.js';
 import './solids/tlvideo.js';
 import './solids/mirrorturn.js';
 import './solids/palmjoin.js';
+import './solids/split.js';
+import './solids/cjlift.js';
+import './solids/recess.js';
+import './solids/reshape.js'; // Edit with folds: reshape a solid directly
+import './solids/assembly.js'; // Edit with folds and Recess on joined assemblies
+import './solids/recessrun.js'; // Recess: a straight ridge across a join, chamfered in one cut
+import './solids/recesssurf.js'; // Recess: several flat faces selected and dragged together
+import './solids/recessguide.js'; // Recess: guides (midpoint marks) in the round control
+import './solids/toolset.js'; // the simplified toolbar and its round control
+import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
+import { BUILD } from './version.js';
 
 const PALETTE = ['#1d1f2b', '#d8452f', '#f0a325', '#f2d64b', '#3f9b5a', '#2f74c0', '#7a4bb3', '#ffffff'];
 const BRUSH_SIZES = [1, 2, 3, 5, 8, 12, 18, 25, 35];
@@ -100,7 +111,10 @@ class App {
     this.initPreviews();
     // One workspace: flat nets, folded forms and 3D objects together. The older paper
     // sheet is no longer offered (it opens only with #paper).
-    this.space = location.hash === '#paper' ? 'paper' : 'solids';
+    // (An older tab or bookmark may still end in #paper: it opens the
+    // workspace too. The sheet opens only with ?paper in the address.)
+    this.space = /[?&]paper\b/.test(location.search) ? 'paper' : 'solids';
+    if (this.space === 'solids' && location.hash === '#paper') { try { history.replaceState(null, '', '#solids'); } catch { /* ignore */ } }
     this.solids = new SolidsWorkspace(this);
     this.surface.add(this.solids.root);
     this.placement = new Placement(this);
@@ -135,7 +149,7 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');
@@ -1234,6 +1248,12 @@ class App {
         else if (k === '0' || k === 'home') this.solids.resetView();
         else if (k === 'u') this.solids.topUnfold();
         else if (k === 'r') this.solids.topRefold();
+        else if ((k === '[' || k === ']') && !this.solids.tools.isBusy()) {
+          // [ and ] step a Mirror or Cut & Join preview to the previous or
+          // next matching position about its face.
+          const d = k === ']' ? 1 : -1;
+          if (this.solids.mirrorStep?.(d) || this.solids.palmStep?.(d)) e.preventDefault();
+        }
         else if (k.startsWith('arrow') && !this.solids.tools.isBusy()) {
           // Arrow keys turn the view in every tool.
           e.preventDefault();
@@ -1471,4 +1491,56 @@ function makeMatTexture(wM, hM) {
   return t;
 }
 
-window.app = new App();
+// ------------------------------------------------------------- start-up
+// The page shows its loading screen (index.html) until the scene is ready.
+// A page from another version than these scripts (a tab reopened from the
+// browser's cache) is brought up to date first, once per visit.
+window.__pfsJS = BUILD.version;
+
+function refreshAndReload() {
+  const urls = [location.href.split('#')[0]];
+  try { for (const e of performance.getEntriesByType('resource')) if (e.name.startsWith(location.origin) && /\.(js|json|css)(\?|$)/.test(e.name)) urls.push(e.name); } catch { /* ignore */ }
+  const all = Promise.all(urls.map((u) => fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(() => null)));
+  Promise.race([all, new Promise((r) => setTimeout(r, 8000))]).then(() => location.reload());
+}
+
+function onceThisVisit(key) {
+  try { if (sessionStorage.getItem(key)) return false; sessionStorage.setItem(key, '1'); return true; } catch { return false; }
+}
+
+function startApp() {
+  const boot = window.__pfsBoot;
+  const page = document.querySelector('meta[name="pfs-build"]')?.content || '';
+  if (page !== BUILD.version && onceThisVisit(`pfs.boot.skew:${page}>${BUILD.version}`)) {
+    if (boot && boot.retry) boot.retry('update');
+    else refreshAndReload();
+    return;
+  }
+  try {
+    window.app = new App();
+  } catch (err) {
+    console.error(err);
+    if (boot && boot.fail) { boot.fail('start', err); return; }
+    // (a page without the loading screen) say so over whatever was built
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:24px;background:#e4e0d6;color:#2a2c3c;font:15px system-ui,sans-serif;text-align:center';
+    box.innerHTML = '<div><p style="margin:0 0 14px">Paper Fold Studio could not start. Tap Retry to load it again. Your saved projects are kept.</p><button type="button" style="min-height:44px;padding:0 22px;border:0;border-radius:12px;background:#181c38;color:#f6f3ea;font:inherit;font-weight:700">Retry</button></div>';
+    box.querySelector('button').addEventListener('click', refreshAndReload);
+    document.body.appendChild(box);
+    return;
+  }
+  // The regular start: an empty table (or what was there). A test scene can
+  // be asked for by the address: ?preset=joined (see ☰ → Presets).
+  try {
+    const q = new URLSearchParams(location.search);
+    const ws = window.app.solids;
+    if (q.get('preset') && ws && ws.comp.isEmpty() && ws.loadPreset) ws.loadPreset(q.get('preset'), { startup: true });
+  } catch (err) { console.error(err); }
+  // Revealed once the first frames of the scene are drawn.
+  let n = 0;
+  const frame = () => { if (++n >= 2) { if (boot && boot.done) boot.done(); } else requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+}
+
+startApp();

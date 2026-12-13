@@ -55,15 +55,42 @@ export const projects = {
   get(id) { return read().find((p) => p.id === id) || null; },
 
   // Save (new when no id). Returns the entry, or null if storage refused.
-  save({ id, name, data, summary, thumb }) {
+  save({ id, name, data, summary, thumb, thumbV }) {
     this.migrate();
     const list = read();
     let entry = id && list.find((p) => p.id === id);
     if (!entry) { entry = { id: newId() }; list.push(entry); }
-    Object.assign(entry, { name: name || entry.name || 'Untitled', savedAt: Date.now(), summary: summary || describe(data), thumb: thumb ?? entry.thumb ?? null, data });
+    Object.assign(entry, { name: name || entry.name || 'Untitled', savedAt: Date.now(), summary: summary || describe(data), thumb: thumb ?? entry.thumb ?? null, thumbV: thumb ? (thumbV || 0) : (entry.thumbV || 0), data });
     if (!write(list)) return null;
     try { localStorage.setItem(OLD_KEY, JSON.stringify(data)); } catch { /* the gallery copy is what counts */ }
     return entry;
+  },
+
+  // A new thumbnail for a saved project (nothing else changes).
+  setThumb(id, thumb, thumbV) {
+    const list = read();
+    const e = list.find((p) => p.id === id);
+    if (!e) return false;
+    e.thumb = thumb; e.thumbV = thumbV;
+    return write(list);
+  },
+
+  // Put projects from a backup into the gallery. Each keeps its id, name,
+  // time and thumbnail unless that id is taken, when it gets a new id (both
+  // copies stay). Returns the entries as stored, or null if storage refused.
+  addAll(entries) {
+    this.migrate();
+    const list = read();
+    const ids = new Set(list.map((p) => p.id));
+    const out = [];
+    for (const e of entries) {
+      const id = e.id && !ids.has(e.id) ? e.id : newId();
+      ids.add(id);
+      const entry = { id, name: e.name || 'Untitled', savedAt: e.savedAt || Date.now(), summary: e.summary || describe(e.data), thumb: e.thumb || null, thumbV: e.thumb ? (e.thumbV || 0) : 0, data: e.data };
+      list.push(entry);
+      out.push(entry);
+    }
+    return write(list) ? out : null;
   },
 
   remove(id) { const list = read().filter((p) => p.id !== id); write(list); },

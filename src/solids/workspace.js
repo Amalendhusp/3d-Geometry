@@ -10,6 +10,7 @@ import { captureLayout, applyLayout, anchorTo, elPos } from './resize.js';
 import { validateLayout } from './validate.js';
 import { resolveOverlaps as resolveOverlapsSearch, edgeLength } from './suggest.js';
 import { projects, describe as describeData } from './projects.js';
+import { studioThumb, THUMB_V } from './thumbs.js';
 
 // "Solid → Unfold" workspace: build a composition of solids, then open its
 // exterior shell panel by panel along hinges.
@@ -439,26 +440,18 @@ export class SolidsWorkspace {
     return { id: p.id || null, name: p.name || 'Untitled', savedAt: p.savedAt || null, dirty: this.isDirty() };
   }
 
+  // The gallery thumbnail: the model whole and folded, in the Studio set
+  // (thumbs.js), whatever the view and scenery here.
   thumbnail() {
-    const app = this.app, r = app.renderer;
-    if (typeof document === 'undefined' || !r || r.xr?.isPresenting) return null;
-    try {
-      r.render(app.scene, app.camera);
-      const src = r.domElement;
-      const c = document.createElement('canvas');
-      c.width = 240; c.height = 150;
-      const s = Math.max(c.width / src.width, c.height / src.height);
-      const w = src.width * s, h = src.height * s;
-      c.getContext('2d').drawImage(src, (c.width - w) / 2, (c.height - h) / 2, w, h);
-      return c.toDataURL('image/jpeg', 0.72);
-    } catch { return null; }
+    if (typeof document === 'undefined' || this.app.renderer?.xr?.isPresenting) return null;
+    return studioThumb(this, this.comp, this.shell);
   }
 
   // Save to the gallery: the current project, or a new one named `name`.
   saveProject(name) {
     const data = { v: 3, ...this.fullSnapshot() };
     const p = this.project || {};
-    const entry = projects.save({ id: name ? null : p.id, name: name || p.name || this.autoName(), data, summary: `${describeData(data)} · ${this.shell.panels.length} panels`, thumb: this.thumbnail() });
+    const entry = projects.save({ id: name ? null : p.id, name: name || p.name || this.autoName(), data, summary: `${describeData(data)} · ${this.shell.panels.length} panels`, thumb: this.thumbnail(), thumbV: THUMB_V });
     if (!entry) { this.app.toast('Saving is blocked or the browser storage is full. Use Export… to save a file instead.', 6000); return null; }
     this.project = { id: entry.id, name: entry.name, savedAt: entry.savedAt, savedChanges: this.changes || 0 };
     this.app.toast(`Saved “${entry.name}”: ${this.describe()}.`);

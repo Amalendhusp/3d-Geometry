@@ -44,7 +44,7 @@ for (const mode of ['shape', 'solid']) {
   const t = MODE_TOOLS[mode].find((x) => x.key === 'mirror');
   if (t) {
     delete t.later;
-    t.tip = 'Tap a free edge of a flat net, or a face of a closed 3D form: its mirror image across that edge or face is shown first (green if it fits). Tap the green image to add it; tap empty space to cancel';
+    t.tip = 'Tap a free edge of a flat net, or a face of a closed 3D form: its mirror image across that edge or face is shown first (green if it fits). On a 3D form, drag the image to turn it about that face. Tap the green image to add it; tap empty space to cancel';
   }
 }
 
@@ -293,8 +293,8 @@ W.mirrorShow = function (plan, { quiet = false } = {}) {
   this.mirrorMsg = plan.bad ? `Does not fit: ${plan.bad}.` : `${what}?`;
   if (quiet) return;
   this.app.toast(plan.bad
-    ? `Does not fit: ${plan.bad}. Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or tap empty space to cancel.`
-    : `${what} (green preview${plan.lift ? `, shown where it will be: the form and its mirror image rise ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}). Tap the green image to add it; tap empty space to cancel.`, 8000);
+    ? `Does not fit: ${plan.bad}.${plan.turn ? ' Drag the preview to try another orientation.' : ''} Tap another ${plan.kind === 'shape' ? 'edge' : 'face'}, or tap empty space to cancel.`
+    : `${what} (green preview${plan.lift ? `, shown where it will be: the form and its mirror image rise ${Math.round(plan.lift * 1000)} mm together to clear the table` : ''}).${plan.turn ? ' Drag the preview to turn it.' : ''} Tap the green image to add it; tap empty space to cancel.`, 8000);
 };
 
 // Where a tap's ray meets the preview (world distance), or null.

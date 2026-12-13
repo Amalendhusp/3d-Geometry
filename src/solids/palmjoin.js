@@ -1,23 +1,27 @@
-// Cut & Join: join by touch (the palm).
+// Cut & Join: join by tapping two faces, turned and confirmed on the model.
 //
-// With Cut & Join chosen, the round control at the bottom of the left
-// toolbar switches face selection on (it shows a palm while it is on).
-// Tap a face of the solid to move (it turns saffron, the rest of that solid
-// pale), then a matching face of the solid that stays: the first solid is
-// shown there in green, the two faces flush and their edges matched, with
-// the face it joins outlined through everything. A drag on the green solid
-// turns it about the axis through the centre of the joining face, square to
-// it; it settles where the faces match again (quarter turns for a square,
-// thirds for an equilateral triangle, a half turn for a rectangle), red
-// where it would pass through something (the face in the way is named in
-// Info). A tap on the green solid joins them (one Undo step, the two faces
-// that meet go inside the object, so its net leaves both out); a tap on
-// empty space cancels and leaves the solid where it was. Either way the
-// selection clears and the palm turns off. Nothing in the model changes
-// until the join: the solid is only drawn where it would go.
+// With Cut & Join, face selection is always on; there is no button for it.
+// Tap a face of the solid or assembly to move: the face is outlined in
+// saffron and the rest of its assembly turns pale. Then tap a matching face
+// on a separate solid or assembly: the whole first assembly (its own joins
+// kept) is shown there in green, the two faces flush and their edges
+// matched, with the face it joins outlined through everything. Drag the
+// preview itself to turn it about the axis through the centre of the joining
+// face, square to it, green or red alike; on release it settles where the
+// faces match (quarter turns for a square, thirds for an equilateral
+// triangle, a half turn for a rectangle), red where it would pass through
+// something (the face in the way is named in Info). A tap on the green
+// preview joins them (one Undo step; the two faces that meet go inside the
+// object, so its net leaves both out); a tap on empty space cancels and
+// leaves everything where it was; a drag on empty space turns the view.
+// Nothing in the model changes until the join: the piece is only drawn where
+// it would go. A tap and a drag are told apart by the app's usual drag
+// threshold. With the preview shown, [ and ] step to the previous or next
+// matching position.
 //
-// A solid joined to others comes away from them, as when it is dragged off
-// with Cut & Join: the faces where it met them show again on both sides.
+// A drag that starts on a solid before a preview is shown still moves or
+// splits as before (see split.js); the round control is the Lift joystick
+// (see cjlift.js).
 
 import * as THREE from 'three';
 import { SolidsWorkspace, SolidsTools } from './workspace.js';
@@ -61,32 +65,16 @@ W.palmApplies = function () {
   return this.state.mode === 'shape' && this.state.mtool === 'cut';
 };
 
-W.setPalm = function (on) {
-  if (on && !this.palmApplies()) return;
-  if (!on) {
-    const pv = this.palm;
-    const had = pv && pv.stage !== 'A';
-    this.palmEnd();
-    this.palmOn = false;
-    this.app.toast(had ? `Palm off: nothing joined; the ${pv.name} stays where it was. Drag a solid to cut it away or to join it.` : 'Palm off: drag a solid to cut it away or to join it; a drag on empty space turns the view.', 4500);
-    this.app.notify?.();
-    return;
-  }
-  this.tools.cancelAll?.();
-  this.clearDetach(false);
-  this.selComp = null;
-  this.palmOn = true;
-  this.palm = { stage: 'A' };
-  this.refreshStyles();
-  this.app.toast('Palm on: tap a face of the solid to move, then a matching face of the solid that stays. A green copy shows where it joins; drag it to turn it, tap it to join. Tap empty space to cancel; a drag on empty space turns the view.', 7000);
-  this.app.notify?.();
+// Face selection is on whenever Cut & Join is the tool: there is nothing
+// to switch on.
+W.palmLive = function () {
+  return this.palmApplies() && this.state.tool === 'scissors' && !this.placing;
 };
 
 // The preview drawn away, the model as it is.
 W.palmClearView = function () {
   const pv = this.palm;
   if (!pv) return;
-  if (pv.still) { this.dropTempFaces(pv.still); pv.still = null; }
   for (const k of ['band', 'bandA', 'ghost']) if (pv[k]) { dropObj(this, pv[k]); pv[k] = null; }
   if (pv.view && this.meshes) for (const [p, m] of this.meshes) if (pv.view.ids.has(p.id)) m.group.visible = true;
   pv.view = null;
@@ -126,26 +114,47 @@ W.palmEnd = function () {
   this.refreshStyles();
 };
 
-// Cancel: nothing joined, the selection cleared, the palm off.
+// Cancel: nothing joined, the selection cleared.
 W.palmCancel = function () {
   const pv = this.palm;
   const had = pv && pv.stage !== 'A';
   this.palmEnd();
-  this.palmOn = false;
-  this.app.toast(had ? `Cancelled: nothing joined; the ${pv.name} is back where it was. Palm off.` : 'Palm off.', 4500);
+  this.palm = { stage: 'A' };
+  if (had) this.app.toast(`Cancelled: nothing joined; the ${pv.name} is back where it was. Tap a face of the piece to move to start again.`, 4500);
   this.app.notify?.();
 };
 
-// What moves when face A is chosen: its solid (one solid of a joined form
-// comes away from the others).
+// Back to the first tap, without a message (a drag takes over).
+W.palmReset = function () {
+  if (!this.palm || this.palm.stage === 'A') return;
+  this.palmClearView();
+  this.palm = { stage: 'A' };
+  this.refreshStyles();
+  this.app.notify?.();
+};
+
+// Back from a shown preview to the first face chosen (its assembly still
+// selected), without a message: the joystick takes over.
+W.palmBackToFirst = function () {
+  const pv = this.palm;
+  if (!pv || pv.stage !== 'show') return;
+  this.palmClearView();
+  const A = this.shell.panelById.get(pv.aId);
+  if (!A) { this.palm = { stage: 'A' }; this.refreshStyles(); return; }
+  const comp = this.componentOf(A);
+  this.palm = { stage: 'B', aId: A.id, ids: new Set(comp.map((p) => p.id)), name: pv.name };
+  this.palm.bandA = this.palmBand(this.shell.worldPoly(A), this.shell.worldNormal(A).normalize(), '#f0b44c');
+  this.refreshStyles();
+};
+
+// The selected face locates the join on its whole assembly.
 W.palmJob = function (aId) {
   const sh = this.shell;
   const A = sh.panelById.get(aId);
   if (!A) return null;
-  const det = this.detachFor(A);
-  const comp = det ? sh.panels.filter((p) => det.partIds.has(p.id)) : this.componentOf(A);
-  const job = this.moveStart(comp, centroid(sh.worldPoly(A)), det);
-  return { A, det, comp, job };
+  const comp = this.componentOf(A);
+  const job = this.moveStart(comp, centroid(sh.worldPoly(A)));
+  return { A, comp, job };
 };
 
 // First tap: the face of the solid that moves.
@@ -154,8 +163,8 @@ W.palmPickA = function (P) {
   if (!this.solidLevel(P)) {
     const flat = this.componentOf(P).every((p) => this.lyingFlat(p));
     this.app.toast(flat
-      ? `Face P${P.no} is part of a flat net: join by touch joins 3D solids face to face. Refold the net first, or turn the palm off to join nets edge to edge by dragging.`
-      : `Face P${P.no} is part of an open form: join by touch moves closed solids. Close it first, or turn the palm off to cut and join by dragging.`, 7000);
+      ? `Face P${P.no} is part of a flat net: tapping faces joins 3D solids face to face. Refold the net first, or drag a piece of the net to a matching free edge to join it edge to edge.`
+      : `Face P${P.no} is part of an open form: tapping faces joins closed solids. Close it first, or drag it to cut and join.`, 7000);
     this.flashPanel?.(P);
     return;
   }
@@ -165,16 +174,17 @@ W.palmPickA = function (P) {
   for (const pid of todo) { const q = sh.panelById.get(pid); if (q) this.settleForm(this.componentOf(q)); }
   const r = this.palmJob(id);
   if (!r) return;
-  let name = r.det ? r.det.name : '';
-  if (!name) { try { name = this.solidUnits(r.comp).units[0]?.name || ''; } catch (err) { name = ''; } }
-  if (!name || name === 'part') name = 'solid';
+  let name = 'solid';
+  const units = this.solidUnits(r.comp).units;
+  if (units.length > 1) name = 'assembly';
+  else if (units[0]?.closed) name = units[0].name;
   this.palmClearView();
   this.palm = { stage: 'B', aId: id, ids: new Set(r.comp.map((p) => p.id)), name };
   this.palm.bandA = this.palmBand(sh.worldPoly(r.A), sh.worldNormal(r.A).normalize(), '#f0b44c');
   this.detach = null;
   this.selComp = null;
   this.refreshStyles();
-  this.app.toast(`Face P${r.A.no} of the ${name} will join (saffron)${r.det ? `; the ${name} comes away from the solids it is joined to` : ''}. Now tap a matching face on the solid that stays, or tap empty space to cancel.`, 7000);
+  this.app.toast(`Face P${r.A.no} of the ${name} will join (saffron). Now tap a matching face on a separate solid or assembly, or tap empty space to cancel.`, 7000);
   this.app.notify?.();
 };
 
@@ -185,7 +195,7 @@ W.palmPickB = function (B) {
   const pv = this.palm, sh = this.shell;
   const r = this.palmJob(pv.aId);
   if (!r) { this.palmEnd(); this.palm = { stage: 'A' }; this.refreshStyles(); this.app.notify?.(); return; }
-  const { A, det, job } = r;
+  const { A, job } = r;
   const fail = (why) => {
     this.palmClearView();
     pv.stage = 'B';
@@ -195,10 +205,12 @@ W.palmPickB = function (B) {
     this.app.toast(`Not joined: ${why} Tap another face, or tap empty space to cancel.`, 8000);
     this.app.notify?.();
   };
-  const whole = this.componentOf(B);
-  const rest = whole.filter((p) => !job.moving.has(p));
-  const same = rest.length !== whole.length;
-  if (whole.every((p) => this.lyingFlat(p)) || !rest.every((p) => isIdentity(p.M)) || (!same && !this.restClosed(rest))) {
+  const target = this.componentOf(B);
+  if (target.some((p) => job.moving.has(p))) {
+    fail('choose a face on a separate solid or assembly.');
+    return;
+  }
+  if (target.every((p) => this.lyingFlat(p)) || !target.every((p) => isIdentity(p.M)) || !this.restClosed(target)) {
     fail(`face P${B.no} is not on a closed 3D solid; a solid joins face to face only with another closed solid.`);
     return;
   }
@@ -220,7 +232,7 @@ W.palmPickB = function (B) {
     fail(`the faces do not match: face P${A.no} is ${ta} and face P${B.no} is ${tb}${ta === tb ? ', with different corners' : ''}. Both faces must have the same shape and size.`);
     return;
   }
-  const lowRest = this.lowestY(rest);
+  const lowRest = this.lowestY(target);
   for (const c of cands) {
     c.bad = this.snapProblem(job, c.T, { below: false });
     c.blocker = c.bad ? job.blocker : null;
@@ -243,14 +255,14 @@ W.palmPickB = function (B) {
   const start = cands.find((c) => !c.bad) || cands[0];
   this.palmClearView();
   Object.assign(pv, {
-    stage: 'show', bId: B.id, A, B, det, job, cands, cur: start, theta: start.theta, seated: true,
-    targetIds: new Set(rest.map((p) => p.id)), same,
+    stage: 'show', bId: B.id, A, B, job, cands, cur: start, theta: start.theta, seated: true,
+    targetIds: new Set(target.map((p) => p.id)),
     axis: { c: cB, n: nB, u, v, T0, rad: Math.max(...wB.map((p) => p.distanceTo(cB))) },
   });
   this.palmRender();
   const free = cands.filter((c) => !c.bad).length;
   if (start.bad) {
-    this.app.toast(`Not joined yet: in every position where face P${A.no} matches face P${B.no}, ${start.bad}; the ${pv.name} is shown in red. Tap another face, or tap empty space to cancel.`, 8000);
+    this.app.toast(`Not joined yet: in every position where face P${A.no} matches face P${B.no}, ${start.bad}; the ${pv.name} is shown in red. Drag it to look at the other positions, tap another face, or tap empty space to cancel.`, 8000);
   } else {
     const more = cands.length > 1 ? ` Drag it to turn it about face P${B.no}: it settles in ${cands.length} positions${free < cands.length ? `, ${free} of them free` : ''}.` : '';
     this.app.toast(`Join face P${A.no} to face P${B.no}: the ${pv.name} is shown in green, flush, with its edges on P${B.no}'s edges${start.lift ? `; both rise ${Math.round(start.lift * 1000)} mm to clear the table` : ''}.${more} Tap the green ${pv.name} to join; tap empty space to cancel.`, 8000);
@@ -273,7 +285,7 @@ W.palmRender = function () {
   for (const k of ['band', 'bandA', 'ghost']) if (pv[k]) { dropObj(this, pv[k]); pv[k] = null; }
   // The solid itself goes there unseen (a tap or a drag there finds it);
   // what shows is a copy in green (red where something is in the way, pale
-  // between matching positions), the faces where it met other solids too.
+  // between matching positions).
   const col = COLOR[state];
   const pos = [], idx = [], line = [];
   let nv = 0;
@@ -296,12 +308,6 @@ W.palmRender = function () {
   ghost.userData.ui = true; ghost.name = 'palmGhost'; ghost.raycast = () => {};
   this.shellGroup.add(ghost);
   pv.ghost = ghost;
-  // The faces of the solids it leaves, where it met them.
-  if (pv.det && pv.det.partners.length) {
-    if (!pv.still) pv.still = this.tempFaces(pv.det.partners, 'none');
-    pv.still.matrix.copy(L && pv.same ? L : new THREE.Matrix4());
-    pv.still.matrixWorldNeedsUpdate = true;
-  }
   // The face it joins, outlined through everything.
   pv.band = this.palmBand(this.shell.worldPoly(pv.B), ax.n, col === COLOR.moving ? '#e9c46a' : col, new THREE.Vector3(0, lift, 0));
   // The face in the way, in red with its number.
@@ -316,17 +322,15 @@ W.palmCommit = function () {
   const c = pv && pv.stage === 'show' && pv.seated ? pv.cur : null;
   if (!c || c.bad) {
     const free = pv && pv.cands ? pv.cands.some((x) => !x.bad) : false;
-    this.app.toast(c ? `Not joined: ${c.bad}. ${free ? `Drag the ${pv.name} to turn it to a green position` : 'No position is free here: tap another face'}, or tap empty space to cancel.` : 'Not joined: turn it until it settles where the faces match.', 7000);
+    this.app.toast(c ? `Not joined: ${c.bad}. ${free ? `Drag the ${pv.name} to a green position` : 'No position is free here: tap another face'}, or tap empty space to cancel.` : 'Not joined: turn it until it settles where the faces match.', 7000);
     return false;
   }
-  const { job, det } = pv;
+  const { job } = pv;
   // (the model must be as it was when the preview was made)
   if (job.comp.some((p) => this.shell.panelById.get(p.id) !== p) || this.shell.panelById.get(pv.B.id) !== pv.B) { this.palmCancel(); return false; }
   const snap = { A: pv.A, B: pv.B, T: c.T, lift: c.lift, targetIds: pv.targetIds, bad: null, blocker: null };
   this.palmClearView();
-  this.palm = null;
-  this.palmOn = false;
-  if (det) this.detach = det;
+  this.palm = { stage: 'A' };
   const before = this.snapshot();
   const ok = this.commitSnap(job, snap, before);
   this.detach = null;
@@ -363,17 +367,56 @@ const nearestCand = (pv, a) => {
 
 // ---------------------------------------------------------- the gestures
 
-// While the palm is on, taps choose faces and a drag on empty space or on
-// the model turns the view; a drag on the green solid turns it.
+// While Cut & Join is the tool: a press that does not move is a tap (it
+// chooses faces); a drag on a piece cuts or joins as before (and drops a
+// half-made choice); a drag on empty space turns the view. While a preview
+// is shown the model holds still: a drag on the preview (green or red)
+// turns it, and any other drag turns the view.
 const down7 = T.down;
 T.down = function (ptr, override) {
   const ws = this.ws;
-  if (!ws.palmOn || !ws.palmApplies() || ws.placing || ws.state.tool !== 'scissors' || this.active.has(ptr.id)) return down7.call(this, ptr, override);
-  if (ptr.kind !== 'screen') { this.active.set(ptr.id, { move: () => {}, end: () => ws.tap(ptr) }); return true; }
+  if (!ws.palmLive() || this.active.has(ptr.id)) return down7.call(this, ptr, override);
+  // (a hand or controller has no view drag here: its press is a tap)
+  const tapOnly = () => {
+    if (ptr.kind === 'screen') return false;
+    this.active.set(ptr.id, { move: () => {}, end: (p) => ws.tap(p || ptr), cancel: () => {} });
+    return true;
+  };
+  if (ws.anim) ws.stopAnim?.();
   const pv = ws.palm;
-  if (!pv || pv.stage !== 'show') return false;
   const hit = ptr.pick ? ptr.pick() : null;
-  if (!hit || !hit.panel || !pv.ids.has(hit.panel.id)) return false;
+  if (pv && pv.stage === 'show') {
+    if (!hit || !hit.panel || !pv.ids.has(hit.panel.id)) return tapOnly();
+    return this.palmTurn(ptr, hit);
+  }
+  if (!hit || !hit.panel) return tapOnly();
+  // A flat net keeps its own taps (a tap on a hinge cuts it) until a face
+  // has been chosen.
+  if ((!pv || pv.stage === 'A') && !ws.solidLevel(hit.panel)) return down7.call(this, ptr, override);
+  if (!down7.call(this, ptr, override)) return tapOnly();
+  const g = this.active.get(ptr.id);
+  if (!g) return true;
+  const moved = this.dragDetector(ptr, hit);
+  let went = false;
+  this.active.set(ptr.id, {
+    move: (p) => {
+      if (!went && !moved(p)) return;
+      if (!went) { went = true; ws.palmReset(); }
+      g.move(p);
+    },
+    end: (p) => {
+      if (!went) { g.cancel?.(p); ws.tap(p || ptr); return; }
+      g.end(p);
+    },
+    cancel: (p) => g.cancel?.(p),
+  });
+  return true;
+};
+
+// Turn the preview about the joining face. A press that does not move is a
+// tap: on green it joins.
+T.palmTurn = function (ptr, hit) {
+  const ws = this.ws, pv = ws.palm;
   const ax = pv.axis;
   const moved = this.dragDetector(ptr, hit);
   const fr = turnFrame(ws, ptr, ax);
@@ -398,13 +441,11 @@ T.down = function (ptr, override) {
       ws.palmRender();
     },
     end: (p) => {
-      if (!dragging) { ws.tap(p); return; }
+      if (!dragging) { ws.tap(p || ptr); return; }
       const { c } = nearestCand(pv, pv.theta);
       pv.cur = c; pv.theta = c.theta; pv.seated = true;
       ws.palmRender();
-      ws.app.toast(c.bad
-        ? `Turned ${deg(c.theta)}°: red, ${c.bad}. Turn it back to a green position, or tap empty space to cancel.`
-        : `Turned ${deg(c.theta)}°: green, face P${pv.A.no} lies flush on face P${pv.B.no} with their edges matched. Tap the green ${pv.name} to join.`, 7000);
+      ws.palmTurnSay(c);
       ws.app.notify?.();
     },
     cancel: () => {
@@ -417,16 +458,37 @@ T.down = function (ptr, override) {
   return true;
 };
 
+W.palmTurnSay = function (c) {
+  const pv = this.palm;
+  this.app.toast(c.bad
+    ? `Turned ${deg(c.theta)}°: red, ${c.bad}. Turn it back to a green position, or tap empty space to cancel.`
+    : `Turned ${deg(c.theta)}°: green, face P${pv.A.no} lies flush on face P${pv.B.no} with their edges matched. Tap the green ${pv.name} to join.`, 7000);
+};
+
+// One step to the next matching position (the [ and ] keys).
+W.palmStep = function (dir) {
+  const pv = this.palm;
+  if (!pv || pv.stage !== 'show' || !pv.cands.length) return false;
+  const list = [...pv.cands].sort((a, b) => a.theta - b.theta);
+  const i = Math.max(0, list.indexOf(pv.seated ? pv.cur : nearestCand(pv, pv.theta).c));
+  const c = list[((i + dir) % list.length + list.length) % list.length];
+  pv.cur = c; pv.theta = c.theta; pv.seated = true;
+  this.palmRender();
+  this.palmTurnSay(c);
+  this.app.notify?.();
+  return true;
+};
+
 const tap7 = W.tap;
 W.tap = function (ptr) {
-  if (!this.palmOn || !this.palmApplies() || this.placing || this.state.tool !== 'scissors') return tap7.call(this, ptr);
+  if (!this.palmLive()) return tap7.call(this, ptr);
   if (this.anim) return;
   if (!this.palm) this.palm = { stage: 'A' };
   const pv = this.palm;
   const hit = ptr.pick ? ptr.pick() : null;
   const P = hit && hit.panel;
   if (!P) {
-    if (pv.stage === 'A') { this.app.toast('Palm on: tap a face of the solid to move, then a matching face of the solid that stays. Tap the palm to turn it off.', 5000); return; }
+    if (pv.stage === 'A') return tap7.call(this, ptr);
     this.palmCancel();
     return;
   }
@@ -434,7 +496,7 @@ W.tap = function (ptr) {
   if (pv.ids.has(P.id)) {
     if (pv.stage === 'show') { this.palmCommit(); return; }
     if (P.id !== pv.aId) this.palmPickA(P);
-    else this.app.toast(`Face P${P.no} is chosen: now tap a matching face on the solid that stays, or tap empty space to cancel.`, 5000);
+    else this.app.toast(`Face P${P.no} is chosen: now tap a matching face on a separate solid or assembly, or tap empty space to cancel.`, 5000);
     return;
   }
   this.palmPickB(P);
@@ -455,24 +517,29 @@ W.updateMatrices = function () {
 
 const state7 = W.panelState;
 W.panelState = function (p) {
-  const pv = this.palmOn && this.palm;
-  if (pv && this.state.tool === 'scissors' && pv.ids) {
+  const pv = this.palm;
+  if (pv && pv.ids && this.palmLive()) {
     if (pv.view && pv.ids.has(p.id)) return pv.view.state;
     if (pv.stage === 'B') { if (p.id === pv.aId) return 'face'; if (pv.ids.has(p.id)) return 'moving'; }
   }
   return state7.call(this, p);
 };
 
-// Whatever else happens ends it: another tool, the top bar, Undo, Redo, a
-// new shape.
-const quietEnd = (ws) => { if (ws.palm || ws.palmOn) { ws.palmEnd(); ws.palmOn = false; } };
+// Whatever else happens ends a half-made join: another tool, the top bar,
+// Undo, Redo, a new shape. Choosing Cut & Join starts with face selection on.
+const quietEnd = (ws) => { if (ws.palm) ws.palmEnd(); };
 const setTool7 = W.setModeTool;
-W.setModeTool = function (key) { const r = setTool7.call(this, key); if ((this.palm || this.palmOn) && !this.palmApplies()) quietEnd(this); return r; };
+W.setModeTool = function (key) {
+  quietEnd(this);
+  const r = setTool7.call(this, key);
+  if (this.palmLive()) { this.palm = { stage: 'A' }; this.app.notify?.(); }
+  return r;
+};
 const off7 = W.toolsOff;
 W.toolsOff = function () { quietEnd(this); return off7.call(this); };
 const undo7 = W.undo;
-W.undo = function () { quietEnd(this); return undo7.call(this); };
+W.undo = function () { const live = this.palmLive(); quietEnd(this); if (live) this.palm = { stage: 'A' }; return undo7.call(this); };
 const redo7 = W.redo;
-W.redo = function () { quietEnd(this); return redo7.call(this); };
+W.redo = function () { const live = this.palmLive(); quietEnd(this); if (live) this.palm = { stage: 'A' }; return redo7.call(this); };
 const place7 = W.startPlacing;
 W.startPlacing = function (...args) { quietEnd(this); return place7.apply(this, args); };

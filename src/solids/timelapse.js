@@ -6,6 +6,9 @@
 //   about 15 times a second while something moves and nothing while it is
 //   still, so a fold, a drag or a blocked attempt replays as it happened;
 // - the tools you tap (their toolbar button) and the toolbar's state;
+// - the round control at the left as it shows at each moment: the tool's
+//   switch (icon, on or off, the layout fraction), Brush's size and colour,
+//   and the drags on it (the size circle, a lift) as they happen;
 // - Undo and Redo;
 // - the messages that reach Info (the captions);
 // - where the camera looks;
@@ -38,6 +41,7 @@ const GHOSTS = [
   ['mirror', (ws) => ws.mirrorGhost],
   ['preview', (ws) => ws.pvGroup],
   ['join', (ws) => ws.joinGhostObj],
+  ['join', (ws) => ws.cjGhostObj],
   ['join', (ws) => ws.palm && ws.palm.ghost],
   ['join', (ws) => ws.palm && ws.palm.band],
   ['join', (ws) => ws.palm && ws.palm.bandA],
@@ -115,7 +119,7 @@ const vkey = (p) => p.verts.map((v) => `${Math.round(v.x * 1e6)},${Math.round(v.
 
 // The toolbars the video shows, and the bars whose buttons count as tools.
 export const TL_BARS = ['wsLeft', 'wsRight', 'wsTop', 'wsTopRight'];
-const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsPickerPanel, #wsInkPop, #foldBar, #pvAltBar, #pvAltBtn, #wsPlaceBar, #actBar';
+const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsPickerPanel, #wsInkPop, #wsUndoRow, #wsPlaceOpts, #pvAltBar, #pvAltBtn, #actBar';
 const MINOR = /^(Placement off|Tool put down|.{1,30} put away|(Edit|Fold|Delete|Move|Rotate|Cut & Join|Mirror|Brush|Fill|Lift) off)\b/;
 
 // A toolbar button's key: the same at record time and when the video draws
@@ -130,7 +134,14 @@ const labelOf = (b) => {
   const t = b.getAttribute('aria-label') || (sr && sr.textContent) || (b.title || '').split(':')[0] || b.textContent || '';
   return t.replace(/\s+/g, ' ').trim().slice(0, 40);
 };
-const iconOf = (b) => { const u = b.querySelector && b.querySelector('use'); return u ? (u.getAttribute('href') || '').replace(/^#/, '') : null; };
+// (the icon shown: a button can hold more than one)
+const iconOf = (b) => {
+  if (!b.querySelectorAll) return null;
+  const svgs = [...b.querySelectorAll('svg')];
+  const svg = svgs.find((s) => getComputedStyle(s).display !== 'none') || svgs[0];
+  const u = svg && svg.querySelector('use');
+  return u ? (u.getAttribute('href') || '').replace(/^#/, '') : null;
+};
 
 W.tlReset = function () {
   const keep = this.tl && this.tl.off;
@@ -178,6 +189,32 @@ W.tlBarState = function () {
   return `${on.join(',')}|${ic.join(',')}`;
 };
 
+// The round control at the left as it shows now: the tool's switch (its
+// icon, on or off, the layout fraction, a lift being dragged), Brush's or
+// Fill's colour circle (colour, opacity, brush size, the size circle while it
+// is dragged) or the joystick (where its cap is). '' when none shows.
+W.tlRoundState = function () {
+  if (typeof document === 'undefined') return '';
+  const vis = (el) => !!el && !el.hidden;
+  const ink = document.getElementById('wsInk'), joy = document.getElementById('wsJoy'), mode = document.getElementById('wsMode');
+  const d = this.state.draw;
+  if (vis(ink) && d && d.on) {
+    const c = d[d.tool] || {};
+    const brush = d.tool === 'brush';
+    return `ink|${brush ? 'b' : 'f'}|${c.c || ''}|${(+c.o || 0).toFixed(2)}|${brush && this.brushMM ? this.brushMM().toFixed(1) : ''}|${ink.classList.contains('sizing') ? 1 : 0}`;
+  }
+  if (vis(joy)) { const j = this.joyIn; return `joy|${j ? `${j.x.toFixed(2)},${j.y.toFixed(2)}` : '0.00,0.00'}`; }
+  if (vis(mode)) {
+    const u = mode.querySelector('use');
+    const n = mode.querySelector('.ws-mode-n');
+    const lift = mode.classList.contains('lifting') && this.joyIn ? this.joyIn.y.toFixed(2) : '';
+    return `mode|${u ? (u.getAttribute('href') || '').replace(/^#/, '') : ''}|${mode.getAttribute('aria-pressed') === 'true' ? 1 : 0}|${(n && n.dataset.n) || ''}|${lift}`;
+  }
+  return '';
+};
+// (a round control being dragged: the brush size circle, a lift, the joystick)
+const rdLive = (rd) => !!rd && ((rd.startsWith('ink|') && rd.endsWith('|1')) || (rd.startsWith('mode|') && !rd.endsWith('|')) || (rd.startsWith('joy|') && rd !== 'joy|0.00,0.00'));
+
 // A sample of the model, the camera and the toolbar, if any of them changed.
 W.tlSample = function (force = false) {
   const tl = this.tl;
@@ -223,6 +260,8 @@ W.tlSample = function (force = false) {
   if (camMoved) cam = Float32Array.from(c);
   const barKey = this.tlBarState();
   const barMoved = barKey !== tl.barKey;
+  const rd = this.tlRoundState();
+  const rdMoved = rd !== (tl.rd || '');
   // The panels shown in a colour that says something: red (in the way, an
   // issue), the green target, the selected one, a linked face.
   let mk = '';
@@ -239,12 +278,14 @@ W.tlSample = function (force = false) {
     const now2 = sig ? ghostCapture(this, ov) : null;
     if (now2 !== ov) { ov = now2; ovMoved = true; }
   }
-  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved) { tl.lastAt = now; return; }
-  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov };
-  // (a copy that came, went, moved or turned plays like a change of the model)
+  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved && !rdMoved) { tl.lastAt = now; return; }
+  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov, rd };
+  // (a copy that came, went, moved or turned plays like a change of the
+  // model; so does a round control being dragged: the brush size, a lift)
   if (ovMoved && tl.samples.length) s.og = true;
+  if (rdMoved && tl.samples.length && (rdLive(rd) || rdLive(tl.rd))) s.og = true;
   tl.samples.push(s);
-  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now; tl.ovSig = sig; tl.ov = ov;
+  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now; tl.ovSig = sig; tl.ov = ov; tl.rd = rd;
   if (geo) tl.last = next;
   if (tl.samples.length > MAX_SAMPLES) this.tlThin();
 };
@@ -258,7 +299,7 @@ W.tlThin = function () {
   const out = [];
   for (let i = 0; i < ss.length; i++) {
     const s = ss[i], a = ss[i - 1], b = ss[i + 1];
-    const mid = i > 0 && i < half && i % 2 === 1 && b && b.t - a.t < 340 && s.bar === a.bar && s.mk === a.mk
+    const mid = i > 0 && i < half && i % 2 === 1 && b && b.t - a.t < 340 && s.bar === a.bar && s.mk === a.mk && (s.rd === a.rd || (rdLive(s.rd) && rdLive(a.rd) && rdLive(b.rd)))
       && (s.geo ? a.geo && b.geo : !b.geo)
       // (a copy that turns keeps every other position; one that comes or goes is kept)
       && (s.ov === a.ov || (a.ov && s.ov && b.ov && b.ov !== s.ov));
@@ -287,6 +328,24 @@ W.tlTap = function (b) {
     label = (b.textContent || '').trim() || label;
   } else if (b.closest('#wsInkPop')) {
     key = 'wsInk'; label = 'Colour'; icon = null;
+  } else if (b.id === 'wsMode') {
+    // (the switch as it will be: the tap is seen before it acts)
+    if (performance.now() - ((this.app.ui2 && this.app.ui2.liftEnd) || -1e9) < 400) return;
+    const k = this.roundKind?.(), next = !this.roundOn?.();
+    const NAMES = {
+      edit: next ? 'Edit with folds' : 'Earlier Edit',
+      fold: next ? 'Tortoise on: fold toward 3D' : 'Tortoise off: unfold toward flat',
+      delete: next ? 'Delete one face' : 'Normal deletion',
+      move: next ? 'Swirl on: turn and lift' : 'Swirl off: slide',
+      recess: next ? 'Guides on: midpoints' : 'Guides off',
+      layouts: 'Next layout',
+    };
+    if (k && NAMES[k]) label = NAMES[k];
+    if (k === 'fold') icon = next ? 't-tortoise' : 't-tortoise-flat';
+  } else if (b.id === 'wsInk') {
+    // (a drag on it sets the size or opacity: no tap)
+    if (performance.now() - ((this.app.ui2 && this.app.ui2.inkDragEnd) || -1e9) < 450) return;
+    label = 'Colour';
   }
   if (!key && !label) return;
   this.tlEvent({ k: 'tap', key, label, icon });
@@ -372,6 +431,9 @@ async function idb(mode, fn) {
   });
 }
 const recordFor = (id) => (typeof indexedDB === 'undefined' ? Promise.resolve(null) : idb('readonly', (st) => st.get(id)));
+// For backups (backup.js): read and write a project's record by id.
+export const tlRecordGet = recordFor;
+export const tlRecordPut = (id, rec) => (typeof indexedDB === 'undefined' ? Promise.resolve(null) : idb('readwrite', (st) => st.put(rec, id)));
 
 W.tlKeep = function (id) {
   const tl = this.tl;

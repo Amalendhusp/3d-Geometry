@@ -35,7 +35,7 @@ const T = SolidsTools.prototype;
 
 {
   const t = MODE_TOOLS.shape && MODE_TOOLS.shape.find((x) => x.key === 'cut');
-  if (t) t.tip = 'In 3D, drag a face of a solid joined to others to detach that whole solid (its join shows in orange), and drag it back toward a matching face to join it there face to face: both mating faces light up and a green copy shows where it will snap; release on green. Or tap the palm (bottom left) and join by touch: a face of the solid to move, then a matching face of the solid that stays; drag the green copy to turn it, tap it to join. On a flat net, pull a panel away from a hinge to cut that edge, or drag a loose piece to a matching free edge to join it with a hinge; the edge is shown before you let go. A tap on a hinge cuts it';
+  if (t) t.tip = 'In 3D, drag a joined solid to split it and carry the solids joined above it; release on a green preview to join at a matching face. To join whole assemblies, tap one face on each, drag the green preview to turn it, and tap it to confirm. The round joystick on the left lifts, lowers or slides the selected solid or group; let go on a green preview, then tap it to join. On a flat net, drag a panel away from a hinge to cut it, or drag a loose piece to a matching free edge to join it with a hinge. A tap on a hinge cuts it';
 }
 const isIdentity = (m) => { const e = m.elements; const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; return e.every((v, i) => Math.abs(v - I[i]) < 1e-9); };
 const sameM = (a, b, tol) => a.elements.every((x, k) => Math.abs(x - b.elements[k]) < tol);
@@ -260,11 +260,13 @@ W.detachFor = function (P) {
 // that place it snaps; held touching or pressed into a solid, any matching
 // face of that solid up to an edge away (the finger overshoots on a phone).
 // The face under the finger counts a little nearer than it is (so a solid
-// held over the top face of another goes on top), and the place already
-// shown holds until another is clearly nearer. A face the moving solid only
-// touches where it joins is contact, not a collision: the join is checked
-// for collisions everywhere else (snapProblem), and refused, in red, when
-// something is in the way.
+// held over the top face of another goes on top). Each target face remembers
+// its first valid alignment for this drag, including when the pointer
+// returns to it. A blocked pose is never remembered: the search first tries
+// every other pose on that same face (under the pointer or, with no pointer
+// as with the joystick, the nearest one), then a nearly as near face; it
+// stays red only while none of them fits. The mating faces can touch; other
+// collisions are checked by snapProblem.
 const faceSnapAt0 = W.faceSnapAt;
 W.faceSnapAt = function (ray, job, prev, D = null) {
   if (this.state.mode !== 'shape' || !D || !job.canFace) return faceSnapAt0.call(this, ray, job, prev, D);
@@ -299,8 +301,40 @@ W.joinSnapAt = function (ray, job, prev, D) {
     }
     return cache.get(whole);
   };
+  const alignments = job.joinAlignments ??= new Map();
+  const validAlignment = (B) => {
+    const alignment = alignments.get(B);
+    if (!alignment || !this.snapProblem(job, alignment.T, { below: false })) return alignment;
+    alignments.delete(B);
+    return null;
+  };
+  const eachMatchingPose = (wB, visit) => {
+    const n = wB.length;
+    for (const [A, wA] of job.start) {
+      if (wA.length !== n) continue;
+      for (let j = 0; j < n; j++) {
+        const to = (k) => wB[((j - k) % n + n) % n];
+        const T = rigidFrom([wA[0], wA[1], wA[2]], [to(0), to(1), to(2)]);
+        if (wA.every((v, k) => v.clone().applyMatrix4(T).distanceTo(to(k)) < tol)) visit(A, T);
+      }
+    }
+  };
   const cands = [];
-  const isPrev = (c) => prev && prev.T && prev.B === c.B && prev.A === c.A;
+  const isPrev = (c) => prev?.T === c.T && prev.B === c.B && prev.A === c.A;
+  const addCandidate = (list, B, A, T, info, reach, pointer = false) => {
+    const disp = c0.clone().applyMatrix4(T).distanceTo(held);
+    const c = { B, A, T, disp, info, pointer, ang: 0 };
+    if (disp > reach && (pointer || !isPrev(c) || disp > reach + L * 0.25)) return null;
+    if (!pointer) {
+      const q = new THREE.Quaternion().setFromRotationMatrix(T);
+      c.ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+    }
+    list.push(c);
+    return c;
+  };
+  const r = ray ? this.faceSnapRay(ray, job, null) : null;
+  const pointed = r?.T ? r.B : null;
+  const pointedAlignment = pointed && validAlignment(pointed);
   for (const B of sh.panels) {
     if (job.moving.has(B)) continue;
     const wB = sh.worldPoly(B), n = wB.length;
@@ -312,46 +346,70 @@ W.joinSnapAt = function (ray, job, prev, D) {
     const info = infoOf(B);
     if (!info.ok) continue;
     const reach = pressed && pressed.has(B) ? L * 1.05 : L * 0.6;
-    for (const [A, wA] of job.start) {
-      if (wA.length !== n) continue;
-      for (let j = 0; j < n; j++) {
-        const to = (k) => wB[((j - k) % n + n) % n];
-        const T = rigidFrom([wA[0], wA[1], wA[2]], [to(0), to(1), to(2)]);
-        if (!wA.every((v, k) => v.clone().applyMatrix4(T).distanceTo(to(k)) < tol)) continue;
-        const disp = c0.clone().applyMatrix4(T).distanceTo(held);
-        const c = { B, A, T, disp, info };
-        if (disp > reach && !(isPrev(c) && disp <= reach + L * 0.25)) continue;
-        const q = new THREE.Quaternion().setFromRotationMatrix(T);
-        c.ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
-        cands.push(c);
-      }
+    const alignment = B === pointed ? pointedAlignment : validAlignment(B);
+    if (alignment) {
+      addCandidate(cands, B, alignment.A, alignment.T, info, reach);
+      continue;
     }
+    eachMatchingPose(wB, (A, T) => addCandidate(cands, B, A, T, info, reach));
   }
-  // the face under the finger
-  const r = ray ? this.faceSnapRay(ray, job, null) : null;
-  if (r && r.T) {
-    const disp = c0.clone().applyMatrix4(r.T).distanceTo(held);
-    if (disp <= L * 1.6) cands.push({ B: r.B, A: r.A, T: r.T, disp, ang: 0, info: infoOf(r.B), pointer: true });
-  }
-  if (!cands.length) return r && !r.T ? r : null;
+  const pointerReach = L * 1.6;
   const score = (c) => c.disp + c.ang * L * 0.05 - (c.pointer ? L * 0.3 : 0) - (isPrev(c) ? L * 0.15 : 0);
+  // The pose nearest to where it is held that fits face B (none blocked),
+  // other than T, within reach.
+  const fitOn = (B, T0, info, reach) => {
+    const alternatives = [];
+    eachMatchingPose(sh.worldPoly(B), (A, T) => {
+      if (!T.equals(T0)) addCandidate(alternatives, B, A, T, info, reach, true);
+    });
+    alternatives.sort((a, b) => score(a) - score(b));
+    return alternatives.find((c) => !this.snapProblem(job, c.T, { below: false })) || null;
+  };
+  let pointedCandidate = null;
+  if (pointed) {
+    let { A, T } = pointedAlignment || r;
+    // The face under the pointer is the one aimed at: when its first pose
+    // is blocked, another pose that fits it stands in for that one before
+    // any other face is considered.
+    if (!pointedAlignment && r.bad) {
+      const fit = fitOn(pointed, r.T, infoOf(pointed), pointerReach);
+      if (fit) ({ A, T } = fit);
+    }
+    pointedCandidate = addCandidate(cands, pointed, A, T, infoOf(pointed), pointerReach, true);
+  }
+  if (!cands.length) {
+    job.blocker = null;
+    return r && !r.T ? r : null;
+  }
   cands.sort((a, b) => score(a) - score(b));
-  // The nearest place, unless something is in the way there and another
-  // place nearly as near is free.
-  let best = cands[0];
+  // Keep the alignment under the pointer. When picking a new snap, prefer
+  // the nearest available place.
+  let best = (pointedAlignment && pointedCandidate) || cands[0];
   let bad = this.snapProblem(job, best.T, { below: false });
   let blocker = bad ? job.blocker : null;
   if (bad) {
-    for (const c of cands.slice(1, 8)) {
+    // Before switching faces, look for another pose that fits the same
+    // target face: the face under the pointer within the pointer's full
+    // reach; the nearest face (no pointer on it, as with the joystick)
+    // within its own reach and the margin a kept snap has, so the pose
+    // found is still in reach at the next move and does not flicker.
+    const B = best.B, onPointer = B === pointed;
+    const altReach = onPointer ? pointerReach : (pressed && pressed.has(B) ? L * 1.05 : L * 0.6) + L * 0.25;
+    const available = fitOn(B, best.T, best.info, altReach);
+    if (available) { best = available; best.pointer = onPointer; bad = null; blocker = null; }
+  }
+  if (bad) {
+    for (const c of cands.slice(0, 8)) {
+      if (c === best) continue;
       if (score(c) > score(best) + L * 0.3) break;
       if (!this.snapProblem(job, c.T, { below: false })) { best = c; bad = null; blocker = null; break; }
     }
   }
   job.blocker = null;
-  if (isPrev(best) && !!prev.bad === !!bad) return prev;
   let low = this.lowestY(best.info.comp);
   for (const w of job.start.values()) for (const v of w) low = Math.min(low, v.clone().applyMatrix4(best.T).y);
   const lift = low < -L * 1e-6 ? -low : 0;
+  if (!bad) alignments.set(best.B, { A: best.A, T: best.T });
   return { B: best.B, A: best.A, T: best.T, lift, targetIds: new Set(best.info.comp.map((p) => p.id)), bad, blocker, near: !best.pointer, dist: best.disp };
 };
 

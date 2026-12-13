@@ -101,9 +101,9 @@ W.startPlacing = function (kind) {
   let msg;
   if (kind === 'solid') msg = `Adding ${TEMPLATES[this.state.solidType].plural}: tap the table, or a face of a closed form that matches.`;
   else if (empty) msg = `Adding ${name}s: tap the table to place the first one.`;
-  else msg = `Adding ${name}s: press near an edge (it lights up with the new ${name}) and release to attach.`;
+  else msg = `Adding ${name}s: press near an edge (it lights up with the new ${name}) and release to attach it, or tap empty table to place one on its own.`;
   this.setPlaceMsg(msg, 'info');
-  this.app.toast(`${msg} Done in the bar below ends it.`, 5000);
+  this.app.toast(`${msg} Tap the picker again to finish.`, 5000);
   this.app.notify?.();
 };
 
@@ -231,11 +231,9 @@ W.shapePlanAt = function (ptr, hit) {
   const pt = onPanel ? null : this.surfaceAt(ptr);
   if (!tgt && pt) tgt = this.edgeTargetOutside(pt);
   if (tgt) return this.attachPlan(shp, tgt);
-  const name = shp.name.toLowerCase();
   if (onPanel) return { kind: 'shape', shp, miss: true, on: onPanel, why: `Not near an edge of P${onPanel.no}: press within a fingertip of the edge you want` };
   if (!pt) return { kind: 'shape', shp, miss: true, why: 'Point at the table' };
-  const loose = this.placeLoose || !this.shell.panels.length;
-  if (!loose) return { kind: 'shape', shp, miss: true, pt, why: `No edge here: press nearer an edge, or switch on Loose to place a ${name} on its own` };
+  // (empty table away from every edge: the shape goes there on its own)
   if (!this.inPlaceZone(pt)) return { kind: 'shape', shp, miss: true, pt, why: 'Outside the placement area (the outlined part of the table)' };
   const verts = regularPolygon(shp.n, UNIT, pt, 0);
   const plan = { kind: 'shape', shp, verts, M: new THREE.Matrix4(), target: null, loose: true, world: verts.map((v) => v.clone()), normal: new THREE.Vector3(0, 1, 0), hist: this.history.length, key: 'loose' };
@@ -334,6 +332,8 @@ const preview0 = W.previewPlacement;
 W.previewPlacement = function (ptr, hit) {
   if (!this.placing || this.placing.kind !== 'shape') return preview0.call(this, ptr, hit);
   if (this.placeConfirm) return;            // keep the seam that waits for a yes
+  // (a finger lifting leaves no hover: the red refusal stays for its moment)
+  if (!ptr && this.aimHold && performance.now() < this.aimHold) return;
   const plan = ptr ? this.shapePlanAt(ptr, hit) : null;
   if (plan && !plan.miss) { this.showAim(plan); this.placeMsg = { text: this.planText(plan), tone: plan.blocker ? 'bad' : 'aim' }; } else if (this.placeLast) this.showAim(this.placeLast, { faint: true }); else this.clearAim();
   this.app.notify?.();
@@ -451,7 +451,8 @@ W.placeFromPlan = function (plan) {
     this.placeLast = null;
     this.setPlaceMsg(`${this.planText(plan)}. Nothing added; try another edge`, 'bad');
     clearTimeout(this.aimTimer);
-    this.aimTimer = setTimeout(() => { if (this.placing && !this.placeConfirm) this.clearAim(); }, 2500);
+    this.aimHold = performance.now() + 2500;
+    this.aimTimer = setTimeout(() => { this.aimHold = 0; if (this.placing && !this.placeConfirm) this.clearAim(); }, 2500);
     return false;
   }
   if (plan.edge === 'seam' || plan.edge === 'glued') {
@@ -465,7 +466,7 @@ W.placeFromPlan = function (plan) {
   const name = plan.shp.name;
   const where = plan.target ? edgeLabel(plan.target.P, plan.target.i, plan.edge) : '';
   const ok = this.commitShapePlan(plan);
-  if (ok) this.setPlaceMsg(plan.target ? `${name} attached to ${where} · press near another edge to add more` : `${name} placed · press near an edge to attach the next one`, 'ok');
+  if (ok) this.setPlaceMsg(plan.target ? `${name} attached to ${where} · press near another edge, or tap empty table, to add more` : `${name} placed on its own · tap empty table for another, or press near an edge to attach one`, 'ok');
   else this.setPlaceMsg(`Nothing added: ${(this.lastQuiet || 'it would overlap another face').replace(/\.$/, '')}`, 'bad');
   return ok;
 };
@@ -579,7 +580,7 @@ W.panelRows = function (row, B, M, Wd, y0) {
     }
     if (y === y0 + 82) {
       return row(y, h, [
-        { label: a.placeConfirm ? 'Open seam & add' : a.placeLoose ? 'Loose: on' : 'Loose: off', w: 1.3, action: () => (a.placeConfirm ? a.confirmPlace() : a.setPlaceLoose(!a.placeLoose)), active: !!(a.placeConfirm || a.placeLoose), disabled: !placing('shape') },
+        { label: 'Open seam & add', w: 1.3, action: () => a.confirmPlace(), active: !!a.placeConfirm, disabled: !a.placeConfirm },
         { label: 'Done adding', w: 1.1, action: () => a.cancelPlacing(), disabled: !a.placing },
         { label: 'From Gallery', w: 1.2, action: () => a.app.toast('From Gallery comes in the next stage.'), disabled: true },
       ], gap);

@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
 import { findH264, h264Writer } from './mp4mux.js';
 import { tlKey } from './timelapse.js';
+import { brushSampleShape } from '../ui2.js';
 
 const W = SolidsWorkspace.prototype;
 
@@ -485,6 +486,8 @@ function captureBars() {
   for (const sel of sels) {
     for (const el of document.querySelectorAll(sel)) {
       if (seen.has(el) || !visible(el)) continue;
+      // (the round control is drawn as it was at each moment: drawRound)
+      if (el.classList.contains('ws-lift')) continue;
       // (a glass panel inside another is drawn with it)
       if (el.parentElement && el.parentElement.closest('.glass') && seen.has(el.parentElement.closest('.glass'))) continue;
       seen.add(el);
@@ -516,6 +519,110 @@ function captureBars() {
     }
   }
   return groups;
+}
+
+// Where the round control sits (under Brush and Fill), whether or not one
+// shows now: the tool's switch is shown alone for a moment to measure it.
+function captureRound() {
+  const mode = document.getElementById('wsMode');
+  if (!mode) return null;
+  const els = ['wsInk', 'wsJoy', 'wsMode'].map((id) => document.getElementById(id)).filter(Boolean);
+  const was = els.map((el) => el.hidden);
+  try {
+    for (const el of els) el.hidden = el !== mode;
+    const r = mode.getBoundingClientRect();
+    if (r.width < 2) return null;
+    return { x: r.left, y: r.top, w: r.width, h: r.height, rad: r.width / 2 };
+  } finally { els.forEach((el, i) => { el.hidden = was[i]; }); }
+}
+
+// The round control as it was: the tool's switch (saffron when on, its icon,
+// the layout fraction in its square, a lift being dragged), Brush's sample
+// stroke or size circle in its colour, Fill's colour, or the joystick.
+function drawRound(cx, frost, icons, rd, at, k, font) {
+  if (!rd || !at) return;
+  const p = rd.split('|');
+  const x = at.x, y = at.y, w = at.w, h = at.h, r = Math.min(w, h) / 2, cxm = x + w / 2, cym = y + h / 2;
+  const kind = p[0];
+  const on = kind === 'mode' && p[2] === '1';
+  glass(cx, frost, x, y, w, h, r, { k });
+  if (on) { cx.save(); cx.beginPath(); cx.arc(cxm, cym, r, 0, Math.PI * 2); cx.fillStyle = SAFFRON; cx.fill(); cx.restore(); }
+  if (kind === 'mode') {
+    const col = on ? INK : WASHI;
+    const n = p[3] || '';
+    if (n) {
+      // the layout fraction in its square
+      const [a, b] = n.split('/');
+      const s = 34 * (w / 52);
+      cx.save();
+      cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 2 * k;
+      rrect(cx, cxm - s / 2, cym - s / 2, s, s, 6 * k); cx.stroke();
+      cx.font = `800 ${Math.round(12.5 * k)}px ${font}`;
+      cx.textAlign = 'center'; cx.textBaseline = 'middle';
+      cx.fillText(a || '', cxm, cym - 7.5 * k);
+      cx.fillRect(cxm - 10 * k, cym - 1 * k, 20 * k, 2 * k);
+      cx.fillText(b || '', cxm, cym + 8 * k);
+      cx.restore();
+    } else {
+      const img = icons.get(`${p[1]}|${col}`);
+      const s = w / 2;
+      if (img) {
+        if (!on) { cx.save(); cx.shadowColor = 'rgba(0,0,0,0.5)'; cx.shadowBlur = 1.5 * k; cx.shadowOffsetY = 1 * k; }
+        cx.drawImage(img, cxm - s / 2, cym - s / 2, s, s);
+        if (!on) cx.restore();
+      }
+    }
+    // a lift being dragged: the ring, and an arrow up or down as far as the drag
+    if (p[4]) {
+      const ly = clamp(+p[4] || 0, -1, 1);
+      cx.save();
+      cx.strokeStyle = 'rgba(255, 196, 80, 0.85)'; cx.lineWidth = 3 * k;
+      cx.beginPath(); cx.arc(cxm, cym, r + 3 * k, 0, Math.PI * 2); cx.stroke();
+      if (Math.abs(ly) > 0.02) {
+        const dir = ly > 0 ? -1 : 1, y0 = cym + dir * (r + 8 * k), len = (8 + 22 * Math.abs(ly)) * k;
+        cx.strokeStyle = SAFFRON; cx.fillStyle = SAFFRON; cx.lineWidth = 3 * k; cx.lineCap = 'round';
+        cx.beginPath(); cx.moveTo(cxm, y0); cx.lineTo(cxm, y0 + dir * len); cx.stroke();
+        cx.beginPath(); cx.moveTo(cxm, y0 + dir * (len + 7 * k)); cx.lineTo(cxm - 6 * k, y0 + dir * (len - 1 * k)); cx.lineTo(cxm + 6 * k, y0 + dir * (len - 1 * k)); cx.closePath(); cx.fill();
+      }
+      cx.restore();
+    }
+  } else if (kind === 'ink') {
+    const brush = p[1] === 'b', hex = p[2] || '#202026', o = clamp(+p[3] || 1, 0, 1), mm = +p[4] || 3, sizing = p[5] === '1';
+    const dr = 21 * (w / 52);   // the 42-unit disc
+    cx.save();
+    cx.beginPath(); cx.arc(cxm, cym, dr, 0, Math.PI * 2); cx.clip();
+    cx.fillStyle = WASHI; cx.fillRect(cxm - dr, cym - dr, 2 * dr, 2 * dr);
+    cx.globalAlpha = o; cx.fillStyle = hex;
+    if (!brush) cx.fillRect(cxm - dr, cym - dr, 2 * dr, 2 * dr);
+    else {
+      const { px, d } = brushSampleShape(mm);
+      const u = dr / 21;
+      cx.translate(cxm - dr, cym - dr); cx.scale(u, u);
+      if (sizing) {
+        cx.beginPath(); cx.arc(21, 21, px / 2, 0, Math.PI * 2); cx.fill();
+        cx.globalAlpha = 1; cx.setLineDash([1.6, 1.2]); cx.lineWidth = 0.6; cx.strokeStyle = 'rgba(20, 24, 44, 0.45)'; cx.stroke();
+      } else cx.fill(new Path2D(d));
+    }
+    cx.restore();
+    if (brush && sizing) {
+      // the diameter, beside the circle (as on screen while it is dragged)
+      cx.save();
+      cx.font = `700 ${Math.round(13 * k)}px ${font}`;
+      const t = `Ø ${mm.toFixed(1)} mm`, tw = cx.measureText(t).width, ph = 24 * k, pw = tw + 18 * k;
+      const tx = x + w + 10 * k, ty = cym - ph / 2;
+      glass(cx, frost, tx, ty, pw, ph, ph / 2, { k, tint: 0.62, shadow: false });
+      cx.fillStyle = WASHI; cx.textBaseline = 'middle'; cx.fillText(t, tx + 9 * k, cym);
+      cx.restore();
+    }
+  } else if (kind === 'joy') {
+    const [jx, jy] = (p[1] || '0,0').split(',').map(Number);
+    cx.save();
+    cx.strokeStyle = 'rgba(246, 243, 234, 0.5)'; cx.lineWidth = 1.5 * k;
+    cx.beginPath(); cx.arc(cxm, cym, r * 0.62, 0, Math.PI * 2); cx.stroke();
+    cx.beginPath(); cx.arc(cxm + clamp(jx, -1, 1) * r * 0.4, cym - clamp(jy, -1, 1) * r * 0.4, r * 0.34, 0, Math.PI * 2);
+    cx.fillStyle = WASHI; cx.fill();
+    cx.restore();
+  }
 }
 
 // Icons as images (from the page's own symbols), in a colour.
@@ -665,7 +772,7 @@ export function tlVideoSize(vw = window.innerWidth, vh = window.innerHeight) {
 }
 W.tlVideoSize = () => tlVideoSize();
 
-// Make the video. opts: { name, onProgress(f, n, canvas), signal }.
+// Make the video. opts: { name, onProgress(f, n, canvas), signal, onFrame(f, canvas, sample) }.
 // Resolves { blob, ext, mime, seconds, frames, width, height, codec }.
 W.tlExport = async function (opts = {}) {
   const ws = this, app = this.app, tl = this.tl;
@@ -716,9 +823,13 @@ W.tlExport = async function (opts = {}) {
   for (const g of bars) for (const ic of g.icons) iconIds.add(ic.id);
   for (const t of plan.taps) if (t.icon) iconIds.add(t.icon);
   for (const s of tl.samples) { const ic = (s.bar || '').split('|')[1]; if (ic) for (const id of ic.split(',')) if (id) iconIds.add(id); }
+  for (const s of tl.samples) if (s.rd && s.rd.startsWith('mode|')) iconIds.add(s.rd.split('|')[1]);
+  const round = captureRound();
   const icons = await iconImages([...iconIds], [WASHI, INK], Math.round(24 * Math.max(kx, ky) * 2));
   const btnAt = new Map();
   for (const g of bars) for (const b of g.buttons) if (b.key && !btnAt.has(b.key)) btnAt.set(b.key, { ...b, g });
+  // (a tap on the round control lights it where it sits)
+  if (round) for (const key of ['wsMode', 'wsInk', 'wsJoy']) btnAt.set(key, { key, ...round });
   // the toolbars' shadows never move: drawn once
   const shadows = document.createElement('canvas');
   shadows.width = Wd; shadows.height = Hd;
@@ -787,8 +898,9 @@ W.tlExport = async function (opts = {}) {
       t0 = lap('render', t0);
       frost.from(comp);
       t0 = lap('frost', t0);
-      overlay(cx, { frost, shadows, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand, name: opts.name || 'Untitled' });
+      overlay(cx, { frost, shadows, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand, round, name: opts.name || 'Untitled' });
       t0 = lap('overlay', t0);
+      if (opts.onFrame) opts.onFrame(f, comp, st);   // (checks: each finished frame)
       if (writer) { await writer.add(comp); lap('encode', t0); }
       else {
         // (the recorder runs in real time)
@@ -903,6 +1015,11 @@ function overlay(cx, o) {
       cx.fillText(t.text, t.x * kx, (t.y + t.h / 2) * ky, t.w * kx + 2);
       cx.restore();
     }
+  }
+  // the round control, as it was then
+  {
+    const rd = (st.B && st.s > 0.5 ? st.B.rd : st.A.rd) || '';
+    if (rd && o.round) drawRound(cx, frost, icons, rd, { x: o.round.x * kx, y: o.round.y * ky, w: o.round.w * k, h: o.round.h * k }, k, font);
   }
   // the tool just tapped: a glowing ring and its name beside it
   const tap = plan.taps.find((t) => v >= t.v && v < t.v1);
