@@ -103,7 +103,7 @@ W.startPlacing = function (kind) {
   else if (empty) msg = `Adding ${name}s: tap the table to place the first one.`;
   else msg = `Adding ${name}s: press near an edge (it lights up with the new ${name}) and release to attach.`;
   this.setPlaceMsg(msg, 'info');
-  this.app.toast(`${msg} Done in the bar below ends it.`, 5000);
+  this.app.toast(`${msg} Tap the picker again to finish.`, 5000);
   this.app.notify?.();
 };
 

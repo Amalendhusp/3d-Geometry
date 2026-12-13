@@ -146,7 +146,7 @@ class App {
     // Re-frame when floating panels open, close or change size.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.layoutChanged());
-      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'wsPlaceBar', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
+      for (const id of ['solidsDock', 'paperDock', 'issueCard', 'infoPanel', 'altCard', 'navBar', 'undoBar', 'diagChips', 'projectBar', 'wsLeft', 'wsRight', 'wsCorner', 'wsTop', 'actBar', 'wsMenuBar', 'wsTopRight', 'wsInfo', 'wsErrors']) { const el = document.getElementById(id); if (el) ro.observe(el); }
     }
     this.applySpace();
     this.environments.set('terrace');

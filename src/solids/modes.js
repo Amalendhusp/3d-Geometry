@@ -1357,7 +1357,7 @@ W.placePlan = function (plan) {
   }
   this.pushHistory(before);
   this.hidePlacePreview();
-  this.app.toast(`${label}. Add another, or Done (in the bar below) to finish.`, 4000);
+  this.app.toast(`${label}. Add another, or tap the picker again to finish.`, 4000);
   this.app.notify?.();
   return true;
 };

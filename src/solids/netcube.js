@@ -624,7 +624,7 @@ W.netActRender = function () {
   const bar = document.getElementById('actBar');
   if (!bar) return;
   const a = this.netAct;
-  const otherBar = [...document.querySelectorAll('#wsPlaceBar, #foldBar, #pvAltBar')].some((el) => !el.hidden);
+  const otherBar = [...document.querySelectorAll('#pvAltBar')].some((el) => !el.hidden);
   const show = !!(a && a.on && a.step !== 'done') && !otherBar;
   bar.hidden = !show;
   document.body.classList.toggle('act-on', show);

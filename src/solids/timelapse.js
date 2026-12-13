@@ -116,7 +116,7 @@ const vkey = (p) => p.verts.map((v) => `${Math.round(v.x * 1e6)},${Math.round(v.
 
 // The toolbars the video shows, and the bars whose buttons count as tools.
 export const TL_BARS = ['wsLeft', 'wsRight', 'wsTop', 'wsTopRight'];
-const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsPickerPanel, #wsInkPop, #foldBar, #editStyleBar, #pvAltBar, #pvAltBtn, #wsPlaceBar, #actBar';
+const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsPickerPanel, #wsInkPop, #wsUndoRow, #wsPlaceOpts, #pvAltBar, #pvAltBtn, #actBar';
 const MINOR = /^(Placement off|Tool put down|.{1,30} put away|(Edit|Fold|Delete|Move|Rotate|Cut & Join|Mirror|Brush|Fill|Lift) off)\b/;
 
 // A toolbar button's key: the same at record time and when the video draws

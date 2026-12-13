@@ -177,11 +177,8 @@ export class WorkspaceUI {
       pick.addEventListener('click', () => { if (long) { long = false; return; } this.closePicker(); ws.startPlacing(kind); });
       on(more, () => { if ($('#wsPickerPanel').hidden || this.pickerKind !== kind) this.openPicker(kind); else this.closePicker(); });
     }
-    // The bar while adding
+    // The choices with the picker while adding
     $$('[data-place-mode]').forEach((b) => b.addEventListener('click', () => ws.setPlaceLoose(b.dataset.placeMode === 'loose')));
-    on('#wsPlaceDone', () => ws.cancelPlacing());
-    on('#wsPlaceOk', () => ws.confirmPlace());
-    on('#wsPlaceNo', () => ws.cancelConfirm());
     on('#wsPlaceOk2', () => ws.confirmPlace());
     on('#wsPlaceNo2', () => ws.cancelConfirm());
     // Brush and Fill (left), and the round colour control while drawing
@@ -465,9 +462,21 @@ export class WorkspaceUI {
     $('#wsPlaceNo2').hidden = !ask;
     for (const b of el.querySelectorAll('[data-place-mode]')) b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose));
     const pick = $(kind === 'solid' ? '#wsPicker3d' : '#wsPicker');
+    // Directly above the picker, in the toolbar's own strip, so the table
+    // stays free to tap; where there is no room above, past its arrow.
     const r = (pick.closest('.ws-col') || pick).getBoundingClientRect();
-    el.style.left = `${Math.round(r.right + 34)}px`;
-    el.style.top = `${Math.round(r.top)}px`;
+    const h = el.offsetHeight;
+    const topBar = $('#wsTop')?.getBoundingClientRect();
+    const floor = Math.max(8, topBar && topBar.height ? topBar.bottom + 8 : 8);
+    if (r.top - h - 6 >= floor) {
+      el.style.left = `${Math.round(r.left + (r.width - el.offsetWidth) / 2)}px`;
+      el.style.top = `${Math.round(r.top - h - 6)}px`;
+    } else {
+      const more = pick.parentElement && pick.parentElement.querySelector('.ws-more');
+      const right = more && !more.hidden ? Math.max(r.right, more.getBoundingClientRect().right) : r.right;
+      el.style.left = `${Math.round(right + 6)}px`;
+      el.style.top = `${Math.round(r.top)}px`;
+    }
   }
 
   // What the ghost shows now: 3D beside a flat net, 2D beside a folded form
@@ -616,13 +625,13 @@ export class WorkspaceUI {
     if (!this.cornerObs) {
       const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
       this.cornerObs = new MutationObserver(again);
-      for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
       addEventListener('resize', again);
     }
     const H = innerHeight, cw = corner.getBoundingClientRect();
     const x0 = innerWidth - Math.max(cw.width, 50) - 14;
     let lift = 10;
-    for (const el of document.querySelectorAll('#wsPlaceBar, .mirror-bar, #pvAltBar, #actBar')) {
+    for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) {
       if (el.hidden || !el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
@@ -847,29 +856,13 @@ export class WorkspaceUI {
       p2.setAttribute('aria-pressed', String(placingKind === 'shape'));
       p3.setAttribute('aria-pressed', String(placingKind === 'solid'));
     }
-    // The bar while adding
+    // While adding: the picker stays lit, its choices sit with it (see
+    // renderPlaceOpts), and what placing says goes to Info's latest line.
     {
-      const bar = $('#wsPlaceBar');
       document.body.classList.toggle('placing', !!placingKind);
-      bar.hidden = !placingKind;
       if (placingKind) {
-        const solid = placingKind === 'solid';
-        const name = solid ? TEMPLATES[ws.state.solidType].name : shapeByKey(ws.state.shapeType).name;
-        $('#wsPlaceIcon').setAttribute('href', `#${solid ? SOLID_ICON[ws.state.solidType] : `s-${ws.state.shapeType}`}`);
-        $('#wsPlaceName').textContent = name;
-        const ask = !!ws.placeConfirm;
-        $('#wsPlaceMode').hidden = solid || ask;
-        $$('[data-place-mode]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose)));
-        $('#wsPlaceOk').hidden = !ask;
-        $('#wsPlaceNo').hidden = !ask;
-        $('#wsPlaceDone').hidden = ask;
         const m = ws.placeMsg || { text: '', tone: 'info' };
-        const msg = $('#wsPlaceMsg');
-        if (msg.textContent !== m.text) msg.textContent = m.text;
-        msg.dataset.tone = m.tone;
-        // (the bar shows no text: what it says is Info's latest line)
         if (m.text && this.placeNoted !== m.text) { this.placeNoted = m.text; const at = m.tone === 'bad' || m.tone === 'ask'; queueMicrotask(() => this.noteAction(m.text, { attention: at })); }
-        bar.setAttribute('aria-label', `Adding: ${name}`);
       }
     }
     this.renderInk();
