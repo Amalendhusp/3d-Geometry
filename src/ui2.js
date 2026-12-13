@@ -174,6 +174,7 @@ export class WorkspaceUI {
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
+    for (const b of document.querySelectorAll('#editStyleBar [data-style]')) b.addEventListener('click', () => ws.setEditStyle?.(b.dataset.style));
     this.initInk();
     this.initJoy();
     on('#wsUndo', () => app.actions.undo());
@@ -735,6 +736,7 @@ export class WorkspaceUI {
     }
     this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
+    { const eb = $('#editStyleBar'); const ok = !!ws.editStyleApplies?.(); if (eb.hidden !== !ok) eb.hidden = !ok; for (const b of eb.querySelectorAll('[data-style]')) { const on = String((ws.editStyle || 'folds') === b.dataset.style); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); } }
     { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();

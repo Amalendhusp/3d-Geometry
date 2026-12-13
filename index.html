@@ -429,17 +429,17 @@
   /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
      icons with a faint shadow so they read over the bright table and the darker scenery alike;
      the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass {
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
     -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
   }
   body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
-  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
   body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
   }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
@@ -808,6 +808,10 @@
   @media (max-width: 560px) { .fold-bar .pv-alt-label { flex-basis: 100%; } }
   .fold-bar .fold-choices { display: contents; }
   .fold-bar button { font-size: 13px; font-weight: 600; }
+  /* Edit experiment: the Edit style switch (bottom centre while Edit is on) */
+  .edit-style { gap: 2px; }
+  .edit-style button { min-height: 36px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--washi); white-space: nowrap; }
+  body.ws #editStyleBar.glass button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
   body.ws.folding #toast { bottom: calc(env(safe-area-inset-bottom, 0px) + var(--foldbar, 44px) + 22px); }
   @media (max-width: 640px) {
     .ws-top .lbl { display: none; }
@@ -1075,6 +1079,10 @@
   <button type="button" id="foldReverse" title="Fold this hinge the other way (one Undo step)">⇅ Reverse</button>
   <button type="button" id="foldGo" class="pv-alt-use" hidden title="Open the red seams and make the fold (one Undo step)">Open seams &amp; fold</button>
   <button type="button" id="foldCancel" aria-label="Release the hinge" title="Release the hinge, or leave it as it is">✕</button>
+</div>
+<div class="glass pv-alt mirror-bar edit-style" id="editStyleBar" hidden role="group" aria-label="Edit style">
+  <button type="button" data-style="earlier" aria-pressed="false" title="The original Edit: tap an edge to switch hinge and cut; drag a corner to change its angle or an edge to make a face deeper or narrower; panels stay flat">Earlier Edit</button>
+  <button type="button" data-style="folds" aria-pressed="true" title="Grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again">Edit with folds</button>
 </div>
 <button type="button" class="glass pv-alt pv-alt-btn" id="pvAltBtn" hidden title="Browse other nets of this object in the preview">Alternate</button>
 <div class="glass pv-alt" id="pvAltBar" hidden role="group" aria-label="Browse other nets in the preview">

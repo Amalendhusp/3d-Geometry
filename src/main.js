@@ -52,6 +52,7 @@ import './solids/palmjoin.js';
 import './solids/split.js';
 import './solids/cjlift.js';
 import './solids/recess.js';
+import './solids/reshape.js'; // Edit experiment: reshape a solid directly (remove this line to take it out)
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
