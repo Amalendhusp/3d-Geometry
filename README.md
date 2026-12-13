@@ -34,9 +34,10 @@ Switch with **Paper | Solids** in the header (or open the page with `#solids`). 
 **Simplified toolset (since 0.24, `src/solids/toolset.js`, `src/solids/assembly.js`, test scenes in `src/solids/presets.js`).**
 
 - **Right toolbar:** **Edit · Recess · Fold · Delete**, then **Move · Cut & Join · Mirror**. Edit's button is a network of corners and edges; Fold's is the folded cube. Rotate has no button of its own (Move's swirl turns), and Select several (⊕) is gone.
-- **The round control** below Brush and Fill is each tool's switch. Its state resets each time you choose the tool: off for Edit and Delete, and on for Fold and Move.
+- **The round control** below Brush and Fill is each tool's switch. Its state resets each time you choose the tool: off for Edit, Recess and Delete, and on for Fold and Move.
   - **Edit:** a pentagon leaf with diagonal veins. Off is *Earlier Edit* and on is *Edit with folds*; the bottom Edit style bar is gone.
   - **Fold:** a tortoise (since 0.24.0-preview.3; the folded cube moved to Fold's toolbar button). On, its shell is raised and shaded, and a tap folds the tapped panel toward 3D; off, the shell lies flat (dashed) and a tap opens it toward flat. Where several hinges could move, the valid ones light up on the model and a tap near one picks it. Dragging still sets any direction and angle. The hinge-choice bar and Reverse are gone; the model and Info take their place.
+  - **Recess:** Guides (three edges from a corner with dots at their midpoints; since 0.24.0-preview.3), off each time Recess is chosen. On, a corner or edge cut marks the midpoint and far end of each edge it runs along, snaps to a mark within about 12 px, and turns the marks it reaches green (passed ones grey). Info and the note after the cut say which marks it is at. Cutting the eight corners of a cube at their midpoints gives a cuboctahedron.
   - **Delete:** a plain pentagon. Off deletes objects as before. On, the first tap picks a face of a 3D form (green) and the second removes that face and its net panel, leaving an opening in the same form. The faces around it stay in place, the rest of the net stays joined, and one Undo puts the face back.
   - **Move:** a round swirl, on each time Move is chosen (since 0.24.0-preview.3). On, a drag turns the object, and dragging the swirl itself up or down raises or lowers it (one Undo step each). Off, a drag slides the object on the table. Tapping Move again puts Move away.
   - **Brush:** the round control shows a sample stroke in the brush's colour and width. Tap it for the colour; drag it up or down to change the brush size: while you drag, a circle inside it shows the diameter (larger as you drag up), and on release the sample comes back at the new width. Info notes the size. For Fill, the control shows its colour and the drag sets opacity.
@@ -50,6 +51,10 @@ Switch with **Paper | Solids** in the header (or open the page with `#solids`). 
   - A drag that would move a corner or edge of the join, or flatten or break the solid on either side of it, stops at the last valid position, and Info says why.
   - The net is made again from the outer shell, and each gesture is one Undo step.
   - Splitting the solids afterwards with Cut & Join gives each one its complete contact face.
+  - **Recess across a join (since 0.24.0-preview.3, `src/solids/recessrun.js`, `src/solids/recesssurf.js`):**
+    - A straight ridge that runs across the join is one feature: touching any part of it (the seam point too) outlines the whole run, and one drag chamfers it end to end. Each solid gets its own new face, flush with the others, and the joining faces are cut by the same plane, so they still match and Cut & Join splits them with matching faces.
+    - A corner is cut along the exterior edges that meet there, each followed straight on to its far end, across the join if need be; past the join the same plane cuts each solid it reaches.
+    - Flat faces: a tap on a face that lies flat with its neighbour says so; tapping the neighbour adds it, and a drag on any selected face moves them together as one surface (the joining faces follow). A tap on a selected face takes it out. Selecting a smaller patch inside one face is not done yet.
   - This holds where three or more solids meet as well (an L of three cubes, a tetrahedron on an octahedron): each solid is checked with its own joining faces. Separate solids on the table are edited one at a time: only the one you touch changes.
 - **Presets** (test scenes, not in the menu: open one with `?preset=joined|face|hinge|move|recess`, or add `?presets` to list them under ☰):
   - two joined cubes for Edit with folds and Recess;
@@ -231,6 +236,9 @@ Start-up: `index.html` hides the workspace controls from the first paint (`html.
 - `src/solids/reshapecore.js`: Edit experiment geometry without the scene: moving points of a welded mesh, dividing faces bent out of plane along the best diagonal (mountain or valley), checking each step, stopping at the last valid position by bisection, and the contact between faces that meet.
 - `src/solids/recess.js`: the Recess tool: what it can work on, picking a face, edge or corner, the drag along its axis, the orange feature, dashed guides and meeting point, Info's reasons, and commit with one Undo step and a new net; also the preview-build samples.
 - `src/solids/recesscore.js`: Recess geometry without the scene: a solid as a welded mesh, validation, face plans (guides, collapse events), moving a face, collapsing it to a vertex or edge, flush and raised floors, edge and corner cuts, and stopping at the last valid position by bisection.
+- `src/solids/recessrun.js`: Recess on straight runs and corners: a ridge followed across joins, corners guided by the exterior edges, and one plane cutting each solid it reaches.
+- `src/solids/recesssurf.js`: Recess on several flat faces: selecting coplanar neighbours and moving them as one surface.
+- `src/solids/recessguide.js`: Recess Guides in the round control: midpoint and end marks, snapping and the green marks.
 - `src/solids/recessdemo.js`: the Recess samples as plain polygons (truncated cube, bevelled cube, pocket box) and an OBJ writer for them.
 - `tests/`: Node tests of Cut & Join, Mirror, Recess and the Edit experiment (`node --import ./tests/register.mjs --test 'tests/*.test.mjs'`, Node 22; three.js is mapped from `vendor/` as the import map does).
 - `src/zip.js`: a small ZIP writer (stored entries), no longer used by Export.
