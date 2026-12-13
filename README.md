@@ -39,18 +39,19 @@ Switch with **Paper | Solids** in the header (or open the page with `#solids`). 
   - **Fold:** a folded cube. On, a tap folds the tapped panel toward 3D; off, a tap opens it toward flat. Where several hinges could move, the valid ones light up on the model and a tap near one picks it. Dragging still sets any direction and angle. The hinge-choice bar and Reverse are gone; the model and Info take their place.
   - **Delete:** a plain pentagon. Off deletes objects as before. On, the first tap picks a face of a 3D form (green) and the second removes that face and its net panel, leaving an opening in the same form. The faces around it stay in place, the rest of the net stays joined, and one Undo puts the face back.
   - **Move:** a round swirl. Off, a drag slides the object on the table. On, a drag turns it, and dragging the swirl itself up or down raises or lowers it (one Undo step each). Tapping Move again turns it off.
-  - **Brush:** tap the round control for the colour; drag it up or down to change the brush size. The diameter shows beside it while you drag, and Info notes it afterwards. For Fill, the drag still sets opacity.
+  - **Brush:** the round control shows a sample stroke in the brush's colour and width. Tap it for the colour; drag it up or down to change the brush size: while you drag, a circle inside it shows the diameter (larger as you drag up), and on release the sample comes back at the new width. Info notes the size. For Fill, the control shows its colour and the drag sets opacity.
   - **Cut & Join:** the Lift joystick.
-  - **After 2D (Unfold), with no tool on:** the round control shows the selected net's layouts as *n/N*, for example *2/10*. Each tap shows the next valid layout, and Undo goes back.
+  - **After 2D (Unfold), with no tool on:** the round control shows the selected net's layouts as a fraction in a square (this layout over the number of valid layouts found, for example 2 over 10). Each tap shows the next valid layout, and Undo goes back. A form with no single overlap-free net is cut along extra seams into flat pieces, spaced apart, with every face once.
 - **Undo and Redo** sit side by side at the bottom left.
-- **Adding:** the picker stays lit while you add, and a tap on it again finishes. Its choices sit in a narrow column directly above it, in the toolbar's strip, so the table stays free to tap: Attach or Loose for shapes, and ✓ or ✕ when a seam must open. The bottom placement bar is gone. The added object's own outline and colour show where it goes, and Info says why when it cannot go there.
+- **Adding:** the picker stays lit while you add, and a tap on it again finishes. There is no Attach or Loose switch: press near an edge to attach (the new shape previews there), or tap empty table to place one on its own. ✓ or ✕ appears directly above the picker only when a seam must open. The bottom placement bar is gone. The added object's own outline and colour show where it goes, and Info says why when it cannot go there.
 - **Top bar:** a petal labelled *2D* (Unfold) and a flower labelled *3D* (Refold). 2D also spaces loose pieces apart when they crowd, still as one Undo step, so the Arrange and Alternate buttons are gone.
 - **Edit with folds and Recess on joined solids:** both tools work on the outside of solids joined face to face.
   - The faces where the solids meet stay in place and whole, and only features away from the join can move.
   - A drag that would move a corner or edge of the join, or flatten or break the solid on either side of it, stops at the last valid position, and Info says why.
   - The net is made again from the outer shell, and each gesture is one Undo step.
   - Splitting the solids afterwards with Cut & Join gives each one its complete contact face.
-- **Presets** (preview builds, ☰ → *Presets*, or `?preset=joined|face|hinge|move|recess`):
+  - This holds where three or more solids meet as well (an L of three cubes, a tetrahedron on an octahedron): each solid is checked with its own joining faces. Separate solids on the table are edited one at a time: only the one you touch changes.
+- **Presets** (test scenes, not in the menu: open one with `?preset=joined|face|hinge|move|recess`, or add `?presets` to list them under ☰):
   - two joined cubes for Edit with folds and Recess;
   - one cube for face deletion;
   - a flat cross net for direct hinge choice;
@@ -94,7 +95,7 @@ Switch with **Paper | Solids** in the header (or open the page with `#solids`). 
   - A seam of a folded form (closed by Refold, or glued by hand with Fold) is amber, and its partner's edge shows dashed. Release, then confirm once with **Open seam & add** (or press the same edge again). The opening and the shape are one Undo step.
   - Red means the shape would overlap or pass through a face (outlined), so nothing is added.
   - A release away from every edge adds nothing. Adding stays on and the last proposal stays shown: tap it, or press nearer an edge.
-  - A shape on its own needs **Loose** in the bar at the bottom (or an empty table).
+  - A shape on its own: tap empty table away from every edge.
   - **Done**, `Esc` or the picker again stops adding. `1` adds shapes and `2` adds 3D objects.
 - **3D Objects** go on the table, or flush on a matching face of a closed form.
 - Not carried over yet from the old Solid mode: solid-on-solid snapping when moving, and removing a whole solid in one tap. Tools behave the panel way everywhere.
@@ -217,7 +218,7 @@ Start-up: `index.html` hides the workspace controls from the first paint (`html.
 - `src/solids/layout.js`: laying pieces flat, packing them, rigid moves in the surface plane and snapping matching edges.
 - `src/solids/resize.js`: direct resizing on the net (handles, anchors, sizes solved from the pointer).
 - `src/solids/shapeedit.js`: the Shape editor: ghost, linked highlights, pins and drags (Resize and Edit vertices).
-- `src/solids/workspace1.js`: the one workspace. It keeps the panel mode for good and holds the Shapes and 3D Objects placement: the edge targets (free, outline, seam, glued), the press-to-aim preview, the one confirmation for a seam that has to open, misses that keep adding on, Loose, one Undo step per addition, and an Arrange that never unfolds a folded object.
+- `src/solids/workspace1.js`: the one workspace. It keeps the panel mode for good and holds the Shapes and 3D Objects placement: the edge targets (free, outline, seam, glued), the press-to-aim preview, the one confirmation for a seam that has to open, misses that keep adding on, loose placement on empty table, one Undo step per addition, and an Arrange that never unfolds a folded object.
 - `src/solids/foldclose.js`: closing seams while folding by hand: open edge pairs, the closing pose (dragged hinge alone or with one partner hinge), validity (overlaps, three faces on an edge), the preview with hysteresis and the ambiguity guard, and the one-step commit on release.
 - `src/solids/pvplace.js`: moving a preview whatever tool is chosen (before any tool's own press), and the room the model and its previews need on the table (the mat and the table grow to it).
 - `src/solids/infogeo.js`: Info's geometry: objects, faces, edges and vertices counted once (welded corners, shared edges, edges split at corners on them), the symmetry group of the form (3D point groups by name; a flat form in its plane), and face tags on the model and the preview.

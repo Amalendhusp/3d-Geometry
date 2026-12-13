@@ -29,6 +29,7 @@ const W = SolidsWorkspace.prototype;
 const FLAT = (0.5 * Math.PI) / 180;
 const CHOICE = ['#4f8fff', '#c46bff', '#21c7b4', '#ff6fa8', '#9ccc3c', '#ffb020'];
 const keyOf = (e) => e.uses.map((u) => u.panel.id).sort().join('|');
+const pairKey = (e) => e.uses.map((u) => `${u.panel.id}#${u.i}`).sort().join('|');
 const useKey = (p, i) => `${p.id}#${i}`;
 
 // ------------------------------------------------------------ the toolbar
@@ -313,29 +314,78 @@ W.layoutTarget = function () {
   return nets.length === 1 ? nets[0] : null;
 };
 
-// What the round control shows: n/N of the last layout, else a hint.
+// The layouts the round control steps through for a flat net: the one it
+// has (1), then the other overlap-free single nets found for its form, each
+// once (not the same layout turned or mirrored). The count is what was
+// found; one layout (a net cut into pieces, say) shows 1/1.
+const hingeKey = (sh, c) => { const ids = new Set(c.map((p) => p.id)); return sh.edges.filter((e) => e.uses.length === 2 && e.type === 'hinge' && e.uses.every((u) => ids.has(u.panel.id))).map(pairKey).sort().join(';'); };
+W.layoutList = function (c, { compute = true } = {}) {
+  const ids = c.map((p) => p.id).sort().join(',');
+  const hk = hingeKey(this.shell, c);
+  const L = this.layoutData;
+  if (L && L.ids === ids) {
+    const i = L.list.findIndex((x) => x.key === hk);
+    if (i >= 0) { L.index = i; return L; }
+  }
+  if (!compute) return null;
+  const f = this.unfoldSub(c);
+  if (f.error) return (this.layoutData = { ids, list: [{ key: hk }], index: 0, why: f.error });
+  const { sub, curSet, flatPose } = f;
+  const sigOf = (h) => { flatPose(h); return this.layoutSig(sub.panels.map((p) => sub.worldPoly(p))); };
+  const list = [{ key: hk, sig: sigOf(curSet), hinges: curSet }];
+  const found = sub.findNets(30, 600, 11);
+  for (const h of found.nets) {
+    const sig = sigOf(h);
+    if (list.some((o) => o.sig === sig)) continue;
+    list.push({ key: [...h].map(pairKey).sort().join(';'), sig, hinges: h });
+  }
+  return (this.layoutData = { ids, list, index: 0, sub, closed: f.closed, flatPose });
+};
+
+// What the round control shows: n and N of the layouts found ('' while
+// they are being counted).
 W.layoutLabel = function () {
   const c = this.layoutTarget();
   if (!c) return '';
-  const r = this.layoutInfo && this.layoutInfo.ids === c.map((p) => p.id).sort().join(',') ? this.layoutInfo : null;
-  return r ? `${r.index}/${r.count}${r.more ? '+' : ''}` : `1/…`;
+  const L = this.layoutList(c, { compute: false });
+  if (L) return `${L.index + 1}/${L.list.length}`;
+  // (counted just after this frame, then shown)
+  if (!this.layoutCounting) {
+    this.layoutCounting = true;
+    setTimeout(() => { this.layoutCounting = false; const t = this.layoutTarget(); if (t) this.layoutList(t); this.app.notify?.(); }, 30);
+  }
+  return '';
 };
 
 W.cycleLayout = function () {
   const c = this.layoutTarget();
   if (!c) { this.note('Select a flat net first: tap it.', true); return; }
-  const P = c[0];
-  // (Alternate works on a net chosen on purpose)
-  this.selComp = new Set(c);
-  this.selTap = this.selComp;
-  this.alternateNet();
-  const row = this.lastAlternate && this.lastAlternate.objects && this.lastAlternate.objects.find((x) => x.changed);
-  const now = this.componentOf(this.shell.panelById.get(P.id) || P);
-  // (the layout 2D gave is 1; the others found follow it)
-  if (row) this.layoutInfo = { ids: now.map((p) => p.id).sort().join(','), index: row.index + 2, count: row.count + 1, more: !row.exhaustive };
-  else this.note('This net has no other valid layout.', true);
+  const L = this.layoutList(c);
+  if (L.list.length < 2) {
+    this.note(L.why ? `This net keeps its layout: ${L.why}.` : 'This is the only valid layout found for this net, so it stays as it is.', true);
+    this.app.notify?.();
+    return;
+  }
+  const next = (L.index + 1) % L.list.length;
+  const opt = L.list[next];
+  const F = L.flatPose(opt.hinges);
+  const Ms = new Map(L.sub.panels.map((p) => [p.id, p.M.clone()]));
+  const root = F.roots[0];
+  const before = this.snapshot();
+  const ok = this.applyAlternate(c, { sub: L.sub, choice: { hinges: opt.hinges, Ms }, closed: L.closed, root: root ? root.id : null });
+  if (!ok.ok) {
+    this.restoreSnapshot(before);
+    this.note(`Layout ${next + 1} of ${L.list.length} cannot be laid here: ${ok.why}. The net stays as it is.`, true);
+    this.app.notify?.();
+    return;
+  }
+  this.pushHistory(before);
+  L.index = next;
+  const now = this.componentOf(this.shell.panelById.get(c[0].id) || c[0]);
   this.selComp = new Set(now);
   this.selTap = this.selComp;
+  this.refreshStyles();
+  this.note(`Layout ${next + 1} of ${L.list.length} for this net. Undo goes back to the one before.`);
   this.app.notify?.();
 };
 
@@ -345,39 +395,61 @@ W.unfoldNets = function (mode) {
   const h0 = this.history.length;
   const out = unfold0.call(this, mode);
   this.layoutCycle = true;
-  this.layoutInfo = null;
+  this.layoutData = null;
   const space = () => {
     if (!this.netsCrowded()) return;
     const h1 = this.history.length;
     this.arrangeAll();
     // one Undo step for 2D: back to before the unfold
     if (this.history.length > h1 && h1 > h0) this.history.length = h1;
+    // (Info keeps what 2D did, and says the pieces were spaced apart)
+    const sum = this.lastUnfold && this.lastUnfold.summary;
+    if (sum && this.anim && this.anim.label === 'layflat') this.anim.prefix = `${sum.replace(/\.? ?·? details in Info$/, '.')} Pieces spaced apart.`;
   };
   if (this.anim) { const prev = this.anim.onDone; this.anim.onDone = () => { if (typeof prev === 'function') prev(); space(); this.app.notify?.(); }; } else space();
   this.app.notify?.();
   return out;
 };
 
-// Do any two objects on the table lie closer than a gap (seen from above)?
+// Do any two flat pieces on the table (separate objects, or the pieces of
+// one net cut apart) lie closer than a gap, seen from above?
 W.netsCrowded = function () {
   const sh = this.shell;
-  const objs = sh.pieces();
-  if (objs.length < 2) return false;
+  const pieces = sh.hingePieces();
+  if (pieces.length < 2) return false;
   const gap = this.edgeLen * 0.15;
-  const boxes = objs.map((c) => {
-    const b = new THREE.Box3();
-    for (const p of c) for (const v of sh.worldPoly(p)) b.expandByPoint(v);
-    return b;
-  });
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
+  const polys = pieces.map((c) => c.map((p) => sh.worldPoly(p).map((v) => new THREE.Vector2(v.x, v.z))));
+  const boxes = polys.map((ps) => { const b = new THREE.Box2(); for (const q of ps) for (const v of q) b.expandByPoint(v); return b; });
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
       const a = boxes[i], b = boxes[j];
-      const dx = Math.max(a.min.x - b.max.x, b.min.x - a.max.x);
-      const dz = Math.max(a.min.z - b.max.z, b.min.z - a.max.z);
-      if (dx < gap && dz < gap) return true;
+      if (Math.max(a.min.x - b.max.x, b.min.x - a.max.x) >= gap || Math.max(a.min.y - b.max.y, b.min.y - a.max.y) >= gap) continue;
+      if (piecesGap(polys[i], polys[j]) < gap) return true;
     }
   }
   return false;
+};
+
+// The least distance between two sets of flat polygons (0 where they touch
+// or overlap).
+const segDist = (p, q, r, s) => {
+  const d = (a, b, c) => { const ab = b.clone().sub(a), t = Math.max(0, Math.min(1, c.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-18))); return a.clone().addScaledVector(ab, t).distanceTo(c); };
+  const cr = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const d1 = cr(p, q, r), d2 = cr(p, q, s), d3 = cr(r, s, p), d4 = cr(r, s, q);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(d(p, q, r), d(p, q, s), d(r, s, p), d(r, s, q));
+};
+const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
+const piecesGap = (A, B) => {
+  let m = Infinity;
+  for (const a of A) for (const b of B) {
+    if (inside(a[0], b) || inside(b[0], a)) return 0;
+    for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) {
+      m = Math.min(m, segDist(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length]));
+      if (m === 0) return 0;
+    }
+  }
+  return m;
 };
 
 // 3D (and adding, drawing) puts the layout control away.

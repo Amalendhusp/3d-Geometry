@@ -125,11 +125,14 @@ W.unfoldSub = function (comp) {
   const ids = new Set(comp.map((p) => p.id));
   let closed = null;
   if (this.restFlat(comp)) {
+    // a net of a known solid unfolds from that solid; any other net built
+    // from shapes lies flat as it was built (its own layout is its net)
     if (sh.hingeComponent(comp[0]).size !== comp.length) return { error: 'some faces are held only by cut edges' };
     const m = matchClosure(comp, CLOSE_TYPES, (p) => sh.worldPoly(p));
     if (m.reason) return { error: 'it does not fold into a known solid, so it has no other layout to try' };
     closed = new Map(comp.map((p) => [p.id, m.closed.get(p)]));
-  } else if (!this.restClosed(comp)) return { error: 'it is open, not a closed solid' };
+  }
+  // (open forms unfold from their rest form too: a box with an opening has a net)
   const tc = new Composition();
   let maxId = 0;
   for (const pc of this.objectPieces(comp)) {
@@ -140,6 +143,8 @@ W.unfoldSub = function (comp) {
   tc.nextId = maxId + 1;
   const sub = new Shell();
   sub.build(tc);
+  // every face of the object once, and nothing else
+  if (sub.panels.length !== comp.length || !comp.every((p) => sub.panelById.has(p.id))) return { error: 'some of its faces lie on top of one another' };
   const curKeys = new Set(sh.edges.filter((e) => e.uses.length === 2 && e.type === 'hinge' && e.uses.every((u) => ids.has(u.panel.id))).map(pairKey));
   const curSet = new Set(sub.edges.filter((e) => curKeys.has(pairKey(e))));
   const flatPose = (h) => {
@@ -172,7 +177,8 @@ W.unfoldPlan = function (comp, mode, budgetMs) {
   flatPose(curSet);
   const ov = sub.flatOverlaps();
   const okNow = ov.pairs === 0 && ov.loops === 0;
-  if (okNow && (mode !== 'single' || ov.pieces === 1)) return { keep: true, pieces: ov.pieces };
+  const whole = sub.pieces().length;
+  if (okNow && (mode !== 'single' || ov.pieces === 1) && (mode !== 'auto' || ov.pieces <= whole)) return { keep: true, pieces: ov.pieces };
   const keyOf = (h) => [...h].map(pairKey).sort().join(';');
   const near = (nets) => nets.slice().sort((a, b) => [...b].filter((e) => curSet.has(e)).length - [...a].filter((e) => curSet.has(e)).length)[0];
   const rootOf = (h) => { flatPose(h); const r = sub.forest().roots[0]; return r ? r.id : null; };
@@ -193,13 +199,66 @@ W.unfoldPlan = function (comp, mode, budgetMs) {
     const root = sub.forest().roots[0];
     return { how: 'single', hinges: h, cuts: 0, pieces: 1, tried: found.tries, ms: found.ms, Ms, sub, closed: f.closed, root: root ? root.id : null };
   };
+  // Seams: grow overlap-free pieces edge by edge, keeping an edge as a hinge
+  // only while its piece stays free of overlaps. It always ends: at worst
+  // every face is a piece of its own. Several orders are tried, and the one
+  // with the fewest pieces is kept. The pieces lie face down side by side.
+  const seamPlan = (ms) => {
+    const now = () => performance.now();
+    const t0 = now();
+    const edges = this.unfoldTest === 'pieces' ? [] : sub.sharedEdges();
+    const whole = sub.pieces().length;
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    let best = null;
+    for (let k = 0; k < 60 && (k === 0 || now() - t0 < ms); k++) {
+      const w = new Map(edges.map((e) => [e, (k ? rnd() : 0) - (sub.isCoplanar(e) ? 0.6 : 0)]));
+      const order = edges.slice().sort((a, b) => w.get(a) - w.get(b));
+      const uf = new Map(sub.panels.map((p) => [p, p]));
+      const find = (p) => { while (uf.get(p) !== p) { uf.set(p, uf.get(uf.get(p))); p = uf.get(p); } return p; };
+      const h = new Set();
+      for (const e of order) {
+        const a = find(e.uses[0].panel), b = find(e.uses[1].panel);
+        if (a === b) continue;
+        h.add(e);
+        sub.setLayout(h);
+        if (sub.flatOverlaps().pairs === 0) uf.set(a, b); else h.delete(e);
+      }
+      const n = new Set(sub.panels.map(find)).size;
+      if (!best || n < best.n) best = { h, n };
+      if (best.n <= whole) break;
+    }
+    const F = flatPose(best.h);
+    // each piece face down, side by side in a row
+    const pieces = sub.hingePieces(F);
+    const gap = sub.edgeLen * 0.3;
+    const down = new THREE.Vector3(0, -1, 0);
+    let x = 0;
+    for (const piece of pieces) {
+      const n0 = sub.worldNormal(piece[0]).normalize();
+      const R = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(n0, down));
+      const box = new THREE.Box3();
+      for (const p of piece) for (const v of sub.worldPoly(p)) box.expandByPoint(v.applyMatrix4(R));
+      const T = new THREE.Matrix4().makeTranslation(x - box.min.x, -box.min.y, -box.min.z);
+      for (const p of piece) p.M.premultiply(R).premultiply(T);
+      x += box.max.x - box.min.x + gap;
+    }
+    const Ms = new Map(sub.panels.map((p) => [p.id, p.M.clone()]));
+    const root = sub.forest().roots[0];
+    return { how: 'seams', hinges: best.h, cuts: best.n - whole, pieces: best.n, seams: edges.length - best.h.size, ms: Math.round(now() - t0), Ms, sub, closed: f.closed, root: root ? root.id : null };
+  };
   if (mode === 'auto') {
-    // one overlap-free single net first; if none turns up in its share of the time, the fewest extra cuts
-    const s = singlePlan(budgetMs * 0.55);
+    // (the test harness can ask for seams straight away)
+    if (this.unfoldTest) return seamPlan(budgetMs * 0.3);
+    // one overlap-free single net first; if none turns up in its share of the
+    // time, the fewest extra cuts; else seams, which always give flat pieces
+    const s = singlePlan(budgetMs * 0.5);
     if (!s.fail) return s;
-    const sp = ov.loops === 0 ? splitPlan(budgetMs * 0.45) : null;
+    // (a layout already in pieces that lie flat without overlaps stays)
+    if (okNow) return { keep: true, pieces: ov.pieces };
+    const sp = ov.loops === 0 ? splitPlan(budgetMs * 0.3) : null;
     if (sp) return { ...sp, singleTried: s.fail.tries, singleMs: s.fail.ms };
-    return { none: true, why: `no single net within the time budget (${s.fail.tries} layouts tried in ${s.fail.ms} ms) and no split with extra cuts that clears every overlap`, tried: s.fail.tries, ms: s.fail.ms };
+    return { ...seamPlan(Math.max(120, budgetMs * 0.3)), singleTried: s.fail.tries, singleMs: s.fail.ms };
   }
   if (mode === 'multiple' && ov.loops === 0) {
     // the fewest additional cuts that separate every overlapping pair, keeping the rest
@@ -281,6 +340,10 @@ W.unfoldNets = function (mode) {
       if (!ok.ok) { this.restoreSnapshot(mid); rows.push({ k: o.k, label, ids: o.ids, line: `${label}: stays as it is, ${ok.why}`, state: 'none', why: ok.why }); continue; }
     }
     changed = true;
+    if (plan.how === 'seams') {
+      rows.push({ k: o.k, label, ids: o.ids, line: plan.pieces > 1 ? `${label}: no single net without overlaps was found${plan.singleTried ? ` (${plan.singleTried} layouts tried)` : ''}, so it is cut along ${plan.seams} seam${plan.seams === 1 ? '' : 's'} into ${plan.pieces} flat pieces, laid apart; each of its ${comp.length} faces appears once` : `${label}: laid flat as one net; each of its ${comp.length} faces appears once`, state: 'changed', how: 'seams', cuts: plan.cuts || 0, pieces: plan.pieces || 1 });
+      continue;
+    }
     rows.push({ k: o.k, label, ids: o.ids, line: plan.cuts ? `${label}: it overlapped; no single net within the time budget${plan.singleTried ? ` (${plan.singleTried} layouts tried in ${plan.singleMs} ms)` : ''}, so split into ${plan.pieces} pieces with ${plan.cuts} extra cut${plan.cuts === 1 ? '' : 's'}, all ${comp.length} panels kept` : `${label}: it overlapped; found a single overlap-free net (${plan.tried} layouts tried in ${plan.ms} ms), all ${comp.length} panels kept`, state: 'changed', how: plan.how, cuts: plan.cuts || 0, pieces: plan.pieces || 1 });
   }
   rows.sort((a, b) => a.k - b.k);
@@ -304,8 +367,12 @@ W.unfoldNets = function (mode) {
   if (comps.length) {
     const r = this.unfoldComps(comps);
     if (this.anim) this.anim.msg = `${msg}${/overlap/.test(this.anim.msg || '') ? ' Some faces still overlap in the flat layout (red): see Error.' : ''}`;
-    else this.app.toast(msg, 6500);
-    void r;
+    else if (r.blocked) {
+      // what keeps it from lying flat, in Info
+      const why = this.modeIssues.map((m) => m.text).join(' ');
+      this.setUnfoldReport(`Not laid flat: ${why}`, rows);
+      this.app.toast(`Not laid flat: ${why}`, 6500);
+    } else this.app.toast(msg, 6500);
   } else { this.refreshStyles(); this.app.toast(msg, 6500); }
   this.ms_unfold = Math.round(performance.now() - t0);
   this.app.notify?.();

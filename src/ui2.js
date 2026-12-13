@@ -2,7 +2,6 @@ import { SHAPES, shapeByKey } from './solids/pieces.js';
 import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
-import { BUILD } from './version.js';
 import { PRESETS } from './solids/presets.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
@@ -108,7 +107,8 @@ export class WorkspaceUI {
     const sui = app.solidsUI;
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
-    // (preview builds: test scenes, each in a new workspace)
+    // (test scenes, each in a new workspace: kept out of the menu; the test
+    // harness opens one with ?preset=joined, or lists them all with ?presets)
     {
       const box = $('#wsPresets');
       for (const pr of PRESETS) {
@@ -120,7 +120,7 @@ export class WorkspaceUI {
         b.addEventListener('click', () => { setMenu(false); sui.protect(() => { ws.newEmpty(); ws.loadPreset(pr.key); }); });
         box.appendChild(b);
       }
-      box.hidden = !/preview/.test(BUILD.version);
+      box.hidden = !new URLSearchParams(location.search).has('presets');
     }
     item('#wsSave', () => sui.saveProject());
     item('#wsSaveAs', () => {
@@ -178,7 +178,6 @@ export class WorkspaceUI {
       on(more, () => { if ($('#wsPickerPanel').hidden || this.pickerKind !== kind) this.openPicker(kind); else this.closePicker(); });
     }
     // The choices with the picker while adding
-    $$('[data-place-mode]').forEach((b) => b.addEventListener('click', () => ws.setPlaceLoose(b.dataset.placeMode === 'loose')));
     on('#wsPlaceOk2', () => ws.confirmPlace());
     on('#wsPlaceNo2', () => ws.cancelConfirm());
     // Brush and Fill (left), and the round colour control while drawing
@@ -250,7 +249,7 @@ export class WorkspaceUI {
       if (!drag || e.pointerId !== drag.id) return;
       const dy = e.clientY - drag.y0;
       if (!drag.moved && Math.abs(dy) < 7) return;
-      if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+      if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } if (drag.brush) box.classList.add('sizing'); }
       e.preventDefault();
       if (drag.brush) { ws.setBrushWidth(drag.w0 * 2 ** (-dy / 60)); this.showInkSize(); }   // up: wider
       else ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
@@ -259,7 +258,9 @@ export class WorkspaceUI {
       if (!drag || e.pointerId !== drag.id) return;
       if (drag.moved) dragEnd = performance.now();
       if (drag.brush && drag.moved) { this.note?.(`Brush size: ${ws.brushMM().toFixed(1)} mm across.`); setTimeout(() => this.showInkSize(false), 900); }
+      box.classList.remove('sizing');
       drag = null;
+      this.renderInk();
     };
     box.addEventListener('pointerup', end);
     box.addEventListener('pointercancel', end);
@@ -440,11 +441,19 @@ export class WorkspaceUI {
     if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
     const n = k === 'layouts' ? ws.layoutLabel() : '';
     const nEl = box.querySelector('.ws-mode-n');
-    if (nEl.textContent !== n) nEl.textContent = n;
-    box.classList.toggle('counts', !!n && n !== '1/…');
+    if (nEl.dataset.n !== n) {
+      nEl.dataset.n = n;
+      nEl.replaceChildren();
+      if (n) {
+        const [a, b] = n.split('/');
+        const span = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
+        nEl.append(span('fr-n', a), span('fr-bar', ''), span('fr-d', b));
+      }
+    }
+    box.classList.toggle('counts', !!n);
     box.classList.toggle('swirl', k === 'move');
     if (box.getAttribute('aria-pressed') !== String(on)) box.setAttribute('aria-pressed', String(on));
-    const label = k === 'layouts' ? `Layouts${n ? ` ${n}` : ''}: tap for the next valid layout of the selected net` : NAME[k];
+    const label = k === 'layouts' ? `${n ? `Layout ${n.replace('/', ' of ')}` : 'Layouts'}: tap for the next valid layout of the selected net` : NAME[k];
     if (box.title !== label) { box.title = label; $('#wsModeName').textContent = label; }
   }
 
@@ -453,14 +462,13 @@ export class WorkspaceUI {
     const ws = this.ws;
     const el = $('#wsPlaceOpts');
     const kind = ws.placing ? ws.placing.kind : null;
+    // (only a seam that adding would open asks: ✓ opens it, ✕ keeps it)
     const ask = !!ws.placeConfirm;
-    const show = !!kind && (kind === 'shape' || ask);
+    const show = !!kind && ask;
     el.hidden = !show;
     if (!show) return;
-    $('#wsPlaceMode2').hidden = ask || kind !== 'shape';
     $('#wsPlaceOk2').hidden = !ask;
     $('#wsPlaceNo2').hidden = !ask;
-    for (const b of el.querySelectorAll('[data-place-mode]')) b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose));
     const pick = $(kind === 'solid' ? '#wsPicker3d' : '#wsPicker');
     // Directly above the picker, in the toolbar's own strip, so the table
     // stays free to tap; where there is no room above, past its arrow.
@@ -592,6 +600,29 @@ export class WorkspaceUI {
     this.closeInkPop();
   }
 
+  // Brush's round control: a tapered stroke at the brush's width (at rest)
+  // and a circle as wide as the brush (while its size is dragged), on a
+  // 42-unit paper disc where 1 unit is 1 px: 0.5 mm draws 2 px, 20 mm 40 px.
+  renderBrushSample(box, mm) {
+    const px = 2 + (Math.min(20, Math.max(0.5, mm)) - 0.5) / 19.5 * 38;
+    const key = px.toFixed(2);
+    if (box.dataset.sample === key) return;
+    box.dataset.sample = key;
+    box.querySelector('.ink-size').setAttribute('r', (px / 2).toFixed(2));
+    const w = Math.min(20, Math.max(1.6, px));
+    const P = [[6, 28], [15, 8], [26, 36], [36, 14]];   // a gentle S, left to right
+    const at = (t) => { const u = 1 - t; const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1].map((j) => k.reduce((s, c, i) => s + c * P[i][j], 0)); };
+    const L = [], R = [], N = 28;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, p = at(t), q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01));
+      let dx = q[0] - o[0], dy = q[1] - o[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      const h = (w / 2) * (0.22 + 0.78 * Math.sin(Math.PI * t) ** 0.7);   // tapered at both ends
+      L.push(`${(p[0] - dy * h).toFixed(2)} ${(p[1] + dx * h).toFixed(2)}`);
+      R.push(`${(p[0] + dy * h).toFixed(2)} ${(p[1] - dx * h).toFixed(2)}`);
+    }
+    box.querySelector('.ink-stroke').setAttribute('d', `M${L.join('L')}L${R.reverse().join('L')}Z`);
+  }
+
   renderInk() {
     const ws = this.app.solids;
     const d = ws.state.draw;
@@ -610,9 +641,14 @@ export class WorkspaceUI {
     if (!d.on) { this.closeInkPop(); return; }
     const ink = d[d.tool];
     box.style.setProperty('--ink-col', rgba(ink.c, ink.o));
+    box.style.setProperty('--ink-hex', ink.c);
+    box.style.setProperty('--ink-o', String(ink.o));
+    const brush = d.tool === 'brush';
+    box.classList.toggle('brush', brush);
+    if (brush) this.renderBrushSample(box, ws.brushMM());
     const pick = $('#wsInkPick');
     if (pick.value !== ink.c) pick.value = ink.c;
-    box.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)} (tap to choose; drag up or down to change the opacity)`);
+    box.setAttribute('aria-label', `${d.tool === 'brush' ? 'Brush' : 'Fill'} colour ${ink.c}, opacity ${pct(ink.o)}${d.tool === 'brush' ? `, ${ws.brushMM().toFixed(1)} mm across (tap to choose; drag up or down to change the size)` : ' (tap to choose; drag up or down to change the opacity)'}`);
     if (!$('#wsInkPop').hidden) this.inkSync?.();
   }
 

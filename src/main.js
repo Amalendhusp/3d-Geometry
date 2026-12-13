@@ -55,7 +55,7 @@ import './solids/recess.js';
 import './solids/reshape.js'; // Edit with folds: reshape a solid directly
 import './solids/assembly.js'; // Edit with folds and Recess on joined assemblies
 import './solids/toolset.js'; // the simplified toolbar and its round control
-import './solids/presets.js'; // test scenes (☰ → Presets)
+import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

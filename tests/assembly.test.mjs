@@ -53,3 +53,31 @@ test('a face that holds the join\'s corners cannot move', () => {
   assert.equal(p && p.code, 'join');
   assert.equal(p.kind, 'moved');
 });
+
+// Three cubes in an L: where the three meet, an edge of one join is an edge of
+// the third cube, so each solid's joining face is found by most of its edges.
+test('an L of three cubes passes the check at rest, and its join corners stay', () => {
+  const cubes = [[0, 0], [E, 0], [E, E]].map(([x, z]) => new Solid(-1, 'cube', E, new THREE.Vector3(x, E / 2, z), new THREE.Quaternion()).worldFaces().map((f) => f.verts));
+  const key = (vs) => vs.map((v) => `${v.x.toFixed(6)},${v.y.toFixed(6)},${v.z.toFixed(6)}`).sort().join(';');
+  const count = new Map();
+  for (const c of cubes) for (const vs of c) count.set(key(vs), (count.get(key(vs)) || 0) + 1);
+  const outer = cubes.flatMap((c) => c.filter((vs) => count.get(key(vs)) === 1));
+  const joins = [];
+  for (const vs of cubes.flat()) if (count.get(key(vs)) === 2 && !joins.some((j) => key(j.pts) === key(vs))) joins.push({ pts: vs.map((v) => v.clone()) });
+  assert.equal(outer.length, 14);
+  assert.equal(joins.length, 2);
+  const mesh = meshFrom(outer.map((verts, i) => ({ key: i, verts })));
+  assert.equal(joinCheck(joins)(mesh), null, 'each cube checks out with its joining faces');
+  // whichever corner each join's outline starts at
+  for (let r = 1; r < 4; r++) {
+    const turned = joins.map((j) => ({ pts: j.pts.map((_, i) => j.pts[(i + r) % j.pts.length]) }));
+    assert.equal(joinCheck(turned)(mesh), null, `outline starting at corner ${r}`);
+  }
+  // the corner where the top faces of the first two cubes meet the join
+  const moved = { pts: mesh.pts.map((p) => p.clone()), faces: mesh.faces, tol: mesh.tol };
+  const k = moved.pts.findIndex((p) => near(p.x, E / 2) && near(p.y, E) && near(p.z, -E / 2));
+  assert.ok(k >= 0);
+  moved.pts[k].y += 0.02;
+  const p = joinCheck(joins)(moved);
+  assert.equal(p && p.code, 'join');
+});

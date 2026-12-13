@@ -65,7 +65,7 @@ W.recessEligible = function () {
 
 // A check for the meshes of a drag on a joined assembly: null while every
 // join is intact and each solid around it valid, else { code: 'join', ... }.
-export function joinCheck(joins, minEdge = MIN_EDGE) {
+export function joinCheck(joins, minEdge = MIN_EDGE, { units = true } = {}) {
   return (mesh) => {
     const used = new Set();
     for (const f of mesh.faces) for (const k of f.loop) used.add(k);
@@ -86,6 +86,7 @@ export function joinCheck(joins, minEdge = MIN_EDGE) {
       }
       rims.push(idx);
     }
+    if (!units) return null;
     // the solids: faces joined across any edge but a join's
     const par = mesh.faces.map((_, i) => i);
     const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
@@ -103,10 +104,17 @@ export function joinCheck(joins, minEdge = MIN_EDGE) {
       const mine = new Set(list);
       const caps = [];
       rims.forEach((idx, ri) => {
-        // the solid uses the join's edges one way; its joining face, the other
-        const a = idx[0], b = idx[1];
-        if (mine.has(dir.get(`${a}>${b}`))) caps.push({ key: `join:${ri}`, loop: idx.slice().reverse() });
-        else if (mine.has(dir.get(`${b}>${a}`))) caps.push({ key: `join:${ri}`, loop: idx.slice() });
+        // the solid uses the join's edges one way; its joining face, the
+        // other. (Where three solids meet, an edge of one join can belong to
+        // a third solid, so the side that holds most of the edges decides.)
+        let fwd = 0, back = 0;
+        for (let i = 0; i < idx.length; i++) {
+          const a = idx[i], b = idx[(i + 1) % idx.length];
+          if (mine.has(dir.get(`${a}>${b}`))) fwd++;
+          if (mine.has(dir.get(`${b}>${a}`))) back++;
+        }
+        if (fwd * 2 > idx.length && fwd >= back) caps.push({ key: `join:${ri}`, loop: idx.slice().reverse() });
+        else if (back * 2 > idx.length) caps.push({ key: `join:${ri}`, loop: idx.slice() });
       });
       const unit = { pts: mesh.pts, faces: [...list.map((fi) => mesh.faces[fi]), ...caps], tol: mesh.tol };
       const p = validate(unit, { minEdge });
@@ -120,8 +128,10 @@ export function joinCheck(joins, minEdge = MIN_EDGE) {
 
 const attach = (ws, job, tgt, mesh) => {
   if (!tgt || !tgt.joined || job.error) return;
-  const check = joinCheck(tgt.joins);
-  // (an assembly that is already off at the start is not held back by it)
+  let check = joinCheck(tgt.joins);
+  // (an assembly whose solids do not each check out at the start is still
+  // held to its joins: their corners and edges stay where they are)
+  if (check(mesh)) check = joinCheck(tgt.joins, MIN_EDGE, { units: false });
   if (check(mesh)) return;
   job.joinCheck = check;
   job.joinPieces = tgt.hidden;
