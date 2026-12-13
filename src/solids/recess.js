@@ -66,7 +66,9 @@ W.recessPick = function (ptr, hit) {
   const n = S.length;
   let Lpx = Infinity;
   for (let i = 0; i < n; i++) Lpx = Math.min(Lpx, Math.hypot(S[i].x - S[(i + 1) % n].x, S[i].y - S[(i + 1) % n].y));
-  const rv = THREE.MathUtils.clamp(0.22 * Lpx, 7, 16), re = THREE.MathUtils.clamp(0.14 * Lpx, 5, 11);
+  // (a fingertip reaches further: up to 24 px to a corner, 18 px to an edge)
+  const touch = !!this.pressIsTouch?.();
+  const rv = THREE.MathUtils.clamp(0.22 * Lpx, 7, touch ? 24 : 16), re = THREE.MathUtils.clamp(0.14 * Lpx, 5, touch ? 18 : 11);
   // the middle of the face always grabs the face, however small it is on screen
   const C = S.reduce((a, p) => ({ x: a.x + p.x / n, y: a.y + p.y / n }), { x: 0, y: 0 });
   const segDist = (p, a, b) => {

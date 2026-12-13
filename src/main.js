@@ -54,6 +54,7 @@ import './solids/cjlift.js';
 import './solids/recess.js';
 import './solids/reshape.js'; // Edit with folds: reshape a solid directly
 import './solids/assembly.js'; // Edit with folds and Recess on joined assemblies
+import './solids/recessrun.js'; // Recess: a straight ridge across a join, chamfered in one cut
 import './solids/toolset.js'; // the simplified toolbar and its round control
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import { SolidsUI } from './solids/ui.js';

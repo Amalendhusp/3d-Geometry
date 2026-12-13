@@ -55,6 +55,9 @@ W.pressSlop = function (ptr) {
   return (p) => { const b = at(p); return !b || Math.hypot(b.x - a.x, b.y - a.y) > lim; };
 };
 
+// Whether the last press was a finger (or a pen).
+W.pressIsTouch = function () { return lastType === 'touch' || lastType === 'pen'; };
+
 // Edit style (this experiment), chosen with the switch at the bottom while
 // Edit is on: 'folds' (Edit with folds, the default) grabs corners, edges and
 // faces of a closed solid here; 'earlier' (Earlier Edit) leaves every press,
