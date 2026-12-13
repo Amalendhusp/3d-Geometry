@@ -151,7 +151,20 @@ function tidy(mesh) {
 // faces that changed (only they are checked for short edges and crossings);
 // `start`: the mesh before, for faces that must not turn over; `flipOk`:
 // keys of faces that may (walls passing through the rim).
-export function validate(mesh, { changed = null, start = null, flipOk = null, minEdge = MIN_EDGE } = {}) {
+// An extra check a tool may set for the length of a drag (a joined
+// assembly's joins: assembly.js). It sees each mesh that passed the checks
+// below and returns a problem or null.
+export const hooks = { extra: null };
+
+export function validate(mesh, opts = {}) {
+  const r = validate0(mesh, opts);
+  if (r || !hooks.extra) return r;
+  const f = hooks.extra;
+  hooks.extra = null;   // (its own checks run without it)
+  try { return f(mesh) || null; } finally { hooks.extra = f; }
+}
+
+function validate0(mesh, { changed = null, start = null, flipOk = null, minEdge = MIN_EDGE } = {}) {
   const pr = closedProblem(mesh);
   if (pr) return pr;
   const ch = (f) => !changed || changed.has(f.key);
