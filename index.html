@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Paper Fold Studio</title>
-<meta name="pfs-build" content="0.24.0-preview.3">
+<meta name="pfs-build" content="0.25.0-preview.2">
 <script>
 /* Start-up (before the first paint): only the loading screen shows until
    the scene is ready (main.js calls __pfsBoot.done()). If the scripts do
@@ -128,7 +128,7 @@
   @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
   @media (prefers-reduced-motion: reduce) { #bootScreen .boot-bar i { animation: none; width: 100%; opacity: 0.6; } #bootScreen { transition: none; } }
   /* The workspace's own bars belong to the workspace only. */
-  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors, #wsPlaceOpts, #wsInkSize) { display: none !important; }
+  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsSceneryPanel, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors, #wsPlaceOpts, #wsInkSize) { display: none !important; }
   body {
     background: var(--scene);
     color: var(--washi);
@@ -327,16 +327,20 @@
   .legend-alt i { display: inline-block; width: 16px; height: 4px; border-radius: 2px; margin: 0 4px 2px 6px; vertical-align: middle; }
   /* Export: one compact list; a tap on a row saves that file. */
   /* Export: a frosted panel, a little darker than the toolbars, with three tiles. */
-  #exportDialog { background: rgba(24, 28, 56, 0.24); }
-  .sheet.export {
-    width: min(460px, 100%); padding: 16px; color: var(--washi);
+  /* (the dialogs opened from ☰ share this glass: the same tint, blur, border and corners) */
+  #exportDialog, .overlay.xglass-ov { background: rgba(24, 28, 56, 0.24); }
+  .sheet.export { width: min(460px, 100%); padding: 16px; }
+  .sheet:is(.export, .xglass) {
+    color: var(--washi);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(16, 19, 42, 0.64);
     border: 1px solid rgba(255, 255, 255, 0.2);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 48px rgba(8, 10, 26, 0.34);
     -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
   }
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .sheet.export { background: rgba(16, 19, 42, 0.94); } }
-  .sheet.export .note, .sheet.export p { color: rgba(246, 243, 234, 0.78); }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .sheet:is(.export, .xglass) { background: rgba(16, 19, 42, 0.94); } }
+  .sheet:is(.export, .xglass) :is(.note, p, .gnote, .field) { color: rgba(246, 243, 234, 0.78); }
+  .sheet.xglass :is(.field input, .presets button, .actions button:not(.primary), .ghead button) { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
+  @media (hover: hover) { .sheet.xglass :is(.presets button, .actions button:not(.primary), .ghead button):hover { background: rgba(255, 255, 255, 0.16); } }
   .ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 12px; }
   .ex-tile { display: flex; flex-direction: column; min-width: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); overflow: hidden; }
   .ex-tile[data-busy="true"] { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
@@ -429,17 +433,21 @@
   /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
      icons with a faint shadow so they read over the bright table and the darker scenery alike;
      the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
     -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
   }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
-  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
+  /* (the Light theme's pale table and sky: the same panels a little denser, so the white icons keep their contrast) */
+  body.ws[data-ws-theme="light"] :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7);
+  }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
   }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
@@ -614,16 +622,23 @@
   .ws-name .dirty { color: var(--saffron); font-weight: 500; font-size: 12px; margin-left: 6px; }
   .ws-menu { position: fixed; z-index: 30; left: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 62px); width: min(300px, calc(100vw - 2 * var(--gap))); padding: 6px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 90px); overflow: auto; }
   .ws-menu > button { justify-content: flex-start; width: 100%; min-height: 40px; gap: 10px; }
+  .ws-menu > * { flex-shrink: 0; }   /* (a long menu scrolls; its rows keep their height) */
   .ws-sep { height: 1px; background: var(--glass-edge); margin: 4px 6px; }
   .ws-mlabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px 2px; }
   .ws-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
   .ws-seg button { flex: 1; min-height: 36px; font-size: 12.5px; padding: 0 6px; }
+  /* Theme: six choices, three to a row, each with a small swatch (its sky, table and paper) */
+  .ws-sounds button { min-height: 38px; }
+  .ws-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
+  .ws-themes button { min-height: 38px; font-size: 12.5px; padding: 0 6px; gap: 7px; justify-content: flex-start; }
+  .ws-sw { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    background: linear-gradient(var(--sw-a, #b8cde0) 0 50%, transparent 0), linear-gradient(90deg, var(--sw-b, #a77b52) 0 50%, var(--sw-c, #f1e6cf) 0); }
   .ws-top { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 2px; padding: 4px; }
   .ws-top button, .ws-session button, .ws-ghostbar button { min-height: 40px; min-width: 40px; padding: 0 10px; gap: 6px; font-size: 13px; position: relative; }
   /* Unfold and Refold: a small 2D or 3D under the icon (what each leaves on the table) */
   .ws-act-tag { position: absolute; left: 10px; width: 20px; bottom: 1px; text-align: center; font-size: 8px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.75; line-height: 1; pointer-events: none; }
   .ws-top button:has(.ws-act-tag) svg.i { margin-top: -6px; }
-  /* Top right: the ghost (Preview) and the view mode (Web, AR or VR), each its own small bar */
+  /* Top right: the ghost (Preview), Scenery (the round landscape button: work surface, scene view, theme and sound) and the view mode (Web, AR or VR), each its own small bar */
   .ws-topright { position: fixed; z-index: 7; right: var(--gap); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 6px; align-items: flex-start; }
   .ws-ghostbar, .ws-session { display: flex; gap: 2px; padding: 4px; }
   .ws-ghostbar button { padding: 0; }
@@ -641,6 +656,62 @@
   .ws-sessmenu > button[aria-checked="true"] { background: rgba(255, 255, 255, 0.1); }
   .ws-sessmenu > button[aria-checked="true"] .sm-tick { visibility: visible; }
   .ws-sessmenu > button.unavailable :is(.sm-name, .sm-note, .i) { opacity: 0.55; }
+  /* Scenery: a round button between the ghost and the view mode, and its panel (a little darker glass) */
+  .ws-scenebar { display: flex; padding: 4px; border-radius: 999px; }
+  .ws-scenebar button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; }
+  .ws-scenebar button svg.i { width: 22px; height: 22px; }
+  .ws-scenebar button[aria-expanded="true"] { background: rgba(255, 255, 255, 0.18); }
+  .ws-scenery {
+    position: fixed; z-index: 30; top: calc(env(safe-area-inset-top, 0px) + 62px); right: var(--gap);
+    width: min(320px, calc(100vw - 2 * var(--gap))); max-height: calc(100vh - 76px); display: flex; flex-direction: column;
+    padding: 4px 8px 8px; border-radius: 16px; color: var(--washi); transform-origin: top right;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(13, 16, 36, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 36px rgba(8, 10, 26, 0.3);
+    -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%);
+  }
+  body.ws[data-ws-theme="light"] .ws-scenery { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.01)), rgba(13, 16, 36, 0.78); }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .ws-scenery { background: rgba(13, 16, 36, 0.94); } }
+  .ws-scenery::before { content: ''; position: absolute; top: -6px; left: var(--caret-x, calc(100% - 92px)); width: 10px; height: 10px; transform: rotate(45deg); border-radius: 2px 0 0 0; pointer-events: none;
+    background: rgba(40, 44, 66, 0.9); border-left: 1px solid rgba(255, 255, 255, 0.2); border-top: 1px solid rgba(255, 255, 255, 0.2); }
+  .sc-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .sc-label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(246, 243, 234, 0.74); padding: 7px 4px 3px; }
+  .sc-row { display: grid; gap: 3px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
+  .sc-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sc-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sc-row button { min-width: 0; min-height: 38px; padding: 0 7px; gap: 6px; border-radius: 8px; font-size: 12.5px; justify-content: flex-start; background: transparent; color: var(--washi); }
+  .sc-row button svg.i { width: 18px; height: 18px; }
+  .sc-row button .sc-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sc-2 button .sc-t { white-space: normal; line-height: 1.15; text-align: left; }
+  .sc-tiles button { flex-direction: column; justify-content: center; gap: 3px; min-height: 46px; padding: 4px 3px; font-size: 11.5px; line-height: 1.1; }
+  .sc-tiles button .sc-t { white-space: normal; text-align: center; }
+  @media (hover: hover) { .sc-row button:not([aria-pressed="true"]):hover { background: rgba(255, 255, 255, 0.11); } }
+  .sc-row button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+  .sc-row button[aria-pressed="true"] .ws-sw { box-shadow: 0 0 0 1.5px var(--ink), inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+  .sc-ic { flex: none; width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3); }
+  .sc-ic-mat { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.34) 0 1px, transparent 1px 5px), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.34) 0 1px, transparent 1px 5px), var(--sc-mat, #2f5a4f); }
+  .sc-ic-wood { background: linear-gradient(170deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.12)), var(--sc-wood, #a77b52); }
+  .sc-ic-none { box-shadow: none; border: 1.5px dashed currentColor; opacity: 0.85; }
+  .sc-row button[aria-pressed="true"] .sc-ic { box-shadow: 0 0 0 1px rgba(24, 28, 56, 0.55); }
+  .sc-row button[aria-pressed="true"] .sc-ic-none { box-shadow: none; }
+  .sc-themes button { padding: 0 6px; gap: 6px; }
+  .sc-cur { display: none; }
+  /* Phones: a shorter panel so the model stays in view below it (the six
+     themes become one row of swatches; the label names the chosen one) */
+  @media (max-width: 480px) {
+    .sc-label { padding: 5px 4px 2px; }
+    .sc-row { padding: 2px; gap: 2px; }
+    .sc-row button { min-height: 36px; }
+    .sc-tiles button { min-height: 40px; gap: 2px; padding: 3px 2px; }
+    .sc-tiles button svg.i { width: 16px; height: 16px; }
+    .sc-tiles .sc-ic { width: 20px; height: 13px; }
+    .sc-themes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .sc-themes button { justify-content: center; padding: 0; min-height: 36px; }
+    .sc-themes button .sc-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .sc-themes .ws-sw { width: 22px; height: 22px; }
+    .sc-cur { display: inline; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--washi); }
+    .sc-cur::before { content: ' · '; color: rgba(246, 243, 234, 0.6); }
+  }
   .ws-left, .ws-right { position: fixed; z-index: 7; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; }
   .ws-left { left: var(--gap); }
   .ws-right { right: var(--gap); gap: 6px; transform: translateY(calc(-50% - var(--right-shift, 0px))); transition: transform 0.18s ease; }
@@ -870,9 +941,13 @@
     #wsSessionBtn .ws-chev { width: 10px; height: 10px; }
     .ws-topright { right: 8px; gap: 3px; }
     .ws-top { padding: 3px; gap: 1px; }
-    .ws-ghostbar, .ws-session { padding: 3px; }
+    .ws-ghostbar, .ws-session, .ws-scenebar { padding: 3px; }
+    .ws-scenebar button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+    .ws-scenery { right: 8px; width: calc(100vw - 16px); padding: 3px 6px 6px; }
+    .sc-row button { padding: 0 5px; gap: 5px; font-size: 12px; }
+    .sc-tiles button { font-size: 11px; }
   }
-  @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel, .ws-scenery { animation: none; } }
 </style>
 <script type="importmap">
 {
@@ -906,6 +981,12 @@
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 14V3M8 7l4-4 4 4"/><path d="M4 17v3h16v-3"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="i-landscape" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M3.6 15.2 8.6 9.8l3.4 3.7 2.4-2.6 5.9 5.4"/><circle cx="15.7" cy="7.7" r="1.5"/></symbol>
+  <symbol id="i-mountain" viewBox="0 0 24 24"><path d="M2.5 19 9 8.5l3.6 5.6 2.4-3.4L21.5 19Z"/><path d="m7.4 11.1 1.6.9 1.4-1"/></symbol>
+  <symbol id="i-studio" viewBox="0 0 24 24"><path d="M3.5 19.5V6.8L12 3.5l8.5 3.3v12.7"/><path d="M3.5 15.5h17"/><rect x="9" y="8" width="6" height="4.5" rx="0.6"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4Z"/><path d="m16 9.5 5 5m0-5-5 5"/></symbol>
+  <symbol id="i-leaf2" viewBox="0 0 24 24"><path d="M5 19c0-8 4.8-13 14.5-14-.3 9.5-5.6 14.3-14.5 14Z"/><path d="M5 19c3.3-3.6 6.2-6.2 9.4-8.4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><ellipse cx="6.6" cy="17.6" rx="2.6" ry="2.1"/><ellipse cx="16.6" cy="15.6" rx="2.6" ry="2.1"/></symbol>
   <symbol id="i-scene" viewBox="0 0 24 24"><path d="M3 19 9.5 9l4 6 2.5-3.5L21 19z"/><circle cx="16.5" cy="6.5" r="2"/></symbol>
   <symbol id="i-vr" viewBox="0 0 24 24"><path d="M3 8.5h18v7a1.5 1.5 0 0 1-1.5 1.5h-4.2l-2-2.6h-2.6l-2 2.6H4.5A1.5 1.5 0 0 1 3 15.5z"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
@@ -1042,25 +1123,15 @@
   <button type="button" class="iconbtn" id="wsMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsMenu" title="Menu"><svg class="i"><use href="#i-menu"/></svg><span class="sr">Menu</span></button>
   <span class="ws-name" id="wsName">Untitled</span>
 </div>
-<div class="glass ws-menu pop" id="wsMenu" role="menu" hidden>
-  <button role="menuitem" id="wsNew"><svg class="i"><use href="#i-new"/></svg>New</button>
-  <button role="menuitem" id="wsOpen"><svg class="i"><use href="#i-open"/></svg>Open…</button>
+<div class="glass ws-menu pop" id="wsMenu" role="menu" aria-label="Project" hidden>
+  <button role="menuitem" id="wsNew" title="New: an empty workspace (you are asked first if this one has unsaved changes)"><svg class="i"><use href="#i-new"/></svg>New</button>
+  <button role="menuitem" id="wsOpen" title="Open a project saved in this browser's Studio"><svg class="i"><use href="#i-open"/></svg>Open (Studio)</button>
   <div id="wsPresets" hidden><div class="ws-mlabel">Presets · test scenes</div></div>
-  <button role="menuitem" id="wsSave"><svg class="i"><use href="#i-save"/></svg>Save</button>
-  <button role="menuitem" id="wsSaveAs"><svg class="i"><use href="#i-save"/></svg>Save As…</button>
-  <button role="menuitem" id="wsExport"><svg class="i"><use href="#i-export"/></svg>Export…</button>
-  <button role="menuitem" id="wsBackup" title="Save one file with every project in this browser's gallery"><svg class="i"><use href="#i-backup"/></svg>Project backup…</button>
-  <button role="menuitem" id="wsRestore" title="Put projects from a backup (or an older project .json) back in the gallery"><svg class="i"><use href="#i-import"/></svg>Restore backup…</button>
-  <div class="ws-sep"></div>
-  <div class="ws-mlabel">Scene · Worksurface</div>
-  <div class="ws-seg" role="group" aria-label="Worksurface">
-    <button type="button" data-surface="mat">On Cutting Mat</button><button type="button" data-surface="plain">On Table</button><button type="button" data-surface="hidden">No Table</button>
-  </div>
-  <div class="ws-mlabel">Scene · View</div>
-  <div class="ws-seg" role="group" aria-label="View">
-    <button type="button" data-env="terrace">Mountain Terrace</button><button type="button" data-env="studio">Studio</button>
-  </div>
-  <div class="ws-sep"></div>
+  <button role="menuitem" id="wsSave" title="Save this project in this browser's Studio"><svg class="i"><use href="#i-save"/></svg>Save (Studio)</button>
+  <button role="menuitem" id="wsExport" title="Save a file: the 3D model (OBJ or GLB), the flat net (A4 PDF or SVG) or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export</button>
+  <button role="menuitem" id="wsBackup" title="Backup: save one file with every project in this browser's Studio"><svg class="i"><use href="#i-backup"/></svg>Backup</button>
+  <button role="menuitem" id="wsRestore" title="Restore: put projects from a backup (or an older project .json) back in the Studio"><svg class="i"><use href="#i-import"/></svg>Restore</button>
+  <div class="ws-sep" role="separator"></div>
   <button role="menuitem" id="wsHelp"><svg class="i"><use href="#i-help"/></svg>Help</button>
   <input id="wsImportFile" type="file" accept=".json,.obj,.glb,application/json,model/gltf-binary" hidden>
 </div>
@@ -1074,6 +1145,9 @@
   <div class="glass ws-ghostbar" id="wsGhostBar">
     <button type="button" id="wsPreview" aria-pressed="false" title="Preview: show or hide the ghost of each object beside it (the folded 3D form of a flat net, the 2D net of a folded form). The tool you are using stays on."><svg class="i"><use href="#i-ghost"/></svg><span class="ws-pv-tag" id="wsPreviewTag" aria-hidden="true"></span><span class="sr">Preview</span></button>
   </div>
+  <div class="glass ws-scenebar" id="wsSceneBar">
+    <button type="button" id="wsScenery" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsSceneryPanel" title="Scenery: work surface, scene view, theme and sound"><svg class="i"><use href="#i-landscape"/></svg><span class="sr">Scenery</span></button>
+  </div>
   <div class="glass ws-session" id="wsSession" role="group" aria-label="View mode">
     <button type="button" id="wsSessionBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsSessionMenu" title="View mode: Web (this screen). Tap to choose Web, AR or VR"><svg class="i" id="wsSessionIcon"><use href="#w-web"/></svg><svg class="i ws-chev" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr" id="wsSessionName">View mode: Web</span></button>
   </div>
@@ -1083,6 +1157,36 @@
   <button type="button" role="menuitemradio" aria-checked="false" data-session="ar" title="AR: show the object in augmented reality"><svg class="i"><use href="#w-ar"/></svg><span class="sm-name">AR</span><span class="sm-note">Augmented reality</span><span class="sm-tick" aria-hidden="true">✓</span></button>
   <button type="button" role="menuitemradio" aria-checked="false" data-session="vr" title="VR: open on a connected VR headset"><svg class="i"><use href="#i-vr"/></svg><span class="sm-name">VR</span><span class="sm-note">VR headset</span><span class="sm-tick" aria-hidden="true">✓</span></button>
 </div>
+
+<!-- Scenery: what is under the model, what is around it, the theme and the sound (the model and camera stay put) -->
+<div class="ws-scenery pop" id="wsSceneryPanel" role="dialog" aria-label="Scenery" hidden><div class="sc-body">
+  <div class="sc-label" id="scSurfLabel">Work surface</div>
+  <div class="sc-row sc-3 sc-tiles" role="group" aria-labelledby="scSurfLabel">
+    <button type="button" data-surface="mat" title="On Cutting mat: the cutting mat on the table"><span class="sc-ic sc-ic-mat" aria-hidden="true"></span><span class="sc-t">On Cutting mat</span></button>
+    <button type="button" data-surface="plain" title="On Table: the bare tabletop"><span class="sc-ic sc-ic-wood" aria-hidden="true"></span><span class="sc-t">On Table</span></button>
+    <button type="button" data-surface="hidden" title="No table: the table and mat are hidden; the tools still work on the same plane"><span class="sc-ic sc-ic-none" aria-hidden="true"></span><span class="sc-t">No table</span></button>
+  </div>
+  <div class="sc-label" id="scViewLabel">Scene view</div>
+  <div class="sc-row sc-2" role="group" aria-labelledby="scViewLabel">
+    <button type="button" data-env="terrace" title="Mountain terrace: the terrace over a forested valley"><svg class="i" aria-hidden="true"><use href="#i-mountain"/></svg><span class="sc-t">Mountain terrace</span></button>
+    <button type="button" data-env="studio" title="Studio: a plain room"><svg class="i" aria-hidden="true"><use href="#i-studio"/></svg><span class="sc-t">Studio</span></button>
+  </div>
+  <div class="sc-label" id="scThemeLabel">Theme<span class="sc-cur" id="scThemeCur" aria-hidden="true"></span></div>
+  <div class="sc-row sc-3 sc-themes" role="group" aria-labelledby="scThemeLabel">
+    <button type="button" data-theme="green" title="Green: the terrace and its green cutting mat (the default)"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Green</span></button>
+    <button type="button" data-theme="indigo" title="Indigo: cool blue light and an indigo cutting mat"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Indigo</span></button>
+    <button type="button" data-theme="lavender" title="Lavender: royal violet light, a violet cutting mat with gold lines"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Lavender</span></button>
+    <button type="button" data-theme="bold" title="Bold: deeper colours and stronger contrast"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Bold</span></button>
+    <button type="button" data-theme="dark" title="Dark: a dusk terrace with a lit work table"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Dark</span></button>
+    <button type="button" data-theme="light" title="Light: bright daylight and pale, neutral materials"><span class="ws-sw" aria-hidden="true"></span><span class="sc-t">Light</span></button>
+  </div>
+  <div class="sc-label" id="scSoundLabel">Sound</div>
+  <div class="sc-row sc-3 sc-tiles" role="group" aria-labelledby="scSoundLabel">
+    <button type="button" data-sound="silent" title="Silent: no sound (every visit starts silent)"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span class="sc-t">Silent</span></button>
+    <button type="button" data-sound="nature" title="Nature: a quiet stream and a few birds"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg><span class="sc-t">Nature</span></button>
+    <button type="button" data-sound="dance" title="Light dance: a gentle instrumental beat, quietly"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span class="sc-t">Light dance</span></button>
+  </div>
+</div></div>
 
 <div class="ws-hint" id="wsHint" role="status" aria-live="polite" hidden></div>
 
@@ -1374,25 +1478,25 @@
   </div>
 </footer>
 
-<div class="overlay" id="confirmDialog" hidden>
-  <div class="sheet glass-sheet" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+<div class="overlay xglass-ov" id="confirmDialog" hidden>
+  <div class="sheet glass-sheet xglass" role="alertdialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
     <h2 id="confirmTitle">Unsaved changes</h2>
     <p id="confirmText"></p>
     <div class="actions"><button type="button" id="confirmCancel">Cancel</button><button type="button" id="confirmDiscard">Don't save</button><button type="button" class="primary" id="confirmSave">Save</button></div>
   </div>
 </div>
 
-<div class="overlay" id="saveDialog" hidden>
-  <div class="sheet glass-sheet" role="dialog" aria-labelledby="saveTitle">
-    <h2 id="saveTitle">Save project</h2>
-    <p>Projects are kept in this browser. Export… saves a file you can keep elsewhere.</p>
+<div class="overlay xglass-ov" id="saveDialog" hidden>
+  <div class="sheet glass-sheet xglass" role="dialog" aria-labelledby="saveTitle">
+    <h2 id="saveTitle">Save (Studio)</h2>
+    <p>Projects are kept in this browser's Studio. Export saves a file you can keep elsewhere.</p>
     <label class="field">Name <input id="saveName" type="text" maxlength="60" autocomplete="off"></label>
     <div class="actions"><button type="button" id="saveCancel">Cancel</button><button type="button" class="primary" id="saveConfirm">Save</button></div>
   </div>
 </div>
 
-<div class="overlay" id="newDialog" hidden>
-  <div class="sheet glass-sheet wide" role="dialog" aria-labelledby="newTitle">
+<div class="overlay xglass-ov" id="newDialog" hidden>
+  <div class="sheet glass-sheet wide xglass" role="dialog" aria-labelledby="newTitle">
     <h2 id="newTitle">New project</h2>
     <p>Start from one module or a ready-made composition.</p>
     <div class="presets" id="presetGrid"></div>
@@ -1400,9 +1504,9 @@
   </div>
 </div>
 
-<div class="overlay" id="galleryDialog" hidden>
-  <div class="sheet glass-sheet wide" role="dialog" aria-labelledby="galleryTitle">
-    <div class="ghead"><h2 id="galleryTitle">Open</h2><button type="button" id="galleryImport">Restore backup…</button></div>
+<div class="overlay xglass-ov" id="galleryDialog" hidden>
+  <div class="sheet glass-sheet wide xglass" role="dialog" aria-labelledby="galleryTitle">
+    <div class="ghead"><h2 id="galleryTitle">Open (Studio)</h2><button type="button" id="galleryImport">Restore…</button></div>
     <div class="cards" id="galleryCards"></div>
     <p class="gnote">Tap a project to open it. If the open one has unsaved changes you are asked first.</p>
     <div class="actions"><button type="button" id="galleryClose">Close</button></div>
@@ -1485,18 +1589,20 @@
       <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
     </div>
     <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
-    <p class="ex-web" id="exWeb" hidden>Open the web app, <a href="https://amalendhusp.github.io/3d-Geometry/" target="_blank" rel="noopener">amalendhusp.github.io/3d-Geometry</a>, to save the <span id="exWebExt">.obj</span>: make a backup here first (☰ → Project backup…), then open the web app and restore it there with ☰ → Restore backup….</p>
+    <p class="ex-web" id="exWeb" hidden>Open the web app, <a href="https://amalendhusp.github.io/3d-Geometry/" target="_blank" rel="noopener">amalendhusp.github.io/3d-Geometry</a>, to save the <span id="exWebExt">.obj</span>: make a backup here first (☰ → Backup), then open the web app and restore it there with ☰ → Restore.</p>
     <div class="actions"><button type="button" id="exportClose">Close</button></div>
   </div>
 </div>
 
-<div class="overlay" id="helpDialog" hidden>
-  <div class="sheet help" role="dialog" aria-labelledby="helpTitle">
+<div class="overlay xglass-ov" id="helpDialog" hidden>
+  <div class="sheet help xglass" role="dialog" aria-labelledby="helpTitle">
     <h2 id="helpTitle">Help</h2>
     <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
       <dt>The screen</dt>
-      <dd>☰ (top left): New, Open, Save, Save As, Export, Project backup, Restore backup, the work surface (cutting mat, plain table or none), the scenery (Mountain Terrace or Studio) and this Help. Top centre: the petal (2D, Unfold) and the flower (3D, Refold). Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them, and Undo and Redo side by side at the bottom left. Right: Edit, Recess, Fold and Delete, then Move, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dd>☰ (top left): New, Open (Studio), Save (Studio), Export, Backup and Restore, then this Help. Top centre: the petal (2D, Unfold) and the flower (3D, Refold). Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them, and Undo and Redo side by side at the bottom left. Right: Edit, Recess, Fold and Delete, then Move, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dt>Scenery: surface, view, theme and sound</dt>
+      <dd>The round landscape button at the top right opens a small panel; it stays open while you try one choice after another, and the button, a tap outside it or Esc closes it. The tool you are using stays on, and the model and the camera stay where they are. <em>Work surface</em> is what is under the model: <em>On Cutting mat</em>, <em>On Table</em> or <em>No table</em> (the table and mat are hidden; the tools still work on the same plane). <em>Scene view</em> is what is around it: <em>Mountain terrace</em> or <em>Studio</em>. <em>Theme</em> recolours the scenery, the light, the table and mat, and the paper of panels you have not painted: <em>Green</em> (the default, its green cutting mat), <em>Indigo</em> (cool blue light, an indigo mat), <em>Lavender</em> (royal violet, a violet mat with gold lines), <em>Bold</em> (deeper colours, stronger contrast), <em>Dark</em> (a dusk terrace with a lit work table) and <em>Light</em> (bright daylight, pale materials). Your painting, highlights, guides and net lines keep their colours, and your form and Undo history stay as they are. The theme is remembered in this browser. <em>Sound</em> plays one quiet loop: <em>Silent</em>, <em>Nature</em> (a gently flowing stream and a few birds) or <em>Light dance</em> (a gentle instrumental beat). Every visit starts Silent, and Silent stops the sound at once. Both sounds are original, made in the app itself. On an iPhone, the silent (ring) switch also mutes them.</dd>
       <dt>Tools on and off</dt>
       <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
       <dt>The round control</dt>
@@ -1530,7 +1636,7 @@
       <dt>Unfold and Refold</dt>
       <dd>Unfold (the petal, 2D) lays every object flat as its net and spaces loose pieces apart so none overlap. When no single net without overlaps can be found, the form is cut along extra seams into flat pieces laid apart, each face appearing once, and Info says so. Refold (the flower, 3D) folds every net that can close back into its form. After 2D, with no tool on, the round control shows the layouts of the selected net (or the only one): it shows a fraction in a square, such as 2 over 10 (this layout over all valid layouts found), and each tap shows the next one; Undo returns to the one before.</dd>
       <dt>Projects and Export</dt>
-      <dd>Save keeps the project in this browser. Open shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. ☰ → Project backup… saves one file with every project in the gallery (geometry, artwork, layouts and saved timelapse history). ☰ → Restore backup… puts a backup's projects back in the gallery; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (☰ → Export…) has three tiles: <em>3D Model</em> (OBJ, one file in millimetres, or GLB with the face colours), <em>2D Flat Net</em> (an A4 PDF to print, below, or an SVG at the model's own size) and <em>Timelapse</em> (an MP4 video of how you built it, below). Pick the format under a tile, then tap the tile to save. Each tile says what it will save, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
+      <dd>Save (Studio) keeps the project in this browser's Studio. Open (Studio) shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. ☰ → Backup saves one file with every project in the Studio (geometry, artwork, layouts and saved timelapse history). ☰ → Restore puts a backup's projects back in the Studio; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (☰ → Export) has three tiles: <em>3D Model</em> (OBJ, one file in millimetres, or GLB with the face colours), <em>2D Flat Net</em> (an A4 PDF to print, below, or an SVG at the model's own size) and <em>Timelapse</em> (an MP4 video of how you built it, below). Pick the format under a tile, then tap the tile to save. Each tile says what it will save, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
       <dt>Printable nets</dt>
       <dd>One tap on Export → 2D Flat Net (PDF) saves an A4 PDF of the net. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The shortest face edge is 30 mm (glue tabs not counted), at one scale on every page. Every face stays whole; a net too large for a page is split only along fold lines, and pieces are packed and turned inside the margins. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. If a face is too large for A4 at 30 mm, Export names it first (<em>Show the face</em> highlights it) and then offers smaller sizes that fit, each saving at once. Print at Actual size / 100% (not “Fit to page”) and check that the line on each page measures 50 mm. If something cannot be cut from flat paper (a warped face, say), Export names it and <em>Show the face</em> highlights it.</dd>
       <dt>Timelapse</dt>

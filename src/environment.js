@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { THEMES, DEFAULT_THEME, grader, gradeRGB } from './themes.js';
 
 // Surroundings, kept separate from the work surface: changing one never
 // moves the other.
@@ -8,6 +9,10 @@ import * as THREE from 'three';
 //            onto a forested valley with a small waterfall far off (default)
 //  studio  - the plain studio floor
 //
+// Themes (themes.js) recolour all of it: every colour below passes through
+// the theme's grade (G) when the scenery is built, and the sky, haze, fog
+// and lights are the theme's own. A new theme builds the scenery again.
+//
 // Everything here is generated in code (a few tens of thousands of
 // triangles in a handful of draw calls, a few small textures) so it stays
 // light on a standalone headset. Local frame: you
@@ -15,11 +20,35 @@ import * as THREE from 'three';
 
 export const ENV_LABELS = { terrace: 'Mountain terrace', studio: 'Studio' };
 
+// The theme being built (set by Environments.setTheme before each build).
+let G = (hex) => hex;
+let SKY = THEMES[DEFAULT_THEME].sky;
+let HAZE = new THREE.Color(THEMES[DEFAULT_THEME].haze);
+let BULBS = false;
+const useTheme = (t) => {
+  G = grader(t.grade);
+  SKY = t.sky;
+  HAZE = new THREE.Color(t.haze);
+  BULBS = !!t.bulbs;
+};
+
+// Free what a built scenery holds (geometry, materials, their textures).
+function disposeTree(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); }
+  });
+}
+
 export class Environments {
-  constructor(app, hemi) {
+  constructor(app, hemi, themeKey = DEFAULT_THEME) {
     this.app = app;
     this.hemi = hemi;
     this.labels = ENV_LABELS;
+    this.themeKey = THEMES[themeKey] ? themeKey : DEFAULT_THEME;
+    this.theme = THEMES[this.themeKey];
+    useTheme(this.theme);
     this.root = new THREE.Group();
     this.root.name = 'environment';
     this.studio = buildStudio();
@@ -40,27 +69,49 @@ export class Environments {
     }
     this.studio.visible = name === 'studio';
     if (this.terrace) this.terrace.visible = name === 'terrace';
-    const app = this.app;
+    const app = this.app, T = this.theme;
     if (name === 'terrace') {
-      this.hemi.color.set('#e8eef5');
-      this.hemi.groundColor.set('#8a7c68');
-      this.hemi.intensity = 1.25;
-      this.envSun.intensity = 0.7;
-      app.scene.fog = new THREE.Fog('#e4e3dc', 120, 2600);
+      const L = T.terrace;
+      this.hemi.color.set(L.hemi[0]);
+      this.hemi.groundColor.set(L.hemi[1]);
+      this.hemi.intensity = L.hemi[2];
+      this.envSun.color.set(L.envSun[0]);
+      this.envSun.intensity = L.envSun[1];
+      app.scene.fog = new THREE.Fog(L.fog[0], L.fog[1], L.fog[2]);
     } else {
-      this.hemi.color.set('#fffaf0');
-      this.hemi.groundColor.set('#8c8476');
-      this.hemi.intensity = 1.5;
+      const L = T.studio;
+      this.hemi.color.set(L.hemi[0]);
+      this.hemi.groundColor.set(L.hemi[1]);
+      this.hemi.intensity = L.hemi[2];
       this.envSun.intensity = 0;
       app.scene.fog = null;
     }
     this.applyBackground();
   }
 
+  // A new theme: the scenery is built again in its colours (the terrace only
+  // if it has been built before), and the lights follow.
+  setTheme(key) {
+    if (!THEMES[key]) return;
+    this.themeKey = key;
+    this.theme = THEMES[key];
+    useTheme(this.theme);
+    this.root.remove(this.studio);
+    disposeTree(this.studio);
+    this.studio = buildStudio();
+    this.root.add(this.studio);
+    if (this.terrace) {
+      this.root.remove(this.terrace);
+      disposeTree(this.terrace);
+      this.terrace = null;
+    }
+    if (this.current) this.set(this.current);
+  }
+
   applyBackground() {
     const app = this.app;
     if (app.state.xr === 'immersive-ar') { app.scene.background = null; return; }
-    app.scene.background = new THREE.Color(this.current === 'terrace' ? '#e4e3dc' : '#e4e0d6');
+    app.scene.background = new THREE.Color(this.current === 'terrace' ? this.theme.terrace.bg : this.theme.studio.bg);
   }
 
   // Stand the viewer on the terrace at a world point, facing a direction.
@@ -77,12 +128,13 @@ function buildStudio() {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const x = c.getContext('2d');
-  x.fillStyle = '#d6d0c3';
+  const line = gradeRGB(G, '80, 70, 55');
+  x.fillStyle = G('#d6d0c3');
   x.fillRect(0, 0, 256, 256);
-  x.strokeStyle = 'rgba(80, 70, 55, 0.18)';
+  x.strokeStyle = `rgba(${line}, 0.18)`;
   x.lineWidth = 3;
   x.strokeRect(0, 0, 256, 256);
-  x.strokeStyle = 'rgba(80, 70, 55, 0.07)';
+  x.strokeStyle = `rgba(${line}, 0.07)`;
   x.lineWidth = 1;
   for (let i = 1; i < 4; i++) {
     x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 256); x.stroke();
@@ -116,14 +168,14 @@ function buildTerrace() {
   deck.position.set(0, 0, -0.6);
   deck.receiveShadow = true;
   g.add(deck);
-  const fascia = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.3, 0.12), new THREE.MeshStandardMaterial({ color: '#7d6a55', roughness: 0.9 }));
+  const fascia = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.3, 0.12), new THREE.MeshStandardMaterial({ color: G('#7d6a55'), roughness: 0.9 }));
   fascia.position.set(0, -0.15, -3.3);
   g.add(fascia);
 
   // Railing: dark posts, a wooden handrail and faint glass.
-  const metal = new THREE.MeshStandardMaterial({ color: '#3b404c', roughness: 0.5, metalness: 0.4 });
-  const rail = new THREE.MeshStandardMaterial({ color: '#9a7652', roughness: 0.6 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#d6e6ee', transparent: true, opacity: 0.14, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
+  const metal = new THREE.MeshStandardMaterial({ color: G('#3b404c'), roughness: 0.5, metalness: 0.4 });
+  const rail = new THREE.MeshStandardMaterial({ color: G('#9a7652'), roughness: 0.6 });
+  const glass = new THREE.MeshStandardMaterial({ color: G('#d6e6ee'), transparent: true, opacity: 0.14, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
   const railLine = (x0, z0, x1, z1) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
     const n = Math.max(1, Math.round(len / 1.1));
@@ -156,8 +208,8 @@ function buildTerrace() {
   g.add(fasciaBack);
 
   // Planters at the front corners.
-  const concrete = new THREE.MeshStandardMaterial({ color: '#8d8f93', roughness: 0.95 });
-  const leaf = new THREE.MeshStandardMaterial({ color: '#6c8a57', roughness: 0.9, flatShading: true });
+  const concrete = new THREE.MeshStandardMaterial({ color: G('#8d8f93'), roughness: 0.95 });
+  const leaf = new THREE.MeshStandardMaterial({ color: G('#6c8a57'), roughness: 0.9, flatShading: true });
   for (const x of [-2.9, 2.9]) {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.55), concrete);
     box.position.set(x, 0.225, -2.7);
@@ -168,13 +220,33 @@ function buildTerrace() {
       g.add(b);
     }
   }
+  // Dusk: a string of small warm lights along the handrails (one draw call).
+  if (BULBS) g.add(buildBulbs([[-3.45, -3.2, 3.45, -3.2], [-3.45, -3.2, -3.45, 2.05], [3.45, -3.2, 3.45, 2.05], [-3.45, 2.05, 3.45, 2.05]]));
   return g;
+}
+
+function buildBulbs(lines) {
+  const at = [];
+  for (const [x0, z0, x1, z1] of lines) {
+    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.round(len / 0.32);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, sag = 0.05 * Math.sin(((i % 3) / 3) * Math.PI);
+      at.push([x0 + (x1 - x0) * t, 0.985 - sag, z0 + (z1 - z0) * t]);
+    }
+  }
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd796', fog: false }), at.length);
+  bulbs.name = 'terrace-bulbs';
+  const m = new THREE.Matrix4();
+  at.forEach((p, i) => { m.makeTranslation(p[0], p[1], p[2]); bulbs.setMatrixAt(i, m); });
+  bulbs.instanceMatrix.needsUpdate = true;
+  bulbs.raycast = () => {};   // (scenery: never picked)
+  return bulbs;
 }
 
 function buildSky() {
   const geo = new THREE.SphereGeometry(3200, 32, 16);
   const col = [];
-  const top = new THREE.Color('#7fa4cc'), mid = new THREE.Color('#b8cde0'), hor = new THREE.Color('#ece6da'), low = new THREE.Color('#c8d0d3');
+  const [top, mid, hor, low] = SKY.map((c) => new THREE.Color(c));
   const p = geo.attributes.position;
   const c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
@@ -203,7 +275,7 @@ function buildMountains() {
     const seg = 180;
     const a0 = -2.2, a1 = 2.2;
     const pos = [], col = [], idx = [];
-    const base = new THREE.Color(L.color), snow = new THREE.Color('#f1f4f6');
+    const base = new THREE.Color(G(L.color)), snow = new THREE.Color(G('#f1f4f6'));
     for (let i = 0; i <= seg; i++) {
       const a = a0 + (a1 - a0) * i / seg;
       const h = L.base + L.amp * ridge(a * L.freq + L.seed);
@@ -223,7 +295,7 @@ function buildMountains() {
 }
 
 function buildValley() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshBasicMaterial({ color: '#8d9b80' }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000), new THREE.MeshBasicMaterial({ color: G('#8d9b80') }));
   m.rotation.x = -Math.PI / 2;
   m.position.y = -90;
   return m;
@@ -236,7 +308,6 @@ function buildValley() {
 // a small waterfall. Colours are soft and hazy (light sage, blue-grey) so
 // panels, edges and fold lines in front of it stay easy to read.
 
-const HAZE = new THREE.Color('#dfe1d8');
 const FLOOR = -85;
 const HEAD = 790;   // the cliff at the valley's head (a ramp from HEAD - 10 to HEAD + 10)
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -267,7 +338,7 @@ function buildForestValley() {
   // (rows every 20 m, so the cliff at the head is one steep row).
   const x0 = -1000, x1 = 1000, z0 = 20, z1 = 1520, nx = 70, nz = 75;
   const pos = [], col = [], idx = [];
-  const floorC = new THREE.Color('#b0bd9f'), forestC = new THREE.Color('#8fa585'), highC = new THREE.Color('#a9b3a2'), rockC = new THREE.Color('#a3a69c');
+  const floorC = new THREE.Color(G('#b0bd9f')), forestC = new THREE.Color(G('#8fa585')), highC = new THREE.Color(G('#a9b3a2')), rockC = new THREE.Color(G('#a3a69c'));
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz;
     const h = valleyHeight(x, z);
@@ -293,7 +364,7 @@ function buildForestValley() {
 
   // Forest: simple cones on the slopes, one draw call.
   const rnd = seeded(20261208);
-  const tones = ['#7f987b', '#89a184', '#93aa8c', '#829c7f'].map((c) => new THREE.Color(c));
+  const tones = ['#7f987b', '#89a184', '#93aa8c', '#829c7f'].map((c) => new THREE.Color(G(c)));
   const trees = [];
   for (let n = 0; n < 9000 && trees.length < 1500; n++) {
     const z = 120 + rnd() * 1000, x = (rnd() * 2 - 1) * 720;
@@ -331,7 +402,7 @@ function buildForestValley() {
   const rgeo = new THREE.BufferGeometry();
   rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
   rgeo.setIndex(ri);
-  const water = new THREE.MeshBasicMaterial({ color: '#c6d5d8' });
+  const water = new THREE.MeshBasicMaterial({ color: G('#c6d5d8') });
   const river = new THREE.Mesh(rgeo, water);
   river.name = 'valley-river';
   g.add(river);
@@ -340,7 +411,7 @@ function buildForestValley() {
   // head of the valley, with a little mist and a pool at its foot.
   const wx = valleyAxis(HEAD - 11), top = valleyHeight(wx, HEAD + 12), fall = top - FLOOR;
   const veilTex = makeWaterTexture();
-  const veil = new THREE.Mesh(new THREE.PlaneGeometry(8, fall), new THREE.MeshBasicMaterial({ map: veilTex, color: '#f3f6f6', transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(8, fall), new THREE.MeshBasicMaterial({ map: veilTex, color: G('#f3f6f6'), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   veil.name = 'waterfall';
   veil.position.set(wx, FLOOR + fall / 2, HEAD - 11.5);
   veil.rotation.y = Math.PI;
@@ -352,7 +423,7 @@ function buildForestValley() {
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(wx, FLOOR + 0.7, HEAD - 20);
   g.add(pool);
-  const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeMistTexture(), color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }));
+  const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeMistTexture(), color: G('#ffffff'), transparent: true, opacity: 0.7, depthWrite: false }));
   mist.position.set(wx, FLOOR + 7, HEAD - 16);
   mist.scale.set(34, 18, 1);
   mist.renderOrder = 3;
@@ -373,7 +444,7 @@ function ridgeArc(layers, a0, a1) {
   for (const L of layers) {
     const seg = 120;
     const pos = [], col = [], idx = [];
-    const base = new THREE.Color(L.color), snow = new THREE.Color('#f1f4f6');
+    const base = new THREE.Color(G(L.color)), snow = new THREE.Color(G('#f1f4f6'));
     for (let i = 0; i <= seg; i++) {
       const a = a0 + (a1 - a0) * i / seg;
       const h = L.base + L.amp * ridge(a * L.freq + L.seed);
@@ -448,15 +519,16 @@ function makePlankTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const x = c.getContext('2d');
-  x.fillStyle = '#a58c70';
+  x.fillStyle = G('#a58c70');
   x.fillRect(0, 0, 512, 512);
   const rows = 8;
+  const grain = gradeRGB(G, '70, 50, 30'), joint = gradeRGB(G, '50, 35, 20');
   for (let r = 0; r < rows; r++) {
     const y = (r * 512) / rows;
     const shade = 0.9 + ((r * 37) % 10) / 50;
-    x.fillStyle = `rgb(${Math.round(165 * shade)}, ${Math.round(140 * shade)}, ${Math.round(112 * shade)})`;
+    x.fillStyle = `rgb(${gradeRGB(G, `${Math.round(165 * shade)}, ${Math.round(140 * shade)}, ${Math.round(112 * shade)}`)})`;
     x.fillRect(0, y + 2, 512, 512 / rows - 4);
-    x.strokeStyle = 'rgba(70, 50, 30, 0.10)';
+    x.strokeStyle = `rgba(${grain}, 0.10)`;
     for (let k = 0; k < 6; k++) {
       x.beginPath();
       const yy = y + 8 + k * 9;
@@ -464,9 +536,9 @@ function makePlankTexture() {
       x.bezierCurveTo(170, yy + 3, 340, yy - 3, 512, yy + 1);
       x.stroke();
     }
-    x.fillStyle = 'rgba(50, 35, 20, 0.35)';
-    const joint = ((r * 197) % 400) + 50;
-    x.fillRect(joint, y + 2, 2, 512 / rows - 4);
+    x.fillStyle = `rgba(${joint}, 0.35)`;
+    const jx = ((r * 197) % 400) + 50;
+    x.fillRect(jx, y + 2, 2, 512 / rows - 4);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

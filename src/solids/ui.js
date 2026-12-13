@@ -261,7 +261,7 @@ export class SolidsUI {
   // artwork, layout and saved timelapse.
   async backupProjects() {
     const n = this.ws.projectList().length;
-    if (!n) { this.app.toast('Nothing to back up yet: Save puts the current project in the gallery first.', 6000); return null; }
+    if (!n) { this.app.toast('Nothing to back up yet: Save (Studio) puts the current project in the Studio first.', 6000); return null; }
     let b;
     try { b = await makeBackup(BUILD.version); } catch (err) { this.app.toast(`The backup could not be made (${err && err.message ? err.message : err}).`, 8000); return null; }
     const text = JSON.stringify(b);
@@ -269,8 +269,8 @@ export class SolidsUI {
     this.lastBackup = { name, projects: b.count, timelapses: b.timelapses, bytes: text.length };
     if (!(await this.download(new Blob([text], { type: 'application/json' }), name, { toast: true }))) return null;
     const info = this.ws.projectInfo();
-    const unsaved = this.ws.isDirty() && this.ws.changes ? ` “${info.name}” has changes that are not saved: Save, then back up again to include them.` : '';
-    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}. Restore backup… puts them back in the gallery.${unsaved}`, 8000);
+    const unsaved = this.ws.isDirty() && this.ws.changes ? ` “${info.name}” has changes that are not saved: Save (Studio), then back up again to include them.` : '';
+    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}. ☰ → Restore puts them back in the Studio.${unsaved}`, 8000);
     return this.lastBackup;
   }
 
@@ -305,7 +305,7 @@ export class SolidsUI {
   openGallery(mode = 'open', opts = {}) {
     const ws = this.ws;
     const adding = mode === 'add';
-    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open';
+    $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open (Studio)';
     const note = document.querySelector('#galleryDialog .gnote');
     if (note) note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : 'Tap a project to open it. If the open one has unsaved changes you are asked first.');
     $('#galleryImport').hidden = adding;
@@ -315,7 +315,7 @@ export class SolidsUI {
     if (!list.length) {
       const p = document.createElement('p');
       p.className = 'empty';
-      p.textContent = 'No saved projects yet. Save puts the current project here; Restore backup… brings back saved ones.';
+      p.textContent = 'No saved projects yet. Save (Studio) puts the current project here; Restore brings back saved ones.';
       cards.appendChild(p);
     }
     const redo = [];

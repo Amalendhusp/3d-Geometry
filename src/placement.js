@@ -14,7 +14,7 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
 export const SURFACES = ['mat', 'plain', 'hidden'];
-export const SURFACE_LABELS = { mat: 'Cutting mat', plain: 'Plain table', hidden: 'No table' };
+export const SURFACE_LABELS = { mat: 'On Cutting mat', plain: 'On Table', hidden: 'No table' };
 
 export class Placement {
   constructor(app) {
