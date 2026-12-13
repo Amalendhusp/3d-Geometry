@@ -4,17 +4,18 @@
 //
 //  - Edit: a pentagon leaf. Off (each time Edit is chosen) is Earlier Edit;
 //    on is Edit with folds.
-//  - Fold: a folded cube. On (each time Fold is chosen) a tap folds the panel
-//    toward 3D; off a tap unfolds it toward flat. Where a panel has several
+//  - Fold: a tortoise (the folded cube is Fold's toolbar button). On (each
+//    time Fold is chosen; the shell is raised) a tap folds the panel toward
+//    3D; off (the shell lies flat) a tap unfolds it toward flat. Where a panel has several
 //    hinges to turn about, they light up on the model and a tap near one
 //    turns it. A drag still swings the panel to any angle either way.
 //  - Delete: a pentagon. Off (each time Delete is chosen) deletes as before;
 //    on, a tap on a face of a 3D model selects that face (green), and a tap
 //    on it again takes that face and its net panel away, leaving an opening
 //    in the same model. One Undo brings it back.
-//  - Move: a swirl. Off (each time Move is chosen) a drag slides the object
-//    along the table; on, a drag turns it, and a drag up or down on the swirl
-//    raises or lowers it.
+//  - Move: a swirl. On (each time Move is chosen) a drag turns the object,
+//    and a drag up or down on the swirl raises or lowers it; off, a drag
+//    slides it along the table.
 //  - With no tool, after 2D: the round control steps through the valid
 //    layouts of the selected net and shows which one, such as 2/10.
 //
@@ -43,9 +44,9 @@ const useKey = (p, i) => `${p.id}#${i}`;
   if (rot) { rot.group = 0; rot.hidden = true; }   // Move's swirl, not a button of its own
   const set = (k, tip) => { const t = by(k); if (t) t.tip = tip; };
   set('modify', 'Drag a corner or an edge. The leaf at the left switches the style: off is Earlier Edit (corners and edges of flat panels; a tap on an edge switches hinge and cut), on is Edit with folds (grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again)');
-  set('fold', 'Tap a panel to fold it toward 3D (the cube at the left on) or unfold it toward flat (off). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
+  set('fold', 'Tap a panel to fold it toward 3D (the tortoise at the left on, its shell raised) or unfold it toward flat (off). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
   set('remove', 'Tap what to delete: it turns green; tap it again to delete it. With the pentagon at the left on, a tap selects one face of a 3D model and the second tap takes it away, leaving an opening');
-  set('move', 'Drag an object to slide it along the table. With the swirl at the left on, a drag turns it, and a drag up or down on the swirl raises or lowers it');
+  set('move', 'Move starts with the swirl at the left on: a drag turns the object, and a drag up or down on the swirl raises or lowers it. Turn the swirl off to slide the object along the table');
 }
 
 // Which round control shows at the left now: 'edit', 'fold', 'delete',
@@ -88,6 +89,9 @@ const setModeTool0 = W.setModeTool;
 W.setModeTool = function (key) {
   // Move's button is pressed while the swirl turns: a tap on it puts Move away
   if (key === 'move' && this.state.mtool === 'rotate' && !this.swirling) key = 'rotate';
+  // Move starts with its swirl on (a drag turns, the swirl lifts); turning
+  // the swirl off brings back sliding along the table
+  else if (key === 'move' && this.state.mtool !== 'move' && !this.swirling) key = 'rotate';
   const was = this.state.mtool;
   if (key !== 'modify' || was !== 'modify') this.editStyle = 'earlier';
   this.foldOn = true;
@@ -175,7 +179,7 @@ W.foldTap = function (hit) {
     this.tapClear();
     if (all.length) {
       this.refreshStyles();
-      this.note(up ? `P${P.no} is already folded about its hinges. Turn the cube at the left off to unfold it toward flat, or drag it to another angle.` : `P${P.no} is already flat about its hinges. Turn the cube at the left on to fold it toward 3D.`, true);
+      this.note(up ? `P${P.no} is already folded about its hinges. Turn the tortoise at the left off to unfold it toward flat, or drag it to another angle.` : `P${P.no} is already flat about its hinges. Turn the tortoise at the left on to fold it toward 3D.`, true);
       return;
     }
     return foldTap0.call(this, hit);   // (its own reasons: the table holds it, no hinge)

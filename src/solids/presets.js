@@ -33,14 +33,14 @@ export const PRESETS = [
       for (const [x, z] of [[0, -E], [0, 0], [0, E], [0, 2 * E], [-E, 0], [E, 0]]) ws.comp.addPiece(4, square(x - E / 2, z - E));
     },
     tool: 'fold',
-    say: 'A cube net: tap an arm to fold it; tap the middle square, then near the lit hinge you want. Fold is on with the cube at the left on (toward 3D). Turn the cube off and tap a folded panel to lay it flat. A drag still swings a panel to any angle.',
+    say: 'A cube net: tap an arm to fold it; tap the middle square, then near the lit hinge you want. Fold is on with the tortoise at the left on (shell raised: toward 3D). Turn the tortoise off (shell flat) and tap a folded panel to lay it flat. A drag still swings a panel to any angle.',
   },
   {
     key: 'move', name: 'Slide, turn and lift (one object)',
-    tip: 'Move with the swirl off, then on',
+    tip: 'Move with the swirl on, then off',
     build(ws) { ws.addSolidPieces('cube', ws.solidFacesFor('cube', E, new THREE.Vector3(0, E / 2, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4))); },
     tool: 'move',
-    say: 'One cube: drag it to slide; turn the swirl on to turn it, then drag the swirl up to lift it. Move is on with the swirl off. With the swirl on, a drag on the cube turns it and a drag up or down on the swirl raises or lowers it. Each drag is one Undo step.',
+    say: 'One cube: Move is on with the swirl on: drag the cube to turn it, and drag the swirl up to lift it. Turn the swirl off to slide the cube along the table. Each drag is one Undo step.',
   },
   {
     key: 'recess', name: 'Recess samples',

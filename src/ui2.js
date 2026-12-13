@@ -11,7 +11,7 @@ import { PRESETS } from './solids/presets.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-const TOOL_ICON = { modify: 't-modify', recess: 't-recess', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-fold', cut: 't-join', mirror: 't-mirror' };
+const TOOL_ICON = { modify: 't-net', recess: 't-recess', remove: 't-remove', move: 't-move', rotate: 't-rotate', fold: 't-foldcube', cut: 't-join', mirror: 't-mirror' };
 const SOLID_ICON = { cube: 'p-cube', tetra: 'p-tetra', octa: 'p-octa', cubocta: 'p-cubocta', icosa: 'p-icosa', dodeca: 'p-dodeca' };
 
 // The brief form of a message for the canvas: its first sentence, or the
@@ -429,12 +429,12 @@ export class WorkspaceUI {
     box.hidden = !k;
     if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
     const on = !!ws.roundOn?.();
-    const ICON = { edit: 't-leaf', fold: 't-foldcube', delete: 's-pent', move: 't-swirl', layouts: 'a-alt' };
+    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 's-pent', move: 't-swirl', layouts: 'a-alt' };
     const NAME = {
       edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
-      fold: on ? 'Fold toward 3D (on). Tap to unfold toward flat instead' : 'Unfold toward flat (off). Tap to fold toward 3D instead',
+      fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
       delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
-      move: on ? 'Swirl on: drag the object to turn it; drag this up or down to raise or lower it. Tap to slide again' : 'Swirl off: drag the object to slide it. Tap to turn it and lift it',
+      move: on ? 'Swirl on (as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Swirl off: drag the object to slide it along the table. Tap to turn and lift it again',
       layouts: 'Next layout of the selected net',
     };
     const use = box.querySelector('use');
