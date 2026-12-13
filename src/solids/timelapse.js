@@ -337,6 +337,7 @@ W.tlTap = function (b) {
       fold: next ? 'Tortoise on: fold toward 3D' : 'Tortoise off: unfold toward flat',
       delete: next ? 'Delete one face' : 'Normal deletion',
       move: next ? 'Swirl on: turn and lift' : 'Swirl off: slide',
+      recess: next ? 'Guides on: midpoints' : 'Guides off',
       layouts: 'Next layout',
     };
     if (k && NAMES[k]) label = NAMES[k];

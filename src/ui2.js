@@ -448,12 +448,13 @@ export class WorkspaceUI {
     box.hidden = !k;
     if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
     const on = !!ws.roundOn?.();
-    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 's-pent', move: 't-swirl', layouts: 'a-alt' };
+    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 's-pent', move: 't-swirl', recess: 't-guides', layouts: 'a-alt' };
     const NAME = {
       edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
       fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
       delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
       move: on ? 'Swirl on (as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Swirl off: drag the object to slide it along the table. Tap to turn and lift it again',
+      recess: on ? 'Guides on: a corner or edge cut marks the midpoints and ends of the edges it runs along, snaps to them and turns them green when it reaches them. Tap to turn the guides off' : 'Guides off. Tap to mark the midpoints and ends of the edges a cut runs along, and snap the cut to them',
       layouts: 'Next layout of the selected net',
     };
     const use = box.querySelector('use');

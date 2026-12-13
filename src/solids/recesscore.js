@@ -28,6 +28,7 @@ export const MIN_EDGE = 0.005; // no edge shorter than 5 mm (as for Edit)
 export const SNAP = 0.01; // a collapse, or the rim, within 10 mm snaps to it
 const EPS_T = 2e-5; // events this close together (m) happen at once
 const MERGE = 4e-5; // corners this close together (m) are one corner
+const ON = 1e-9; // a corner this close to a cut's plane (m) lies on it
 
 const sub = (a, b) => new THREE.Vector3().subVectors(a, b);
 
@@ -233,7 +234,7 @@ function validate0(mesh, { changed = null, start = null, flipOk = null, minEdge 
 // runs along it as the face's plane moves (one unit along the face's normal
 // per unit of t). Also when each edge of the face shrinks to nothing and when
 // each corner reaches the far end of its guide edge.
-export function planFace(mesh, fi) {
+export function planFace(mesh, fi, opts = {}) {
   const { pts } = mesh;
   const F = mesh.faces[fi];
   const L = F.loop, m = L.length;
@@ -265,7 +266,20 @@ export function planFace(mesh, fi) {
       cur = nx;
     }
     const same = (f, g) => nrm[f].dot(nrm[g]) > 1 - 1e-9;
-    if (same(A, B)) return err('flatsides', { corner: i });
+    if (same(A, B)) {
+      // A straight stretch of the rim (a surface of several flat faces that
+      // runs on across a seam, opts.straight): the one edge leaving it,
+      // between the two flat faces beside it, is its guide.
+      if (!opts.straight || fan.length !== 2) return err('flatsides', { corner: i });
+      const w = succ(mesh.faces[fan[0]].loop, v);
+      const g = sub(pts[v], pts[w]);
+      if (g.length() < 1e-12) return err('flatsides', { corner: i });
+      g.normalize();
+      const gn = g.dot(n);
+      if (Math.abs(gn) < 1e-6) return err('parallel', { corner: i });
+      corners.push({ i, v, w, p0: pts[v].clone(), d: g.clone().divideScalar(gn), tw: sub(pts[w], pts[v]).dot(n), A, B });
+      continue;
+    }
     // A run of faces flat with B, then a run flat with A: one guide edge
     // between them. Anything else has more than one edge leaving the corner.
     let j = 0;
@@ -290,6 +304,92 @@ export function planFace(mesh, fi) {
     edges.push({ i, L0, c, t: Math.abs(c) > 1e-9 ? -1 / c : null, side: de.get(`${L[(i + 1) % m]},${L[i]}`) });
   }
   return { fi, key: F.key, n, corners, edges };
+}
+
+// A surface of several flat faces next to one another (fis: their numbers),
+// moved as one face: its rim corners run along their guides (where the rim
+// runs straight on across a seam, along the edge leaving it there). Corners
+// inside the surface move with it while all the guides are parallel.
+// -> plan (as planFace, on `merged`: the mesh with the surface as one face)
+// with { merged, keys, inner, fis }, or { error }
+export function planSurface(mesh, fis) {
+  const { pts } = mesh;
+  const sel = new Set(fis);
+  const F0 = mesh.faces[fis[0]];
+  const n = normalOf(mesh, F0), p0 = pts[F0.loop[0]];
+  const err = (code, extra = {}) => ({ error: { code, key: F0.key, ...extra } });
+  for (const fi of fis) {
+    const f = mesh.faces[fi];
+    if (normalOf(mesh, f).dot(n) < 1 - 1e-9 || f.loop.some((k) => Math.abs(sub(pts[k], p0).dot(n)) > 1e-7)) return err('notflat', { other: f.key });
+  }
+  const inR = new Set();
+  for (const fi of fis) { const L = mesh.faces[fi].loop; for (let i = 0; i < L.length; i++) inR.add(`${L[i]},${L[(i + 1) % L.length]}`); }
+  const next = new Map();
+  for (const k of inR) {
+    const [a, b] = k.split(',').map(Number);
+    if (inR.has(`${b},${a}`)) continue;
+    if (next.has(a)) return err('ring');
+    next.set(a, b);
+  }
+  if (!next.size) return err('ring');
+  const s0 = next.keys().next().value;
+  const loop = [];
+  let cur = s0;
+  do { loop.push(cur); cur = next.get(cur); } while (cur !== undefined && cur !== s0 && loop.length <= next.size);
+  if (cur !== s0 || loop.length !== next.size) return err('ring');
+  const faces = [];
+  mesh.faces.forEach((f, fi) => { if (fi === fis[0]) faces.push({ key: F0.key, loop }); else if (!sel.has(fi)) faces.push(f); });
+  const merged = { pts, faces, tol: mesh.tol };
+  const plan = planFace(merged, faces.findIndex((f) => f.key === F0.key), { straight: true });
+  if (plan.error) return plan;
+  const rim = new Set(loop);
+  const inner = [...new Set(fis.flatMap((fi) => mesh.faces[fi].loop))].filter((k) => !rim.has(k));
+  if (inner.length) {
+    const d0 = plan.corners[0].d;
+    if (!plan.corners.every((c) => c.d.distanceTo(d0) < 1e-9)) return err('inner');
+  }
+  return { ...plan, merged, keys: fis.map((fi) => mesh.faces[fi].key), inner, fis };
+}
+
+// The surface moved to t: the corner positions (numbered as in `mesh`), as
+// the mesh with its faces as they were and as the merged surface.
+export function surfaceAt(mesh, sp, t) {
+  const pts = mesh.pts.slice();
+  for (const c of sp.corners) pts[c.v] = c.p0.clone().addScaledVector(c.d, t);
+  if (sp.inner.length) { const d = sp.corners[0].d; for (const k of sp.inner) pts[k] = mesh.pts[k].clone().addScaledVector(d, t); }
+  return { mesh: { pts, faces: mesh.faces, tol: mesh.tol }, merged: { pts, faces: sp.merged.faces, tol: mesh.tol } };
+}
+
+// Move the surface as far toward t as stays valid (and before its first
+// event: merging, raising or collapsing a surface comes later). check(r, t):
+// a further check (each solid of a joined form), null when it passes.
+export function surfaceDrag(mesh, sp, target, check = null, cache = {}) {
+  const s = target < 0 ? -1 : 1;
+  const evKey = s > 0 ? 'evOut' : 'evIn';
+  if (!(evKey in cache)) cache[evKey] = faceEvent(sp, s);
+  const ev = cache[evKey];
+  if (!cache.changed) {
+    const moved = new Set([...sp.corners.map((c) => c.v), ...sp.inner]);
+    cache.changed = new Set(mesh.faces.filter((f) => f.loop.some((k) => moved.has(k))).map((f) => f.key));
+  }
+  const attempt = (t) => {
+    const r = surfaceAt(mesh, sp, t);
+    const why = validate(r.mesh, { changed: cache.changed, start: mesh }) || (check ? check(r, t) : null);
+    return why ? { ok: false, why } : { ok: true, res: { ...r, t } };
+  };
+  let goal = target, past = null;
+  if (ev && (target - ev.t) * s >= 0) {
+    goal = ev.t;
+    past = { code: ev.kind === 'rim' ? 'surfrim' : ev.kind === 'guide' ? 'pastguide' : ev.kind === 'partial' ? 'partial' : 'collapse', key: sp.key };
+  }
+  if (!past) { const full = attempt(goal); if (full.ok) return { res: full.res, reason: null, ev }; }
+  let lo = 0, hi = 1, best = null, why = past;
+  for (let it = 0; it < 18; it++) {
+    const mid = (lo + hi) / 2;
+    const a = attempt(goal * mid);
+    if (a.ok) { lo = mid; best = a.res; } else { hi = mid; if (!past) why = a.why; }
+  }
+  return { res: best || { ...surfaceAt(mesh, sp, 0), t: 0 }, reason: why, ev };
 }
 
 function clusters(P, tol) {
@@ -536,8 +636,14 @@ export function planCut(mesh, feat) {
   const around = mesh.faces.map((f, i) => i).filter((i) => mesh.faces[i].loop.includes(v));
   const nb = new Set();
   for (const i of around) { const L = mesh.faces[i].loop; nb.add(succ(L, v)); nb.add(pred(L, v)); }
-  const ws = [...nb];
-  if (ws.length < 3) return { error: { code: 'open' } };
+  // only the edges where the surface bends guide it (an edge between two
+  // faces lying flat together is a seam: a join, or where shapes meet)
+  const crease = (w) => { const A = de.get(`${v},${w}`), B = de.get(`${w},${v}`); return !(A != null && B != null && A >= 0 && B >= 0 && nrm[A].dot(nrm[B]) > 1 - 1e-9); };
+  const all = [...nb];
+  const ws = all.filter(crease);
+  if (all.length < 3) return { error: { code: 'open' } };
+  if (ws.length === 2 && sub(pts[ws[0]], pts[v]).normalize().dot(sub(pts[ws[1]], pts[v]).normalize()) < -1 + 1e-9) return { error: { code: 'onedge', a: ws[0], b: ws[1] } };
+  if (ws.length < 3) return { error: { code: 'flatcorner' } };
   const u = ws.map((w) => sub(pts[w], pts[v]).normalize());
   for (const i of around) for (const w of ws) if (nrm[i].dot(sub(pts[w], pts[v])) > 1e-7 * pts[w].distanceTo(pts[v])) return { error: { code: 'valley' } };
   const T = u.map((x) => pts[v].clone().add(x));
@@ -558,7 +664,11 @@ export function cutAt(mesh, plan, depth, capKey = 'cap') {
   const c0 = plan.m.dot(plan.f) - depth;
   const dist = pts.map((p) => plan.m.dot(p) - c0);
   const used = new Set(mesh.faces.flatMap((f) => f.loop));
-  for (const k of used) if (dist[k] > -1e-7 && !plan.removed.has(k)) return { error: { code: 'reach', point: k } };
+  // a corner exactly on the plane (a cut snapped to it) stays: it becomes a
+  // corner of the new face
+  const on = (k) => Math.abs(dist[k]) <= ON;
+  const cut = (k) => plan.removed.has(k);
+  for (const k of used) if (dist[k] > -1e-7 && !cut(k) && !on(k)) return { error: { code: 'reach', point: k } };
   for (const k of plan.removed) if (!(dist[k] > 1e-7)) return { error: { code: 'shallow' } };
   const P = pts.slice();
   const cross = new Map();
@@ -571,14 +681,14 @@ export function cutAt(mesh, plan, depth, capKey = 'cap') {
   const next = new Map();
   const changed = new Set([capKey]);
   for (const f of mesh.faces) {
-    if (!f.loop.some((k) => plan.removed.has(k))) { faces.push(f); continue; }
+    if (!f.loop.some(cut)) { faces.push(f); continue; }
     const L = f.loop, n = L.length, out = [];
     let x1 = -1, x2 = -1;
     for (let j = 0; j < n; j++) {
       const a = L[j], b = L[(j + 1) % n];
-      const ina = dist[a] < 0, inb = dist[b] < 0;
-      if (ina) out.push(a);
-      if (ina !== inb) { const x = X(a, b); out.push(x); if (ina) x1 = x; else x2 = x; }
+      if (!cut(a)) out.push(a);
+      if (!cut(a) && cut(b)) { x1 = on(a) ? a : X(a, b); if (!on(a)) out.push(x1); }
+      else if (cut(a) && !cut(b)) { x2 = on(b) ? b : X(a, b); if (!on(b)) out.push(x2); }
     }
     if (out.length < 3 || x1 < 0 || x2 < 0 || next.has(x2)) return { error: { code: 'whole', key: f.key } };
     faces.push({ key: f.key, loop: out });
@@ -609,6 +719,29 @@ export function cutMinDepth(mesh, plan) {
     k = Math.min(k, len / d0);
   }
   return Number.isFinite(k) ? MIN_EDGE / k * (1 + 1e-6) : d0;
+}
+
+// The marks along the guide edges of a cut (the edges leaving what it cuts
+// off): each edge's midpoint and far end, with the depth at which the cut
+// reaches them.
+export function cutMarks(mesh, plan) {
+  const { pts } = mesh;
+  const out = [];
+  const seen = new Set();
+  const at = (p) => plan.m.dot(plan.f) - plan.m.dot(p);
+  for (const f of mesh.faces) {
+    const L = f.loop;
+    L.forEach((k, j) => {
+      if (!plan.removed.has(k)) return;
+      for (const w of [L[(j + 1) % L.length], L[(j + L.length - 1) % L.length]]) {
+        if (plan.removed.has(w) || seen.has(`${k}>${w}`)) continue;
+        seen.add(`${k}>${w}`);
+        const mid = pts[k].clone().lerp(pts[w], 0.5);
+        out.push({ v: k, w, mid, end: pts[w].clone(), dMid: at(mid), dEnd: at(pts[w]) });
+      }
+    });
+  }
+  return out;
 }
 
 // Cut as deep toward `depth` as stays valid.

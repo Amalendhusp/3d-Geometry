@@ -53,7 +53,7 @@ const useKey = (p, i) => `${p.id}#${i}`;
 }
 
 // Which round control shows at the left now: 'edit', 'fold', 'delete',
-// 'move', 'layouts', or null.
+// 'move', 'recess' (its guides), 'layouts', or null.
 W.roundKind = function () {
   if (this.placing || this.drawIsOn?.()) return null;
   const t = this.state.mtool;
@@ -61,6 +61,7 @@ W.roundKind = function () {
   if (t === 'fold') return 'fold';
   if (t === 'remove') return 'delete';
   if (t === 'move' || t === 'rotate') return 'move';
+  if (t === 'recess') return 'recess';
   if (!t && this.layoutCycle && this.layoutTarget()) return 'layouts';
   return null;
 };
@@ -72,6 +73,7 @@ W.roundOn = function () {
     case 'fold': return this.foldOn !== false;
     case 'delete': return !!this.delFace;
     case 'move': return this.state.mtool === 'rotate';
+    case 'recess': return !!this.recessGuides;
     default: return false;
   }
 };
@@ -84,6 +86,7 @@ W.roundTap = function () {
   if (k === 'fold') { this.setFoldOn(this.foldOn === false); return; }
   if (k === 'delete') { this.setDelFace(!this.delFace); return; }
   if (k === 'move') { this.setSwirl(this.state.mtool !== 'rotate'); return; }
+  if (k === 'recess') { this.setRecessGuides?.(!this.recessGuides); return; }
   if (k === 'layouts') this.cycleLayout();
 };
 
