@@ -36,6 +36,7 @@ import './solids/paintedges.js';
 import './solids/pvsteady.js';
 import './solids/pvrules.js';
 import './solids/seethrough.js';
+import './solids/themepaper.js'; // the paper of unpainted panels follows the theme
 import './solids/netcube.js';
 import './solids/pvplace.js';
 import './solids/infogeo.js';
@@ -64,6 +65,8 @@ import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
+import { THEMES, loadTheme, saveTheme } from './themes.js';
+import { Sound, SOUND_LABELS } from './sound.js';
 import { BUILD } from './version.js';
 
 const PALETTE = ['#1d1f2b', '#d8452f', '#f0a325', '#f2d64b', '#3f9b5a', '#2f74c0', '#7a4bb3', '#ffffff'];
@@ -96,6 +99,11 @@ class App {
     this.tableTop = TABLE_TOP;
     this.history = this.makeHistory();
     this.listeners = new Set();
+    // Theme: kept in this browser. Sound: always Silent at the start of a
+    // visit; audio starts only when a sound is chosen (sound.js).
+    this.themeKey = loadTheme();
+    document.body.dataset.wsTheme = this.themeKey;
+    this.sound = new Sound();
 
     this.initRenderer();
     this.initScene();
@@ -231,9 +239,16 @@ class App {
     sun.shadow.normalBias = 0.01;
     this.sun = sun;
     this.surface.add(sun, sun.target);
+    // The work lamp: a spot over the table, lit only in the Dark theme (always
+    // there, at zero otherwise, so a theme change never rebuilds the shaders).
+    const lamp = new THREE.SpotLight('#fff0d8', 0, 0, 0.62, 0.55, 2);
+    lamp.position.set(0.05, 1.3, 0.25);
+    lamp.target.position.set(0, 0, 0);
+    this.lamp = lamp;
+    this.surface.add(lamp, lamp.target);
 
     // Surroundings are separate from the work surface (environment.js).
-    this.environments = new Environments(this, hemi);
+    this.environments = new Environments(this, hemi, this.themeKey);
     this.env = this.environments.root;
     scene.add(this.env);
 
@@ -256,6 +271,43 @@ class App {
     this.mat.rotation.x = -Math.PI / 2;
     this.mat.receiveShadow = true;
     this.surface.add(this.mat);
+    this.applyThemeLights();
+  }
+
+  get theme() { return THEMES[this.themeKey] || THEMES.warm; }
+
+  // The table's key light, the work lamp and the legs follow the theme.
+  applyThemeLights() {
+    const T = this.theme;
+    this.sun.color.set(T.sun[0]);
+    this.sun.intensity = T.sun[1];
+    this.lamp.intensity = T.lamp || 0;
+    this.legMat.color.set(T.table.legs);
+  }
+
+  // Theme: the scenery, the lights, the table and mat and the paper of
+  // unpainted panels change at once; the form, its paint and the tool in
+  // use stay as they are. The choice is kept for the next visit.
+  setTheme(key, { quiet = false } = {}) {
+    if (!THEMES[key]) return;
+    this.themeKey = key;
+    document.body.dataset.wsTheme = key;
+    saveTheme(key);
+    this.environments.setTheme(key);
+    this.applyThemeLights();
+    this.matKey = null;
+    this.layoutMat();
+    this.applySurfaceStyle();
+    this.solids?.applyPaperTheme?.();
+    if (!quiet) this.toast(`Theme: ${THEMES[key].label}.`);
+    this.notify();
+  }
+
+  // Sound: Silent, Nature or Light dance (one loop at a time).
+  setSound(mode) {
+    this.sound.set(mode);
+    this.toast(`Sound: ${SOUND_LABELS[mode]}.`);
+    this.notify();
   }
 
   // Depth of the work area (for placing the table at arm's length).
@@ -368,11 +420,11 @@ class App {
     const o = this.matOverride, b = this.matBase;
     if (!b) return;
     const mw = o ? o.w : b.mw, md = o ? o.d : b.md;
-    const key = `${mw.toFixed(3)}x${md.toFixed(3)}`;
+    const key = `${mw.toFixed(3)}x${md.toFixed(3)}|${this.themeKey}`;
     if (this.matKey !== key) {
       this.matKey = key;
       if (this.mat.material.map) this.mat.material.map.dispose();
-      this.mat.material.map = makeMatTexture(mw, md);
+      this.mat.material.map = makeMatTexture(mw, md, this.theme.mat);
       this.mat.material.needsUpdate = true;
     }
     this.mat.scale.set(mw, md, 1);
@@ -394,7 +446,7 @@ class App {
     this.tableTopMesh.visible = !hidden;
     this.table.visible = !hidden;
     this.mat.visible = !hidden && style === 'mat';
-    this.wood.color.set(style === 'plain' ? '#d8c6a6' : '#a77b52');
+    this.wood.color.set(style === 'plain' ? this.theme.table.plain : this.theme.table.wood);
     // Placement shows its boundary differently on the mat and elsewhere.
     this.solids?.refreshPlaceZone?.();
   }
@@ -1459,7 +1511,7 @@ class App {
 }
 
 // A self-healing cutting mat with a 1 cm grid and 5 cm major lines.
-function makeMatTexture(wM, hM) {
+function makeMatTexture(wM, hM, S = THEMES.warm.mat) {
   const pxPerCm = 16;
   const wc = Math.round(wM * 100), hc = Math.round(hM * 100);
   const c = document.createElement('canvas');
@@ -1467,22 +1519,23 @@ function makeMatTexture(wM, hM) {
   c.height = Math.min(2048, hc * pxPerCm);
   const sx = c.width / wc, sy = c.height / hc;
   const g = c.getContext('2d');
-  g.fillStyle = '#2f5a4f';
+  g.fillStyle = S.base;
   g.fillRect(0, 0, c.width, c.height);
+  const major = `rgba(${S.line}, ${S.major})`, minor = `rgba(${S.line}, ${S.minor})`;
   for (let i = 0; i <= wc; i++) {
-    g.strokeStyle = i % 5 === 0 ? 'rgba(214, 236, 222, 0.55)' : 'rgba(214, 236, 222, 0.2)';
+    g.strokeStyle = i % 5 === 0 ? major : minor;
     g.lineWidth = i % 5 === 0 ? 2 : 1;
     g.beginPath(); g.moveTo(i * sx, 0); g.lineTo(i * sx, c.height); g.stroke();
   }
   for (let j = 0; j <= hc; j++) {
-    g.strokeStyle = j % 5 === 0 ? 'rgba(214, 236, 222, 0.55)' : 'rgba(214, 236, 222, 0.2)';
+    g.strokeStyle = j % 5 === 0 ? major : minor;
     g.lineWidth = j % 5 === 0 ? 2 : 1;
     g.beginPath(); g.moveTo(0, j * sy); g.lineTo(c.width, j * sy); g.stroke();
   }
-  g.fillStyle = 'rgba(214, 236, 222, 0.6)';
+  g.fillStyle = `rgba(${S.line}, ${Math.min(1, S.major + 0.05)})`;
   g.font = `${Math.round(sx * 0.7)}px sans-serif`;
   for (let i = 5; i < wc; i += 5) g.fillText(String(i), i * sx + 3, sy * 0.9);
-  g.strokeStyle = 'rgba(240, 180, 76, 0.5)';
+  g.strokeStyle = `rgba(${S.diag}, 0.5)`;
   g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, c.height); g.lineTo(c.width, 0); g.stroke();
   const t = new THREE.CanvasTexture(c);

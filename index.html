@@ -435,6 +435,10 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
     -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
   }
+  /* (the Light theme's pale table and sky: the same panels a little denser, so the white icons keep their contrast) */
+  body.ws[data-ws-theme="light"] :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7);
+  }
   body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
   @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
   body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
@@ -618,6 +622,11 @@
   .ws-mlabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; padding: 6px 8px 2px; }
   .ws-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
   .ws-seg button { flex: 1; min-height: 36px; font-size: 12.5px; padding: 0 6px; }
+  /* Theme: six choices, three to a row, each with a small swatch (its sky, table and paper) */
+  .ws-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.06); }
+  .ws-themes button { min-height: 38px; font-size: 12.5px; padding: 0 6px; gap: 7px; justify-content: flex-start; }
+  .ws-sw { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    background: linear-gradient(var(--sw-a, #b8cde0) 0 50%, transparent 0), linear-gradient(90deg, var(--sw-b, #a77b52) 0 50%, var(--sw-c, #f1e6cf) 0); }
   .ws-top { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 10px); display: flex; gap: 2px; padding: 4px; }
   .ws-top button, .ws-session button, .ws-ghostbar button { min-height: 40px; min-width: 40px; padding: 0 10px; gap: 6px; font-size: 13px; position: relative; }
   /* Unfold and Refold: a small 2D or 3D under the icon (what each leaves on the table) */
@@ -1059,6 +1068,15 @@
   <div class="ws-mlabel">Scene · View</div>
   <div class="ws-seg" role="group" aria-label="View">
     <button type="button" data-env="terrace">Mountain Terrace</button><button type="button" data-env="studio">Studio</button>
+  </div>
+  <div class="ws-sep"></div>
+  <div class="ws-mlabel" id="wsThemeLabel">Theme</div>
+  <div class="ws-themes" role="group" aria-labelledby="wsThemeLabel">
+    <button type="button" data-theme="warm" title="Warm terrace: the default"><span class="ws-sw" aria-hidden="true"></span>Warm</button><button type="button" data-theme="soft" title="Soft: muted colours and gentle light"><span class="ws-sw" aria-hidden="true"></span>Soft</button><button type="button" data-theme="bold" title="Bold: deeper colours and stronger contrast"><span class="ws-sw" aria-hidden="true"></span>Bold</button><button type="button" data-theme="earth" title="Earth: clay, stone, wood and muted greens"><span class="ws-sw" aria-hidden="true"></span>Earth</button><button type="button" data-theme="dark" title="Dark: a dusk terrace with a lit work table"><span class="ws-sw" aria-hidden="true"></span>Dark</button><button type="button" data-theme="light" title="Light: bright daylight and pale, neutral materials"><span class="ws-sw" aria-hidden="true"></span>Light</button>
+  </div>
+  <div class="ws-mlabel" id="wsSoundLabel">Sound</div>
+  <div class="ws-seg" role="group" aria-labelledby="wsSoundLabel">
+    <button type="button" data-sound="silent" title="No sound (every visit starts silent)">Silent</button><button type="button" data-sound="nature" title="Nature: soft water, birds and wind">Nature</button><button type="button" data-sound="dance" title="Light dance: a gentle instrumental beat, quietly">Light dance</button>
   </div>
   <div class="ws-sep"></div>
   <button role="menuitem" id="wsHelp"><svg class="i"><use href="#i-help"/></svg>Help</button>

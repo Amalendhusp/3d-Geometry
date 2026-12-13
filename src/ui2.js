@@ -3,6 +3,7 @@ import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
 import { PRESETS } from './solids/presets.js';
+import { themeSwatch } from './themes.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -157,6 +158,14 @@ export class WorkspaceUI {
     $('#wsImportFile').addEventListener('change', (e) => this.importFile(e));
     $$('[data-surface]').forEach((b) => b.addEventListener('click', () => { app.setSurface(b.dataset.surface); this.render(); }));
     $$('[data-env]').forEach((b) => b.addEventListener('click', () => { app.setEnvironment?.(b.dataset.env); this.render(); }));
+    // Theme and Sound (the menu stays open, to try one after another)
+    $$('#wsMenu [data-theme]').forEach((b) => {
+      const [sa, sb, sc] = themeSwatch(b.dataset.theme);
+      const sw = b.querySelector('.ws-sw');
+      sw.style.setProperty('--sw-a', sa); sw.style.setProperty('--sw-b', sb); sw.style.setProperty('--sw-c', sc);
+      b.addEventListener('click', () => { if (app.themeKey !== b.dataset.theme) app.setTheme?.(b.dataset.theme); this.render(); });
+    });
+    $$('#wsMenu [data-sound]').forEach((b) => b.addEventListener('click', () => { app.setSound?.(b.dataset.sound); this.render(); }));
     // Net tools (top)
     // Pressed while the model is still moving: the motion hurries to its end
     // and the new action starts from there (no jump to the end pose).
@@ -872,6 +881,8 @@ export class WorkspaceUI {
     if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; $('#wsName').append(s); }
     $$('[data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
     $$('[data-env]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.env === (app.environments ? app.environments.current : 'studio'))));
+    $$('#wsMenu [data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === app.themeKey)));
+    $$('#wsMenu [data-sound]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sound === (app.sound ? app.sound.mode : 'silent'))));
     // View mode: the button shows the current one; the menu ticks it
     const pres = app.renderer.xr.isPresenting;
     {
