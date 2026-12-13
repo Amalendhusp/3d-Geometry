@@ -53,20 +53,6 @@ test('an edge dragged along itself twists the faces at its ends; a face drag on 
   assert.equal(out.folds.length, 0);
 });
 
-test('with new folds not allowed, a corner pull stops before any face twists; a face drag still goes', () => {
-  const base = cubeMesh();
-  const plan = planMove(base, [at(base, V(1, 1, 1))], { folds: false });
-  const g = dragTo(plan, new Vector3(), new Vector3(0.03, 0.03, 0.03));
-  assert.equal(g.problem.code, 'twist');
-  assert.deepEqual([...g.problem.keys].sort(), [1, 3, 5]);
-  assert.ok(g.res.d.length() < 1e-6, `moved ${g.res.d.length()}`);
-  assert.equal(g.res.folds.length, 0);
-  const pf = planMove(base, base.faces[4].loop, { folds: false });
-  const out = dragTo(pf, new Vector3(), new Vector3(0, 0.04, 0));
-  assert.equal(out.problem, null);
-  assert.ok(Math.abs(out.res.d.y - 0.04) < 1e-9);
-});
-
 test('a five-cornered face that bends at one corner splits off just that corner', () => {
   const pts = [new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(3, 1.5, 0), new Vector3(1, 3, 0.4), new Vector3(-1, 1.5, 0)];
   const r = splitLoop(pts, [0, 1, 2, 3, 4]);

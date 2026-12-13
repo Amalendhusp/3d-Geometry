@@ -36,7 +36,12 @@ const listText = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', 
 let lastType = 'mouse';
 if (typeof document !== 'undefined') document.addEventListener('pointerdown', (e) => { lastType = e.pointerType || 'mouse'; }, true);
 
-W.reshapeOn = function () { return this.state.tool === 'modify2d' && !this.placing; };
+// Edit style (this experiment), chosen with the switch at the bottom while
+// Edit is on: 'folds' (Edit with folds, the default) grabs corners, edges and
+// faces of a closed solid here; 'earlier' (Earlier Edit) leaves every press,
+// hover, Undo and edge mark to the original Edit tool, untouched.
+W.editStyle = 'folds';
+W.reshapeOn = function () { return this.state.tool === 'modify2d' && !this.placing && this.editStyle !== 'earlier'; };
 
 // ------------------------------------------------------------ picking
 
@@ -121,8 +126,7 @@ W.reshapeStart = function (P, pick, tgt, ptr) {
   if (pick.kind === 'vertex') ids = [idxAt(pick.i)];
   else if (pick.kind === 'edge') ids = [idxAt(pick.i), idxAt((pick.i + 1) % P.verts.length)];
   else ids = F.loop.slice();
-  job.folds = this.reshapeFolds !== false;   // "Allow new folds", read as each drag begins
-  job.plan = planMove(base, ids, { folds: job.folds });
+  job.plan = planMove(base, ids);
   job.d = new THREE.Vector3();
   job.res = null;
   // the faces round what is grabbed (for names)
@@ -191,7 +195,6 @@ W.reshapeWhy = function (job, e) {
     case 'flip': return `${F} would turn inside out`;
     case 'volume': return 'the solid would flatten';
     case 'degenerate': return `${F} would shrink to nothing`;
-    case 'twist': { const names = (e.keys || [e.key]).map((k) => this.reshapeName(job, k)); return `${listText(names)} would twist out of flat (Allow new folds is off)`; }
     case 'bent': return `${F} could not be divided into flat panels`;
     case 'concave': return `${F} could not be divided into convex panels`;
     default: return 'the result would not be a closed solid';
@@ -284,7 +287,7 @@ W.reshapeTo = function (job, target) {
   job.contact = null;
   job.blockKeys = null;
   if (g.problem) {
-    const keys = g.problem.keys || [g.problem.key, g.problem.other].filter((k) => k != null);
+    const keys = [g.problem.key, g.problem.other].filter((k) => k != null);
     job.blockKeys = keys;
     if ((g.problem.code === 'cross' || g.problem.code === 'thin') && g.bad) job.contact = contactOf(g.bad.mesh, g.problem.key, g.problem.other);
   }
@@ -718,17 +721,25 @@ W.setHover = function (hit, ptr) {
   else this.reshapeDraw({ kind: 'vertex', pts: [w[pick.i]] });
 };
 
-// "Allow new folds" (Edit, on by default): off keeps every panel flat as it
-// is, so a drag that would twist one stops at the last valid position with
-// that panel red. It applies from the next drag; grips, net and Undo are the
-// same either way.
-W.reshapeFolds = true;
-W.foldsApplies = function () { return this.state.tool === 'modify2d' && !this.placing; };
-W.setReshapeFolds = function (on) {
-  this.reshapeFolds = !!on;
-  this.app.toast(on
-    ? 'Allow new folds: on. From the next drag, a face that twists is divided along a diagonal fold.'
-    : 'Allow new folds: off. From the next drag, panels stay flat: a drag that would twist one stops at the last valid position and shows it red.', 5000);
+W.editStyleApplies = function () { return this.state.tool === 'modify2d' && !this.placing; };
+W.setEditStyle = function (style) {
+  const s = style === 'earlier' ? 'earlier' : 'folds';
+  if (s === this.editStyle) return;
+  if (this.tools && this.tools.active && this.tools.active.size) return;   // not mid-drag
+  this.editStyle = s;
+  // clear the marks of the style left behind
+  if (this.reshapeGroup) this.reshapeOverlay(null);
+  this.reshapeJob = null;
+  this.reshapeHoverKey = '';
+  this.blockPanels = null;
+  if (this.modHover || this.modHoverKey) { this.modHover = null; this.modHoverKey = ''; this.showModDot?.(null); }
+  this.hoverPanel = null;
+  this.edgeMobilityKey = '';   // the original Edit's marks come back (or go)
+  this.refreshMaterials?.();
+  this.refreshStyles();
+  this.app.toast(s === 'earlier'
+    ? 'Earlier Edit: the original Edit. Tap an edge to switch hinge and cut; drag a corner to change its angle or an edge to make a face deeper or narrower.'
+    : 'Edit with folds: grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold.', 5000);
   this.app.notify?.();
 };
 
