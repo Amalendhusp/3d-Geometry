@@ -684,22 +684,98 @@ T.beginReshape = function (ptr, h) {
   };
 };
 
+// Which Edit took the last press, and why Edit with folds let it go:
+// ws.lastPress = { style, by: 'folds' | 'earlier' | 'none', grab, why }.
+// When Edit with folds is chosen and Earlier Edit takes the press (or an
+// error stops it), Info says so and why.
+W.reshapeWhyNot = function (msg) {
+  return String(msg || '').replace(/^Recess works on/, 'Edit with folds works on').replace(/Recess/g, 'Edit with folds');
+};
+W.reshapeFellBack = function (why, took) {
+  const t = took
+    ? `Edit with folds passed this press to Earlier Edit: ${why}`
+    : `Edit with folds did not take this press: ${why}`;
+  this.reshapeNote(t);
+};
+// An Info line that also marks the Info button.
+W.reshapeNote = function (t) {
+  const ui = this.app.ui2;
+  if (ui && typeof document !== 'undefined' && document.body.classList.contains('ws')) { this.app.statusText = t; ui.noteAction(t, { attention: true }); }
+  else this.app.toast(t, 6000);
+};
+
 const down0 = T.down;
 T.down = function (ptr, override) {
   const ws = this.ws;
-  if (!ws.reshapeOn() || this.active.has(ptr.id) || !ptr.ray) return down0.call(this, ptr, override);
-  if (ws.anim) ws.stopAnim();
-  const h = ws.reshapeHit(ptr);
-  if (!h || !h.pick) { ws.reshapeOverlay(null); return down0.call(this, ptr, override); }
-  const g = this.beginReshape(ptr, h);
-  if (!g) return false;
-  this.active.set(ptr.id, g);
+  const folds = ws.editStyleApplies?.() && ws.editStyle !== 'earlier' && ptr.kind === 'screen';
+  const record = (by, why = null, grab = null) => { ws.lastPress = { style: ws.editStyle || 'folds', by, grab, why, at: Date.now() }; };
+  // Earlier Edit (or another tool): the original handlers, untouched.
+  if (!folds && !ws.reshapeOn()) {
+    const r = down0.call(this, ptr, override);
+    if (ws.editStyleApplies?.() && ptr.kind === 'screen') record(r ? 'earlier' : 'none');
+    return r;
+  }
+  let why = null;
+  if (this.active.has(ptr.id)) why = 'the last press with this finger or button had not ended';
+  else if (!ptr.ray) why = 'the press has no direction into the scene';
+  let h = null;
+  if (!why) {
+    if (ws.anim) ws.stopAnim();
+    try { h = ws.reshapeHit(ptr); } catch (err) { console.error(err); why = `an error while reading the press (${err && err.message ? err.message : err})`; }
+    if (!why && h && h.tgt && h.tgt.error) why = ws.reshapeWhyNot(h.tgt.error);
+  }
+  // Earlier Edit takes the press: say why in Info once the press ends (so
+  // it is Info's latest line, after Earlier Edit's own message).
+  const fallBack = (w) => {
+    const r = down0.call(this, ptr, override);
+    record(r ? 'earlier' : 'none', w);
+    const job = r ? this.active.get(ptr.id) : null;
+    if (!w) return r;
+    if (!job) { ws.reshapeFellBack(w, !!r); return r; }
+    for (const k of ['end', 'cancel']) {
+      const f = job[k];
+      if (typeof f !== 'function') continue;
+      job[k] = function (...a) { try { return f.apply(this, a); } finally { ws.reshapeFellBack(w, true); } };
+    }
+    return r;
+  };
+  if (why || !h || !h.pick) {
+    ws.reshapeOverlay(null);
+    // (a press beside every solid just turns the view, as before: no note)
+    return fallBack(why);
+  }
+  let g = null;
+  try { g = this.beginReshape(ptr, h); } catch (err) {
+    console.error(err);
+    ws.reshapeOverlay(null); ws.reshapeJob = null; ws.hideTag?.();
+    return fallBack(`an error while starting the drag (${err && err.message ? err.message : err})`);
+  }
+  if (!g) { record('none', 'the drag could not start'); ws.reshapeFellBack('the drag could not start', false); return false; }
+  record('folds', null, h.pick.kind);
+  // an error during the drag stops it, puts the solid back and says why
+  const guard = (f, name) => (...a) => {
+    try { return f(...a); } catch (err) {
+      console.error(err);
+      try { g.cancel(); } catch { /* ignore */ }
+      this.active.delete(ptr.id);
+      ws.reshapeNote(`Edit with folds stopped (${name}): ${err && err.message ? err.message : err}. The solid is back as it was.`);
+      return undefined;
+    }
+  };
+  this.active.set(ptr.id, { ...g, move: guard(g.move, 'while dragging'), end: guard(g.end, 'on release') });
   return true;
 };
 
 // Hover (mouse): the corner, edge or face a press would grab, in orange.
 const setHover0 = W.setHover;
 W.setHover = function (hit, ptr) {
+  try { return reshapeHover.call(this, hit, ptr); } catch (err) {
+    console.error(err);
+    if (this.reshapeGroup) this.reshapeOverlay(null);
+    return setHover0.call(this, hit, ptr);
+  }
+};
+const reshapeHover = function (hit, ptr) {
   if (!this.reshapeOn() || (this.reshapeJob && this.reshapeJob.res)) return setHover0.call(this, hit, ptr);
   const panel = hit && hit.panel ? hit.panel : null;
   const ok = panel && ptr && ptr.ray && ptr.kind === 'screen' && !this.recessTarget(panel).error;
