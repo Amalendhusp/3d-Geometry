@@ -245,7 +245,7 @@ W.unfoldPlan = function (comp, mode, budgetMs) {
     }
     const Ms = new Map(sub.panels.map((p) => [p.id, p.M.clone()]));
     const root = sub.forest().roots[0];
-    return { how: 'seams', hinges: best.h, cuts: best.n - whole, pieces: best.n, seams: edges.length - best.h.size, ms: Math.round(now() - t0), Ms, sub, closed: f.closed, root: root ? root.id : null };
+    return { how: 'seams', hinges: best.h, cuts: best.n - whole, pieces: best.n, seams: sub.sharedEdges().length - best.h.size, ms: Math.round(now() - t0), Ms, sub, closed: f.closed, root: root ? root.id : null };
   };
   if (mode === 'auto') {
     // (the test harness can ask for seams straight away)
