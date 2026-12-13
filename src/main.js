@@ -65,7 +65,7 @@ import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
 import { HandTools } from './handtools.js';
 import { Environments, ENV_LABELS } from './environment.js';
-import { THEMES, loadTheme, saveTheme } from './themes.js';
+import { THEMES, DEFAULT_THEME, loadTheme, saveTheme } from './themes.js';
 import { Sound, SOUND_LABELS } from './sound.js';
 import { BUILD } from './version.js';
 
@@ -274,7 +274,7 @@ class App {
     this.applyThemeLights();
   }
 
-  get theme() { return THEMES[this.themeKey] || THEMES.warm; }
+  get theme() { return THEMES[this.themeKey] || THEMES[DEFAULT_THEME]; }
 
   // The table's key light, the work lamp and the legs follow the theme.
   applyThemeLights() {
@@ -1511,7 +1511,7 @@ class App {
 }
 
 // A self-healing cutting mat with a 1 cm grid and 5 cm major lines.
-function makeMatTexture(wM, hM, S = THEMES.warm.mat) {
+function makeMatTexture(wM, hM, S = THEMES[DEFAULT_THEME].mat) {
   const pxPerCm = 16;
   const wc = Math.round(wM * 100), hc = Math.round(hM * 100);
   const c = document.createElement('canvas');

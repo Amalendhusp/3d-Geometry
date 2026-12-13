@@ -9,16 +9,19 @@ import * as THREE from 'three';
 //    neighbouring panels keep their two tones).
 // Painted artwork, highlights, guides and net lines are not themed: they
 // keep their colours (and the artwork and lines are unlit) in every theme.
-// Warm is the terrace as it has always been; the choice is kept in this
-// browser (localStorage).
+// Green is the terrace as it has always been (its green cutting mat);
+// Indigo is cooler, Lavender a royal violet with gold. The choice is kept in
+// this browser (localStorage).
 
-export const THEME_KEYS = ['warm', 'soft', 'bold', 'earth', 'dark', 'light'];
-export const DEFAULT_THEME = 'warm';
+export const THEME_KEYS = ['green', 'indigo', 'lavender', 'bold', 'dark', 'light'];
+export const DEFAULT_THEME = 'green';
 const STORE = 'pfs.theme';
+// (names used by 0.25.0-preview.1: Warm was this Green; Soft and Earth are gone)
+const RENAMED = { warm: 'green', soft: 'green', earth: 'green' };
 
 export const THEMES = {
-  warm: {
-    label: 'Warm', tip: 'Warm terrace: the default',
+  green: {
+    label: 'Green', note: 'default', tip: 'Green: the terrace and its green cutting mat (the default)',
     grade: null, paper: null,
     sky: ['#7fa4cc', '#b8cde0', '#ece6da', '#c8d0d3'], haze: '#dfe1d8',
     terrace: { hemi: ['#e8eef5', '#8a7c68', 1.25], envSun: ['#fff1dc', 0.7], fog: ['#e4e3dc', 120, 2600], bg: '#e4e3dc' },
@@ -27,16 +30,16 @@ export const THEMES = {
     table: { wood: '#a77b52', plain: '#d8c6a6', legs: '#2b2f45' },
     mat: { base: '#2f5a4f', line: '214, 236, 222', diag: '240, 180, 76', major: 0.55, minor: 0.2 },
   },
-  soft: {
-    label: 'Soft', tip: 'Soft: muted colours and gentle light',
-    grade: { sat: 0.6, contrast: 0.8, light: 0.035, tint: '#ece6de', tintAmt: 0.14 },
-    paper: { sat: 0.62, light: 0.012 },
-    sky: ['#a2b4c5', '#cbd6df', '#efebe3', '#d6dada'], haze: '#e7e6e0',
-    terrace: { hemi: ['#eff0ef', '#9e968a', 1.5], envSun: ['#fff6ea', 0.4], fog: ['#ebe8e1', 100, 2300], bg: '#ebe8e1' },
-    studio: { hemi: ['#fbf8f2', '#9c9488', 1.65], bg: '#ebe7df' },
-    sun: ['#fff8ee', 1.4], lamp: 0,
-    table: { wood: '#b8977a', plain: '#ddd1be', legs: '#61646f' },
-    mat: { base: '#506c64', line: '228, 238, 232', diag: '236, 198, 140', major: 0.5, minor: 0.18 },
+  indigo: {
+    label: 'Indigo', note: 'cool', tip: 'Indigo: cool blue light and an indigo cutting mat',
+    grade: { hue: 8, sat: 0.82, light: 0.0, tint: '#b4c0e4', tintAmt: 0.13 },
+    paper: { sat: 0.8, tint: '#eef1fa', tintAmt: 0.14 },
+    sky: ['#5d86c4', '#a9c0e2', '#e6e9f1', '#bcc6d6'], haze: '#d7dceb',
+    terrace: { hemi: ['#e4ecfa', '#6f7488', 1.3], envSun: ['#f2f5ff', 0.65], fog: ['#dde2ee', 120, 2600], bg: '#dde2ee' },
+    studio: { hemi: ['#f4f7ff', '#7a7f92', 1.5], bg: '#dde1ea' },
+    sun: ['#f3f6ff', 1.9], lamp: 0,
+    table: { wood: '#7b6a62', plain: '#c9cbd6', legs: '#1e2442' },
+    mat: { base: '#2d3a74', line: '214, 224, 250', diag: '126, 214, 240', major: 0.55, minor: 0.2 },
   },
   bold: {
     label: 'Bold', tip: 'Bold: deeper colours and stronger contrast',
@@ -49,16 +52,16 @@ export const THEMES = {
     table: { wood: '#87552d', plain: '#c9a476', legs: '#181b2d' },
     mat: { base: '#1c463b', line: '204, 240, 218', diag: '255, 172, 56', major: 0.62, minor: 0.22 },
   },
-  earth: {
-    label: 'Earth', tip: 'Earth: clay, stone, wood and muted greens',
-    grade: { hue: -4, sat: 0.78, light: -0.02, tint: '#a8825f', tintAmt: 0.2 },
-    paper: { sat: 0.7, tint: '#c49f7c', tintAmt: 0.3, light: -0.025 },
-    sky: ['#8fa0a7', '#bdc3ba', '#e7dac3', '#c9bca6'], haze: '#ddd2bf',
-    terrace: { hemi: ['#efe3cd', '#765b40', 1.25], envSun: ['#ffe0b8', 0.75], fog: ['#e2d6c1', 120, 2500], bg: '#e2d6c1' },
-    studio: { hemi: ['#fbeedb', '#7e6850', 1.45], bg: '#dcd0bc' },
-    sun: ['#ffecd2', 1.85], lamp: 0,
-    table: { wood: '#7a5233', plain: '#c6a983', legs: '#3b3128' },
-    mat: { base: '#3b4836', line: '226, 220, 196', diag: '214, 126, 72', major: 0.52, minor: 0.19 },
+  lavender: {
+    label: 'Lavender', note: 'royal', tip: 'Lavender: royal violet light, a violet cutting mat with gold lines',
+    grade: { hue: 14, sat: 0.86, light: 0.005, tint: '#c6b3df', tintAmt: 0.15 },
+    paper: { sat: 0.84, tint: '#f5eff9', tintAmt: 0.14 },
+    sky: ['#7d7fc0', '#c3bfe3', '#efe6ef', '#d3cbdc'], haze: '#e0d8e6',
+    terrace: { hemi: ['#f0eafa', '#7e6c86', 1.3], envSun: ['#fff0f4', 0.65], fog: ['#e4dde9', 120, 2600], bg: '#e4dde9' },
+    studio: { hemi: ['#faf6ff', '#857590', 1.5], bg: '#e3dde8' },
+    sun: ['#fff6f4', 1.85], lamp: 0,
+    table: { wood: '#83574f', plain: '#d6c7d3', legs: '#2c2244' },
+    mat: { base: '#4d3a78', line: '236, 226, 250', diag: '236, 190, 92', major: 0.56, minor: 0.2 },
   },
   dark: {
     label: 'Dark', tip: 'Dark: a dusk terrace with a lit work table',
@@ -122,14 +125,18 @@ export function paperColor(key, hex) {
 }
 
 export function loadTheme() {
-  try { const k = localStorage.getItem(STORE); return THEMES[k] ? k : DEFAULT_THEME; } catch { return DEFAULT_THEME; }
+  try {
+    let k = localStorage.getItem(STORE);
+    if (RENAMED[k]) { k = RENAMED[k]; localStorage.setItem(STORE, k); }
+    return THEMES[k] ? k : DEFAULT_THEME;
+  } catch { return DEFAULT_THEME; }
 }
 export function saveTheme(key) {
   try { localStorage.setItem(STORE, key); } catch { /* (private window: the choice lasts this visit) */ }
 }
 
-// Three colours for the theme's button: its sky, its table and its paper.
+// Three colours for the theme's swatch: its sky, its cutting mat and its table.
 export function themeSwatch(key) {
   const t = THEMES[key];
-  return [t.sky[1], t.table.wood, paperColor(key, '#f1e6cf')];
+  return [t.sky[1], t.mat.base, t.table.wood];
 }

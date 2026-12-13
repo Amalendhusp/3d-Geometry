@@ -5,7 +5,7 @@
 // thumbnails keep the usual colours: a theme is only how the scene looks.
 
 import { SolidsWorkspace } from './workspace.js';
-import { paperColor } from '../themes.js';
+import { paperColor, DEFAULT_THEME } from '../themes.js';
 
 const W = SolidsWorkspace.prototype;
 
@@ -19,7 +19,7 @@ const tone = (m, key) => {
 const material0 = W.material;
 W.material = function (...args) {
   const m = material0.apply(this, args);
-  tone(m, this.app?.themeKey || 'warm');
+  tone(m, this.app?.themeKey || DEFAULT_THEME);
   return m;
 };
 
@@ -42,7 +42,7 @@ W.paperApply = function (...args) {
 };
 
 W.applyPaperTheme = function () {
-  const key = this.app?.themeKey || 'warm';
+  const key = this.app?.themeKey || DEFAULT_THEME;
   for (const m of this.matCache.values()) tone(m, key);
   syncMasked(this);
 };

@@ -13,7 +13,7 @@ import { makeLoop, RATE } from './soundsynth.js';
 export const SOUND_KEYS = ['silent', 'nature', 'dance'];
 export const SOUND_LABELS = { silent: 'Silent', nature: 'Nature', dance: 'Light dance' };
 // Each loop is made at the same loudness; this is how loud it plays (low).
-const LEVEL = { nature: 0.26, dance: 0.24 };
+const LEVEL = { nature: 0.2, dance: 0.24 };
 
 export class Sound {
   constructor() {

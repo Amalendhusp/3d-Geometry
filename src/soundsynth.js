@@ -3,9 +3,10 @@
 // RATE) at a fixed loudness. It runs in a background worker (soundworker.js)
 // where the browser allows one, otherwise on the page (see sound.js).
 //
-//  nature - a shallow stream (a bed of filtered noise and many tiny
-//           bubbles), a soft wind that rises and falls, and a few small
-//           birds now and then. 30 s, the end cross-faded into the start.
+//  nature - a quiet stream (a low murmur and small bubbles, no hiss and no
+//           wind) that softens twice into a brief lull, and six short bird
+//           calls with pauses between them. 30 s, the end cross-faded into
+//           the start.
 //  dance  - a gentle instrumental beat at 100 BPM: soft kick, off-beat hats,
 //           a light clap, a pulsing bass, a warm pad (Am7, Fmaj7, Cmaj7, G6)
 //           and a mallet melody. 8 bars (19.2 s); the ringing at the end of
@@ -124,6 +125,27 @@ function tone(mix, t, dur, f0, f1, amp, attack, pan, send = null, sendAmt = 0) {
   }
 }
 
+// A bird's whistle: a pure tone gliding from f0 to f1 with a smooth rise and
+// fall (no click and no pluck), added to the mix and to a send.
+function whistle(mix, t, dur, f0, f1, amp, pan, send, sendAmt) {
+  const r = mix.rate, L = mix.L, R = mix.R;
+  const i0 = Math.round(t * r), n = Math.round(dur * r), end = Math.min(n, L.length - i0);
+  const [gl, gr] = panGains(pan);
+  const na = Math.max(1, Math.round(Math.min(0.3 * n, 0.012 * r))), nr = Math.max(1, Math.round(0.45 * n)), rs = n - nr;
+  let w = 2 * Math.PI * f0 / r, ph = 0;
+  const wStep = Math.pow(f1 / f0, 1 / n);
+  for (let k = 0; k < end; k++) {
+    ph += w; w *= wStep;
+    let e = amp;
+    if (k < na) e *= 0.5 - 0.5 * Math.cos(Math.PI * k / na);
+    else if (k > rs) e *= 0.5 + 0.5 * Math.cos(Math.PI * (k - rs) / nr);
+    const v = Math.sin(ph) * e, j = i0 + k;
+    L[j] += v * gl;
+    R[j] += v * gr;
+    send[j] += v * sendAmt;
+  }
+}
+
 // A small room (a few comb and all-pass filters a side), from a mono send into the mix.
 function reverb(mix, send, { size = 1, damp = 0.3, feedback = 0.78, wet = 0.3 } = {}) {
   const s = mix.rate / 44100, n = send.length, d1 = 1 - damp;
@@ -165,70 +187,84 @@ function reverb(mix, send, { size = 1, damp = 0.3, feedback = 0.78, wet = 0.3 } 
 
 function buildNature(mix) {
   const r = mix.rate, n = mix.L.length;
-  // The stream (a bed of filtered noise that swells and settles), a brighter
-  // ripple over it, and the wind: each side its own noise, so it is wide.
-  const bedGain = wander(0.16, 0.3, 21, 1.4), ripGain = wander(0.015, 0.05, 22, 3);
-  const windFreq = wander(260, 620, 41, 0.6), windGain = wander(0.0, 0.14, 42, 0.5);
+  // How full the stream runs: a slow, small swell, softening twice into a
+  // brief lull (a few seconds each, a little apart from the loop's join).
+  const swell = wander(0.82, 1, 21, 0.7);
+  const lulls = [[8.8, 3.0, 0.6], [20.6, 3.4, 0.66]];   // centre (s), width (s), depth
+  const flow = (t) => {
+    let f = swell(t);
+    for (const [c, w, d] of lulls) {
+      const x = (t - c) / (w / 2);
+      if (x > -1 && x < 1) f *= 1 - d * 0.5 * (1 + Math.cos(Math.PI * x));
+    }
+    return f;
+  };
+  // The water's murmur: low noise only (two lowpasses, no hiss above about
+  // a kilohertz), each side its own, gently rippling.
+  const ripple = wander(0.8, 1, 23, 2.2);
   for (let c = 0; c < 2; c++) {
     const out = c ? mix.R : mix.L;
-    const bed = noise(11 + c, n), rip = noise(21 + c, n), wind = noise(31 + c, n);
-    const bedBP = new Biquad('bandpass', 620, 0.55, r), bedLP = new Biquad('lowpass', 2300, 0.7, r);
-    const ripBP = new Biquad('bandpass', 1700, 1.1, r), windBP = new Biquad('bandpass', 400, 0.8, r);
-    let gB = 0, gR = 0, gW = 0;
+    const bed = noise(11 + c, n);
+    const lp1 = new Biquad('lowpass', 760, 0.7, r), lp2 = new Biquad('lowpass', 980, 0.6, r), hp = new Biquad('highpass', 90, 0.7, r);
+    let g = 0;
     for (let i = 0; i < n; i++) {
-      if ((i & 63) === 0) {
-        const t = i / r;
-        gB = bedGain(t); gR = ripGain(t); gW = windGain(t);
-        windBP.set(windFreq(t), 0.8);
-      }
-      out[i] += bedLP.run(bedBP.run(bed[i])) * gB + ripBP.run(rip[i]) * gR + windBP.run(wind[i]) * gW;
+      if ((i & 63) === 0) { const t = i / r; g = 0.075 * flow(t) * ripple(t); }
+      out[i] += hp.run(lp2.run(lp1.run(bed[i]))) * g;
     }
   }
-  // Bubbles: tiny rising tones, about sixteen a second, across the stream.
+  // The flowing water itself: small low bubbles and gurgles, about twenty a
+  // second when it runs full, fewer and fainter in a lull.
   {
     const rnd = seeded(31);
     let t = 0.02;
     const end = n / r - 0.15;
     while (t < end) {
-      const f0 = 320 + rnd() * rnd() * 1200;
-      const dur = 0.025 + rnd() * 0.06;
-      const f1 = f0 * (1.5 + rnd() * 0.9), amp = 0.012 + rnd() * rnd() * 0.05, pan = (rnd() * 2 - 1) * 0.7;
-      tone(mix, t, dur, f0, f1, amp, 0.002, pan);
-      t += -Math.log(1 - rnd() * 0.999) / 16;
+      const f = flow(t);
+      const hi = rnd() < 0.06;
+      const f0 = hi ? 900 + rnd() * 500 : 240 + rnd() * rnd() * 720;
+      const dur = 0.03 + rnd() * 0.07;
+      const f1 = f0 * (1.15 + rnd() * 0.45), pan = (rnd() * 2 - 1) * 0.75;
+      const amp = (hi ? 0.008 : 0.014 + rnd() * rnd() * 0.03) * f;
+      tone(mix, t, dur, f0, f1, amp, 0.004, pan);
+      t += -Math.log(1 - rnd() * 0.999) / (6 + 16 * f * f);
     }
   }
-  // Birds: a few small calls, near and far, left and right, in a soft space.
+  // Birds: six short calls across the loop, with pauses between them (one in
+  // each lull), near and far, left and right, in a soft space.
   {
     const send = new Float32Array(n);
     const rnd = seeded(61);
     const calls = [
-      [5.2, 'glide', -0.55], [7.9, 'trill', 0.45], [11.4, 'pair', -0.2], [14.8, 'glide', 0.6],
-      [17.3, 'pair', 0.35], [20.6, 'trill', -0.45], [23.5, 'glide', 0.15], [26.2, 'pair', -0.6],
+      [4.4, 'pair', -0.5, 1], [9.0, 'chirp', 0.45, 0.8], [13.7, 'trill', -0.2, 0.7],
+      [18.1, 'rise', 0.6, 0.9], [21.2, 'pair', 0.2, 0.65], [26.6, 'chirp', -0.6, 0.85],
     ];
-    for (const [at, kind, pan] of calls) {
-      const near = 0.6 + rnd() * 0.4;
-      const t0 = at + rnd() * 0.6;
-      const call = (t, dur, f0, f1, amp, attack) => tone(mix, t, dur, f0, f1, amp, attack, pan, send, 0.6);
-      if (kind === 'glide') {
-        // two or three rising whistles
-        const k = 2 + Math.floor(rnd() * 2), f = 2600 + rnd() * 700;
-        for (let j = 0; j < k; j++) {
-          const t = t0 + j * (0.24 + rnd() * 0.06);
-          call(t, 0.17, f, f * 1.32, 0.07 * near, 0.02);
-          call(t, 0.12, f * 2, f * 2.64, 0.008 * near, 0.02);
-        }
+    for (const [at, kind, pan, near] of calls) {
+      const t0 = at + (rnd() - 0.5) * 0.4;
+      const call = (t, dur, f0, f1, amp) => {
+        whistle(mix, t, dur, f0, f1, amp, pan, send, 0.5);
+        whistle(mix, t, dur * 0.8, f0 * 2, f1 * 2, amp * 0.07, pan, send, 0.5);
+      };
+      if (kind === 'pair') {
+        // a clear two-note whistle, the second lower
+        const f = 3100 + rnd() * 400;
+        call(t0, 0.2, f, f * 0.96, 0.034 * near);
+        call(t0 + 0.3, 0.24, f * 0.84, f * 0.8, 0.03 * near);
+      } else if (kind === 'chirp') {
+        // three quick rising chirps
+        const f = 2900 + rnd() * 400;
+        for (let j = 0; j < 3; j++) call(t0 + j * 0.13, 0.075, f * (1 + 0.04 * j), f * 1.35, 0.04 * near);
       } else if (kind === 'trill') {
-        // a quick run of falling chirps
-        const k = 8 + Math.floor(rnd() * 6), f = 3900 + rnd() * 600, step = 1 / (15 + rnd() * 4);
-        for (let j = 0; j < k; j++) call(t0 + j * step, 0.045, f, f * 0.74, 0.05 * near * (1 - 0.4 * j / k), 0.004);
+        // a short run of falling chirps
+        const k = 7, f = 3600 + rnd() * 400, step = 1 / 15;
+        for (let j = 0; j < k; j++) call(t0 + j * step, 0.05, f, f * 0.78, 0.036 * near * (1 - 0.3 * j / k));
       } else {
-        // a clear two-note call, the second lower
-        const f = 3500 + rnd() * 500;
-        call(t0, 0.32, f, f * 0.97, 0.06 * near, 0.03);
-        call(t0 + 0.4, 0.38, f * 0.84, f * 0.8, 0.055 * near, 0.03);
+        // one slurred rising whistle and a short lower note
+        const f = 2500 + rnd() * 300;
+        call(t0, 0.34, f, f * 1.36, 0.03 * near);
+        call(t0 + 0.42, 0.12, f * 1.1, f * 1.02, 0.026 * near);
       }
     }
-    reverb(mix, send, { size: 0.8, damp: 0.35, feedback: 0.72, wet: 0.35 });
+    reverb(mix, send, { size: 0.8, damp: 0.4, feedback: 0.7, wet: 0.3 });
   }
 }
 

@@ -87,7 +87,7 @@ export class WorkspaceUI {
     const on = (sel, fn) => $(sel).addEventListener('click', fn);
     // Menu
     const menu = $('#wsMenu');
-    const setMenu = (open) => { menu.hidden = !open; $('#wsMenuBtn').setAttribute('aria-expanded', String(open)); };
+    const setMenu = (open) => { menu.hidden = !open; $('#wsMenuBtn').setAttribute('aria-expanded', String(open)); if (open) this.setScenery?.(false); };
     on('#wsMenuBtn', (e) => { e.stopPropagation(); setMenu(menu.hidden); this.render(); });
     document.addEventListener('pointerdown', (e) => {
       if (!menu.hidden && !menu.contains(e.target) && !$('#wsMenuBtn').contains(e.target)) setMenu(false);
@@ -98,7 +98,7 @@ export class WorkspaceUI {
     // arrow; a tap opens Web, AR and VR, the current one ticked. A choice, a
     // tap outside (which does nothing else on the model) or Esc closes it.
     const smenu = $('#wsSessionMenu'), sbtn = $('#wsSessionBtn');
-    const setSess = (open) => { smenu.hidden = !open; sbtn.setAttribute('aria-expanded', String(open)); };
+    const setSess = (open) => { smenu.hidden = !open; sbtn.setAttribute('aria-expanded', String(open)); if (open) this.setScenery?.(false); };
     sbtn.addEventListener('click', (e) => {
       e.stopPropagation();
       setSess(smenu.hidden);
@@ -118,10 +118,46 @@ export class WorkspaceUI {
       else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
       else if (e.key === 'Tab') setSess(false);
     });
+    // Scenery (top right, between the ghost and the view mode): a round
+    // button and a small panel under it with the work surface, the scene
+    // view, the theme and the sound. Like the ghost it is a view, not a tool:
+    // the tool in use stays on, and the model and camera stay where they are.
+    // A choice keeps the panel open (to try one after another); the button,
+    // a tap outside (which does nothing else on the model) or Esc closes it.
+    const spanel = $('#wsSceneryPanel'), scbtn = $('#wsScenery');
+    this.setScenery = (open) => {
+      if (open === !spanel.hidden) return;
+      spanel.hidden = !open;
+      scbtn.setAttribute('aria-expanded', String(open));
+      if (open) { setMenu(false); setSess(false); this.placeScenery(); }
+    };
+    this.placeScenery = () => {
+      if (spanel.hidden) return;
+      const r = scbtn.getBoundingClientRect(), w = spanel.offsetWidth, vw = document.documentElement.clientWidth;
+      const pad = vw < 360 ? 8 : 12;
+      const left = Math.max(pad, Math.min(vw - pad - w, r.right + 8 - w));
+      spanel.style.left = `${Math.round(left)}px`;
+      spanel.style.right = 'auto';
+      spanel.style.top = `${Math.round(r.bottom + 10)}px`;
+      spanel.style.setProperty('--caret-x', `${Math.round(r.left + r.width / 2 - left - 6)}px`);
+    };
+    scbtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setScenery(spanel.hidden);
+      if (!spanel.hidden && e.detail === 0) (spanel.querySelector('[aria-pressed="true"]') || spanel.querySelector('button'))?.focus();
+      this.render();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (spanel.hidden || spanel.contains(e.target) || scbtn.contains(e.target)) return;
+      this.setScenery(false);
+      if (e.target === app.renderer?.domElement) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    window.addEventListener('resize', () => this.placeScenery());
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       setMenu(false); this.closePicker();
       if (!smenu.hidden) { setSess(false); sbtn.focus(); }
+      if (!spanel.hidden) { this.setScenery(false); scbtn.focus(); }
     });
     const item = (sel, fn) => on(sel, () => { setMenu(false); fn(); });
     const sui = app.solidsUI;
@@ -142,30 +178,24 @@ export class WorkspaceUI {
       }
       box.hidden = !new URLSearchParams(location.search).has('presets');
     }
+    // Open (Studio) and Save (Studio): the projects kept in this browser.
     item('#wsSave', () => sui.saveProject());
-    item('#wsSaveAs', () => {
-      const inp = $('#saveName');
-      const cur = ws.projectInfo().name;
-      sui.afterSave = null;
-      inp.value = cur === 'Untitled' ? ws.autoName() : `${cur} copy`;
-      $('#saveDialog').hidden = false;
-      inp.focus(); inp.select();
-    });
     item('#wsExport', () => $('#exportShellBtn').click());
     item('#wsBackup', () => sui.backupProjects());
     item('#wsRestore', () => $('#wsImportFile').click());
     item('#wsHelp', () => { $('#helpDialog').hidden = false; });
     $('#wsImportFile').addEventListener('change', (e) => this.importFile(e));
-    $$('[data-surface]').forEach((b) => b.addEventListener('click', () => { app.setSurface(b.dataset.surface); this.render(); }));
-    $$('[data-env]').forEach((b) => b.addEventListener('click', () => { app.setEnvironment?.(b.dataset.env); this.render(); }));
-    // Theme and Sound (the menu stays open, to try one after another)
-    $$('#wsMenu [data-theme]').forEach((b) => {
+    // (the work surface and the scene view: each leaves the model and the camera where they are)
+    $$('#wsSceneryPanel [data-surface]').forEach((b) => b.addEventListener('click', () => { if (app.state.surface !== b.dataset.surface) app.setSurface(b.dataset.surface); this.render(); }));
+    $$('#wsSceneryPanel [data-env]').forEach((b) => b.addEventListener('click', () => { if (app.environments?.current !== b.dataset.env) app.setEnvironment?.(b.dataset.env); this.render(); }));
+    // Theme and Sound
+    $$('#wsSceneryPanel [data-theme]').forEach((b) => {
       const [sa, sb, sc] = themeSwatch(b.dataset.theme);
       const sw = b.querySelector('.ws-sw');
       sw.style.setProperty('--sw-a', sa); sw.style.setProperty('--sw-b', sb); sw.style.setProperty('--sw-c', sc);
       b.addEventListener('click', () => { if (app.themeKey !== b.dataset.theme) app.setTheme?.(b.dataset.theme); this.render(); });
     });
-    $$('#wsMenu [data-sound]').forEach((b) => b.addEventListener('click', () => { app.setSound?.(b.dataset.sound); this.render(); }));
+    $$('#wsSceneryPanel [data-sound]').forEach((b) => b.addEventListener('click', () => { app.setSound?.(b.dataset.sound); this.render(); }));
     // Net tools (top)
     // Pressed while the model is still moving: the motion hurries to its end
     // and the new action starts from there (no jump to the end pose).
@@ -879,10 +909,18 @@ export class WorkspaceUI {
     $('#wsName').innerHTML = '';
     $('#wsName').append(document.createTextNode(info.name));
     if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; $('#wsName').append(s); }
-    $$('[data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
-    $$('[data-env]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.env === (app.environments ? app.environments.current : 'studio'))));
-    $$('#wsMenu [data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === app.themeKey)));
-    $$('#wsMenu [data-sound]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sound === (app.sound ? app.sound.mode : 'silent'))));
+    $$('#wsSceneryPanel [data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
+    $$('#wsSceneryPanel [data-env]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.env === (app.environments ? app.environments.current : 'studio'))));
+    $$('#wsSceneryPanel [data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === app.themeKey)));
+    $$('#wsSceneryPanel [data-sound]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sound === (app.sound ? app.sound.mode : 'silent'))));
+    // (the surface icons show this theme's mat and table)
+    if (this.scTheme !== app.themeKey && app.theme) {
+      this.scTheme = app.themeKey;
+      const pnl = $('#wsSceneryPanel');
+      pnl.style.setProperty('--sc-mat', app.theme.mat.base);
+      pnl.style.setProperty('--sc-wood', app.theme.table.plain);
+      $('#scThemeCur').textContent = app.theme.label || '';
+    }
     // View mode: the button shows the current one; the menu ticks it
     const pres = app.renderer.xr.isPresenting;
     {

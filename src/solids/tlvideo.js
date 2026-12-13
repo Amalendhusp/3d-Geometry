@@ -482,7 +482,7 @@ const visible = (el) => { if (!el || el.hidden) return false; const r = el.getBo
 function captureBars() {
   const groups = [];
   const seen = new Set();
-  const sels = ['#wsMenuBar', '#wsTop', '#wsGhostBar', '#wsSession', '#wsLeft .glass', '#wsRight .glass', '#wsCorner .glass'];
+  const sels = ['#wsMenuBar', '#wsTop', '#wsGhostBar', '#wsSceneBar', '#wsSession', '#wsLeft .glass', '#wsRight .glass', '#wsCorner .glass'];
   for (const sel of sels) {
     for (const el of document.querySelectorAll(sel)) {
       if (seen.has(el) || !visible(el)) continue;
