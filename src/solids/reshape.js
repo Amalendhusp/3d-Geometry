@@ -121,7 +121,8 @@ W.reshapeStart = function (P, pick, tgt, ptr) {
   if (pick.kind === 'vertex') ids = [idxAt(pick.i)];
   else if (pick.kind === 'edge') ids = [idxAt(pick.i), idxAt((pick.i + 1) % P.verts.length)];
   else ids = F.loop.slice();
-  job.plan = planMove(base, ids);
+  job.folds = this.reshapeFolds !== false;   // "Allow new folds", read as each drag begins
+  job.plan = planMove(base, ids, { folds: job.folds });
   job.d = new THREE.Vector3();
   job.res = null;
   // the faces round what is grabbed (for names)
@@ -190,6 +191,7 @@ W.reshapeWhy = function (job, e) {
     case 'flip': return `${F} would turn inside out`;
     case 'volume': return 'the solid would flatten';
     case 'degenerate': return `${F} would shrink to nothing`;
+    case 'twist': { const names = (e.keys || [e.key]).map((k) => this.reshapeName(job, k)); return `${listText(names)} would twist out of flat (Allow new folds is off)`; }
     case 'bent': return `${F} could not be divided into flat panels`;
     case 'concave': return `${F} could not be divided into convex panels`;
     default: return 'the result would not be a closed solid';
@@ -282,7 +284,7 @@ W.reshapeTo = function (job, target) {
   job.contact = null;
   job.blockKeys = null;
   if (g.problem) {
-    const keys = [g.problem.key, g.problem.other].filter((k) => k != null);
+    const keys = g.problem.keys || [g.problem.key, g.problem.other].filter((k) => k != null);
     job.blockKeys = keys;
     if ((g.problem.code === 'cross' || g.problem.code === 'thin') && g.bad) job.contact = contactOf(g.bad.mesh, g.problem.key, g.problem.other);
   }
@@ -714,6 +716,20 @@ W.setHover = function (hit, ptr) {
   if (pick.kind === 'face') this.reshapeDraw({ kind: 'face', pts: [w[0]], face: [w] });
   else if (pick.kind === 'edge') this.reshapeDraw({ kind: 'edge', pts: [w[pick.i], w[(pick.i + 1) % n]] });
   else this.reshapeDraw({ kind: 'vertex', pts: [w[pick.i]] });
+};
+
+// "Allow new folds" (Edit, on by default): off keeps every panel flat as it
+// is, so a drag that would twist one stops at the last valid position with
+// that panel red. It applies from the next drag; grips, net and Undo are the
+// same either way.
+W.reshapeFolds = true;
+W.foldsApplies = function () { return this.state.tool === 'modify2d' && !this.placing; };
+W.setReshapeFolds = function (on) {
+  this.reshapeFolds = !!on;
+  this.app.toast(on
+    ? 'Allow new folds: on. From the next drag, a face that twists is divided along a diagonal fold.'
+    : 'Allow new folds: off. From the next drag, panels stay flat: a drag that would twist one stops at the last valid position and shows it red.', 5000);
+  this.app.notify?.();
 };
 
 const setModeTool0 = W.setModeTool;

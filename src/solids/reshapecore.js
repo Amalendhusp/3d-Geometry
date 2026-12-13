@@ -95,10 +95,12 @@ export function reshapeMesh(base, pts) {
 
 // ------------------------------------------------------------ the drag
 
-// A drag: which corners move, and the solid as it was.
-export function planMove(base, ids) {
+// A drag: which corners move, and the solid as it was. With folds false
+// (Edit's "Allow new folds" off) every panel must stay flat as it is: a
+// move that would twist one is a problem, so the drag stops before it.
+export function planMove(base, ids, { folds = true } = {}) {
   const n0 = new Map(base.faces.map((f) => [f.key, polyNormal(f.loop.map((k) => base.pts[k]))]));
-  return { base, ids: new Set(ids), n0 };
+  return { base, ids: new Set(ids), n0, folds };
 }
 
 export function pointsAt(plan, d) {
@@ -115,6 +117,10 @@ export function problemOf(plan, r) {
   // walls face back across it; only faces meeting, or too small, stop it)
   for (const f of mesh.faces) {
     if (areaOf(f.loop.map((k) => mesh.pts[k])) < MIN_AREA) return { code: 'degenerate', key: f.key };
+  }
+  if (plan.folds === false && r.folds.length) {
+    const keys = [...new Set(r.folds.map((f) => f.key))];
+    return { code: 'twist', key: keys[0], keys };
   }
   return validate(mesh, { changed, minEdge: MIN_EDGE });
 }

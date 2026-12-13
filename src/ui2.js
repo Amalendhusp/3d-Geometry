@@ -174,6 +174,7 @@ export class WorkspaceUI {
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
     on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
+    on('#wsFolds', () => ws.setReshapeFolds?.(ws.reshapeFolds === false));
     this.initInk();
     this.initJoy();
     on('#wsUndo', () => app.actions.undo());
@@ -735,6 +736,7 @@ export class WorkspaceUI {
     }
     this.renderInk();
     { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
+    { const fb = $('#wsFolds'); const ok = !!ws.foldsApplies?.(); fb.hidden = !ok; const on = ws.reshapeFolds !== false; fb.setAttribute('aria-pressed', String(on)); fb.title = `Allow new folds: ${on ? 'on' : 'off'}. ${on ? 'A face that twists is divided along a diagonal fold.' : 'Panels stay flat; a drag that would twist one stops and shows it red.'} Tap to turn it ${on ? 'off' : 'on'} for the next drag.`; }
     { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
