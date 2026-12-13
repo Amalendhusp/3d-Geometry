@@ -447,9 +447,8 @@ W.reshapeDraw = function (look) {
     const u = b.clone().sub(a).divideScalar(len || 1);
     for (let s = gap * 0.5; s < len; s += dl + gap) dashes.push([a.clone().addScaledVector(u, s), a.clone().addScaledVector(u, Math.min(len, s + dl))]);
   }
-  // (in front of the solid at full strength; where the solid hides them, faint)
+  // (only where they can be seen: no faint copy through the solid)
   inst(dashes, Math.max(L * 0.009, px * 1.7), M.fold, 13);
-  inst(dashes, Math.max(L * 0.009, px * 1.7), M.foldBack, 12);
   if (look.rims && look.rims.length) {
     const rim = [];
     for (const R of look.rims) for (let i = 0; i < R.length; i++) rim.push([R[i], R[(i + 1) % R.length]]);
@@ -469,9 +468,13 @@ W.reshapeOverlay = function (job) {
   if (job.kind === 'face') look.face = mesh.faces.filter((f) => f.key === job.faceKey || String(f.key).startsWith(`${job.faceKey}${SEP}`)).map((f) => f.loop.map((k) => mesh.pts[k]));
   look.folds = job.res ? job.res.folds.map((f) => [mesh.pts[f.a], mesh.pts[f.b], f.mountain]) : [];
   look.contact = job.contact;
-  // on a joined form: the outline where the solids meet, in red, when what
-  // is grabbed lies on it (it stays put) or the join stopped the drag
-  if (job.joinRims && (job.onJoin || (job.problem && job.problem.code === 'join'))) look.rims = job.joinRims;
+  // on a joined form, only when the join stops the drag: the outline of that
+  // join in red (the one under the grabbed feature, if it lies on one)
+  if (job.joinRims && job.problem && job.problem.code === 'join') {
+    look.rims = job.onJoinRims && job.onJoinRims.length ? job.onJoinRims
+      : job.problem.rim != null && job.joinRims[job.problem.rim] ? [job.joinRims[job.problem.rim]] : [];
+  }
+  if (job.showRims) look.rims = job.showRims;
   this.reshapeDraw(look);
 };
 
@@ -620,8 +623,14 @@ W.reshapeCommit = function (job, before) {
 W.reshapeHint = function (job) {
   const feat = this.reshapeFeature(job);
   const cap = `${feat[0].toUpperCase()}${feat.slice(1)}`;
-  if (job.onJoin) { this.reshapeNote(`${cap} ${job.kind === 'face' ? 'has a corner' : job.kind === 'edge' ? 'touches' : 'is'} on the join (outlined in red), where the solids meet: it stays where it is so they stay joined. Drag corners, edges and faces away from the join, or split the solids with Cut & Join first.`); return; }
-  if (job.kind === 'face') this.app.toast(`${cap}: drag it to push it in or pull it out along its normal. Faces round it that twist out of flat fold along a diagonal (dashed blue).`, 6000);
+  if (job.onJoin) {
+    // the join it lies on, in red, until the next press
+    job.showRims = job.onJoinRims;
+    this.reshapeOverlay(job);
+    this.reshapeNote(`${cap} is on the join (red), which stays put: drag something away from it, or split with Cut & Join.`);
+    return;
+  }
+  if (job.kind === 'face') this.app.toast(`${cap}: drag it to push it in or pull it out along its normal. Faces round it that twist out of flat fold along a diagonal (dashed blue while you drag).`, 6000);
   else this.app.toast(`${cap}: drag ${job.kind === 'vertex' ? 'it' : 'it (both ends move together)'} in the plane facing you. Faces that twist out of flat fold along a diagonal (dashed blue); it stops where faces would meet.`, 6000);
 };
 
@@ -681,7 +690,7 @@ T.beginReshape = function (ptr, h) {
   ws.reshapeJob = job;
   ws.reshapeHoverKey = '';
   ws.reshapeOverlay(job);
-  ws.setTag(`${ws.reshapeFeature(job)[0].toUpperCase()}${ws.reshapeFeature(job).slice(1)} · ${job.onJoin ? 'on the join (red): it stays put' : 'drag to move it'}`, null);
+  ws.setTag(`${ws.reshapeFeature(job)[0].toUpperCase()}${ws.reshapeFeature(job).slice(1)} · drag to move it`, null);
   const before = ws.snapshot();
   const vn = ptr.ray.direction.clone().negate();
   const moved = this.dragDetector(ptr, { normal: vn, point: ptr.ray.origin.clone().addScaledVector(ptr.ray.direction, hit.distance), distance: hit.distance });

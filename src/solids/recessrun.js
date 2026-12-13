@@ -104,15 +104,33 @@ export function solidsOf(pcs, hidden) {
   const par = all.faces.map((_, i) => i);
   const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
   for (const list of uses.values()) if (list.length === 2 && list.every((fi) => !hid.has(all.faces[fi].key))) { const x = find(list[0]), y = find(list[1]); if (x !== y) par[x] = y; }
-  // a joining face belongs to the solid whose outside face runs the other way along its edge
+  // a joining face belongs to the solid whose outside face runs the other way
+  // along its edges. Where three solids meet along an edge (an L of cubes),
+  // the outside face running back along that one edge can be another
+  // solid's, lying flat with the joining face: so its edges vote, and a
+  // face that bends away from it (a true neighbour) counts double.
+  const nrmOf = (fi) => {
+    const P = all.faces[fi].loop.map((k) => all.pts[k]);
+    const n = new THREE.Vector3();
+    for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; n.x += (p.y - q.y) * (p.z + q.z); n.y += (p.z - q.z) * (p.x + q.x); n.z += (p.x - q.x) * (p.y + q.y); }
+    return n.normalize();
+  };
+  const joining = [];
   all.faces.forEach((f, fi) => {
     if (!hid.has(f.key)) return;
-    const L = f.loop;
+    const L = f.loop, n = nrmOf(fi);
+    const votes = new Map();
     for (let j = 0; j < L.length; j++) {
       const back = (dir.get(`${L[(j + 1) % L.length]}>${L[j]}`) || []).filter((g) => !hid.has(all.faces[g].key));
-      if (back.length === 1) { par[find(fi)] = find(back[0]); return; }
+      if (back.length !== 1) continue;
+      const w = Math.abs(nrmOf(back[0]).dot(n)) > 1 - 1e-9 ? 1 : 2;
+      votes.set(back[0], (votes.get(back[0]) || 0) + w);
     }
+    let best = null, bw = 0;
+    for (const [g, w] of votes) { const r = find(g); const tot = [...votes].filter(([h]) => find(h) === r).reduce((a, [, x]) => a + x, 0); if (tot > bw) { bw = tot; best = g; } }
+    if (best != null) joining.push([fi, best]);
   });
+  for (const [fi, g] of joining) par[find(fi)] = find(g);
   const groups = new Map();
   all.faces.forEach((f, fi) => { const r = find(fi); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(fi); });
   return [...groups.values()].map((list) => {
@@ -408,14 +426,14 @@ const hint0 = W.recessHint;
 W.recessHint = function (job) {
   if (!job || !job.run || job.error) return hint0.call(this, job);
   if (job.run.corner) {
-    this.app.toast(`This corner: push it in to slice it off with equal setbacks along the exterior edges that meet here (dashed, each followed on to its far end${job.run.joined ? ', across the join' : ''}).${job.run.joined ? ' Past a join it cuts each solid it reaches with the same plane, so the faces where they are joined still match.' : ''}`, 6000);
+    this.app.toast(`This corner: push it in to slice it off with equal setbacks along the exterior edges that meet here (${this.recessGuides ? 'dashed, ' : ''}each followed on to its far end${job.run.joined ? ', across the join' : ''}).${job.run.joined ? ' Past a join it cuts each solid it reaches with the same plane, so the faces where they are joined still match.' : ''}`, 6000);
     return;
   }
   if (!job.run.joined) {
-    this.app.toast(`${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}, outlined end to end: push it in to bevel the whole straight edge in one cut, with equal setbacks along the dashed edges.`, 6000);
+    this.app.toast(`${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}, outlined end to end: push it in to bevel the whole straight edge in one cut, with equal setbacks along the edges leaving it${this.recessGuides ? ' (dashed)' : ''}.`, 6000);
     return;
   }
-  this.app.toast(`${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}, outlined end to end: push it in to chamfer the whole run in one cut, with equal setbacks along the dashed edges. The faces where the solids are joined are cut alike, so they stay joined.`, 6000);
+  this.app.toast(`${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}, outlined end to end: push it in to chamfer the whole run in one cut, with equal setbacks along the edges leaving it${this.recessGuides ? ' (dashed)' : ''}. The faces where the solids are joined are cut alike, so they stay joined.`, 6000);
 };
 
 // Hover (mouse) on an edge of a joined form: the whole straight run.

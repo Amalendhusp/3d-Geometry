@@ -76,12 +76,12 @@ export function joinCheck(joins, minEdge = MIN_EDGE, { units = true } = {}) {
     mesh.faces.forEach((f, fi) => { const L = f.loop; for (let i = 0; i < L.length; i++) dir.set(`${L[i]}>${L[(i + 1) % L.length]}`, fi); });
     const rims = [];
     const rimEdges = new Set();
-    for (const j of joins) {
+    for (const [rim, j] of joins.entries()) {
       const idx = j.pts.map(at);
-      if (idx.some((k) => k < 0)) return { code: 'join', kind: 'moved', key: null };
+      if (idx.some((k) => k < 0)) return { code: 'join', kind: 'moved', key: null, rim };
       for (let i = 0; i < idx.length; i++) {
         const a = idx[i], b = idx[(i + 1) % idx.length];
-        if (!dir.has(`${a}>${b}`) || !dir.has(`${b}>${a}`)) return { code: 'join', kind: 'moved', key: null };
+        if (!dir.has(`${a}>${b}`) || !dir.has(`${b}>${a}`)) return { code: 'join', kind: 'moved', key: null, rim };
         rimEdges.add(ekey(a, b));
       }
       rims.push(idx);
@@ -145,11 +145,13 @@ W.reshapeStart = function (P, pick, tgt, ptr) {
   const job = reshapeStart0.call(this, P, pick, tgt, ptr);
   attach(this, job, tgt, job.base);
   // what is grabbed lies on a join (a corner, an end of an edge, a corner of
-  // a face): it cannot move, and the join shows in red from the press on
+  // a face): it cannot move. Nothing shows at the press; a drag (or a tap)
+  // outlines that join in red.
   if (job.joinCheck) {
-    const rim = tgt.joins.flatMap((j) => j.pts);
     job.joinRims = tgt.joins.map((j) => j.pts);
-    job.onJoin = [...job.plan.ids].some((k) => rim.some((r) => r.distanceTo(job.base.pts[k]) < 1e-6));
+    const on = (pts) => [...job.plan.ids].some((k) => pts.some((r) => r.distanceTo(job.base.pts[k]) < 1e-6));
+    job.onJoinRims = job.joinRims.filter(on);
+    job.onJoin = job.onJoinRims.length > 0;
   }
   return job;
 };
@@ -157,6 +159,7 @@ const recessStart0 = W.recessStart;
 W.recessStart = function (P, pick, tgt, ptr, hit) {
   const job = recessStart0.call(this, P, pick, tgt, ptr, hit);
   attach(this, job, tgt, job.mesh);
+  if (job.joinCheck) job.joinRims = tgt.joins.map((j) => j.pts);
   return job;
 };
 
