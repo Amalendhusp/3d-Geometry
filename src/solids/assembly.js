@@ -144,6 +144,13 @@ const reshapeStart0 = W.reshapeStart;
 W.reshapeStart = function (P, pick, tgt, ptr) {
   const job = reshapeStart0.call(this, P, pick, tgt, ptr);
   attach(this, job, tgt, job.base);
+  // what is grabbed lies on a join (a corner, an end of an edge, a corner of
+  // a face): it cannot move, and the join shows in red from the press on
+  if (job.joinCheck) {
+    const rim = tgt.joins.flatMap((j) => j.pts);
+    job.joinRims = tgt.joins.map((j) => j.pts);
+    job.onJoin = [...job.plan.ids].some((k) => rim.some((r) => r.distanceTo(job.base.pts[k]) < 1e-6));
+  }
   return job;
 };
 const recessStart0 = W.recessStart;

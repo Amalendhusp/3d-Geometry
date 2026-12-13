@@ -36,6 +36,25 @@ const listText = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', 
 let lastType = 'mouse';
 if (typeof document !== 'undefined') document.addEventListener('pointerdown', (e) => { lastType = e.pointerType || 'mouse'; }, true);
 
+// A press counts as a drag only once the pointer has moved this far on the
+// screen: about 10 px for a finger (a fingertip wobbles as it lands and
+// lifts), 4 px for a mouse. The tools' own test (a few mm on the model)
+// comes on top of it: on a small model on a phone a few mm are only a few
+// pixels, and a tap meant to switch an edge became a tiny move.
+W.pressSlop = function (ptr) {
+  const lim = lastType === 'touch' || lastType === 'pen' ? 10 : 4;
+  const el = this.app.renderer && this.app.renderer.domElement;
+  const at = (p) => {
+    if (!p || !p.ray || !el) return null;
+    const v = p.ray.origin.clone().addScaledVector(p.ray.direction, 1).project(this.app.camera);
+    const r = el.getBoundingClientRect();
+    return { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height };
+  };
+  const a = ptr && ptr.kind === 'screen' ? at(ptr) : null;
+  if (!a) return () => true;
+  return (p) => { const b = at(p); return !b || Math.hypot(b.x - a.x, b.y - a.y) > lim; };
+};
+
 // Edit style (this experiment), chosen with the switch at the bottom while
 // Edit is on: 'folds' (Edit with folds, the default) grabs corners, edges and
 // faces of a closed solid here; 'earlier' (Earlier Edit) leaves every press,
@@ -58,7 +77,9 @@ W.reshapePick = function (ptr, P) {
   let Lpx = Infinity;
   for (let i = 0; i < n; i++) Lpx = Math.min(Lpx, Math.hypot(S[i].x - S[(i + 1) % n].x, S[i].y - S[(i + 1) % n].y));
   const touch = lastType === 'touch' || lastType === 'pen';
-  const rv = THREE.MathUtils.clamp(0.26 * Lpx, 8, touch ? 24 : 16), re = THREE.MathUtils.clamp(0.17 * Lpx, 6, touch ? 16 : 11);
+  // (a fingertip reaches as far as in Earlier Edit: up to 28 px to a corner,
+  // 20 px to an edge; a mouse, 16 and 12 px)
+  const rv = THREE.MathUtils.clamp(0.26 * Lpx, 8, touch ? 28 : 16), re = THREE.MathUtils.clamp(0.17 * Lpx, 6, touch ? 20 : 12);
   const segDist = (p, a, b) => {
     const abx = b.x - a.x, aby = b.y - a.y, l2 = abx * abx + aby * aby;
     const t = l2 < 1e-9 ? 0 : THREE.MathUtils.clamp(((p.x - a.x) * abx + (p.y - a.y) * aby) / l2, 0, 1);
@@ -426,6 +447,11 @@ W.reshapeDraw = function (look) {
   // (in front of the solid at full strength; where the solid hides them, faint)
   inst(dashes, Math.max(L * 0.009, px * 1.7), M.fold, 13);
   inst(dashes, Math.max(L * 0.009, px * 1.7), M.foldBack, 12);
+  if (look.rims && look.rims.length) {
+    const rim = [];
+    for (const R of look.rims) for (let i = 0; i < R.length; i++) rim.push([R[i], R[(i + 1) % R.length]]);
+    inst(rim, Math.max(L * 0.012, px * 2.2), M.red, 15);
+  }
   if (look.contact && look.contact.length) {
     if (look.contact.length >= 2) inst([look.contact], Math.max(L * 0.016, px * 2.6), M.red, 15);
     for (const p of look.contact) dot(p, Math.max(L * 0.03, px * 4.5), M.red, 'reshape-contact');
@@ -440,6 +466,9 @@ W.reshapeOverlay = function (job) {
   if (job.kind === 'face') look.face = mesh.faces.filter((f) => f.key === job.faceKey || String(f.key).startsWith(`${job.faceKey}${SEP}`)).map((f) => f.loop.map((k) => mesh.pts[k]));
   look.folds = job.res ? job.res.folds.map((f) => [mesh.pts[f.a], mesh.pts[f.b], f.mountain]) : [];
   look.contact = job.contact;
+  // on a joined form: the outline where the solids meet, in red, when what
+  // is grabbed lies on it (it stays put) or the join stopped the drag
+  if (job.joinRims && (job.onJoin || (job.problem && job.problem.code === 'join'))) look.rims = job.joinRims;
   this.reshapeDraw(look);
 };
 
@@ -588,6 +617,7 @@ W.reshapeCommit = function (job, before) {
 W.reshapeHint = function (job) {
   const feat = this.reshapeFeature(job);
   const cap = `${feat[0].toUpperCase()}${feat.slice(1)}`;
+  if (job.onJoin) { this.reshapeNote(`${cap} ${job.kind === 'face' ? 'has a corner' : job.kind === 'edge' ? 'touches' : 'is'} on the join (outlined in red), where the solids meet: it stays where it is so they stay joined. Drag corners, edges and faces away from the join, or split the solids with Cut & Join first.`); return; }
   if (job.kind === 'face') this.app.toast(`${cap}: drag it to push it in or pull it out along its normal. Faces round it that twist out of flat fold along a diagonal (dashed blue).`, 6000);
   else this.app.toast(`${cap}: drag ${job.kind === 'vertex' ? 'it' : 'it (both ends move together)'} in the plane facing you. Faces that twist out of flat fold along a diagonal (dashed blue); it stops where faces would meet.`, 6000);
 };
@@ -648,15 +678,16 @@ T.beginReshape = function (ptr, h) {
   ws.reshapeJob = job;
   ws.reshapeHoverKey = '';
   ws.reshapeOverlay(job);
-  ws.setTag(`${ws.reshapeFeature(job)[0].toUpperCase()}${ws.reshapeFeature(job).slice(1)} · drag to move it`, null);
+  ws.setTag(`${ws.reshapeFeature(job)[0].toUpperCase()}${ws.reshapeFeature(job).slice(1)} · ${job.onJoin ? 'on the join (red): it stays put' : 'drag to move it'}`, null);
   const before = ws.snapshot();
   const vn = ptr.ray.direction.clone().negate();
   const moved = this.dragDetector(ptr, { normal: vn, point: ptr.ray.origin.clone().addScaledVector(ptr.ray.direction, hit.distance), distance: hit.distance });
+  const slop = ws.pressSlop(ptr);
   let started = false;
   const finish = () => { ws.hideTag(); ws.reshapeOverlay(null); ws.reshapeJob = null; ws.blockPanels = null; };
   return {
     move: (p) => {
-      if (!started && !moved(p)) return;
+      if (!started && !(slop(p) && moved(p))) return;
       if (!started) { started = true; ws.stopAnim?.(); ws.app.clearToast?.(); }
       const d = ws.reshapeTarget(job, p);
       if (!d) return;
@@ -682,6 +713,19 @@ T.beginReshape = function (ptr, h) {
     },
     cancel: () => { const s = started; finish(); if (s) ws.restoreSnapshot(before); else ws.refreshStyles(); },
   };
+};
+
+// Earlier Edit: the same allowance before a corner or an edge moves (a
+// wobbly tap on an edge switches hinge and cut instead of moving it 1 mm).
+const beginModify0 = T.beginModify;
+T.beginModify = function (ptr, hit, picked = null) {
+  const g = beginModify0.call(this, ptr, hit, picked);
+  if (!g || !ptr || ptr.kind !== 'screen' || typeof g.move !== 'function') return g;
+  const slop = this.ws.pressSlop(ptr);
+  let past = false;
+  const move0 = g.move;
+  g.move = (p) => { if (!past && !(past = slop(p))) return undefined; return move0(p); };
+  return g;
 };
 
 // Which Edit took the last press, and why Edit with folds let it go:

@@ -548,10 +548,11 @@ T.beginRecess = function (ptr, hit) {
   ws.recessOverlay(job);
   const before = ws.snapshot();
   const moved = this.dragDetector(ptr, hit);
+  const slop = ws.pressSlop ? ws.pressSlop(ptr) : null;   // (reshape.js: a finger's wobble is not a drag)
   let started = false;
   return {
     move: (p) => {
-      if (!started && !moved(p)) return;
+      if (!started && !((slop ? slop(p) : true) && moved(p))) return;
       if (!started) { started = true; ws.stopAnim?.(); ws.app.clearToast?.(); }
       const t = ws.recessParam(job, p);
       if (t == null) return;

@@ -3189,7 +3189,7 @@ T.beginModify = function (ptr, hit, picked = null) {
       const fm = res && res.reason ? /face P(\d+)/.exec(res.reason) : null;
       if (fm) ws.flashPanel(ws.shell.panels.find((q) => q.no === Number(fm[1])));
       const folEnd = res && res.followed ? ` ${res.followed} neighbouring corner${res.followed === 1 ? '' : 's'} followed to keep faces flat.` : '';
-      ws.app.toast(res && res.reason ? `${none ? `This ${what} cannot move that way` : 'Stopped at the last valid position'}: ${res.reason}${fm ? ' (outlined)' : ''}.${what === 'edge' ? ' An edge moves along its face, making it deeper or narrower; faces stay flat.' : ''}` : `Reshaped: ${what} moved ${ws.modifyText(job).replace(/^\S+ \+/, '').replace(' · ', ', neighbouring edges now ')}. Faces stay flat; joined edges keep matching lengths.${folEnd}`, 5000);
+      ws.app.toast(res && res.reason ? `${none ? `This ${what} cannot move that way` : 'Stopped at the last valid position'}: ${res.reason}${fm ? ' (outlined)' : ''}.${what === 'edge' ? ' An edge moves along its face, making it deeper or narrower; faces stay flat.' : ''}${/unless neighbouring corners followed/.test(res.reason) ? ' Earlier Edit keeps every other corner in place, so on a closed solid a corner cannot move on its own: turn on the leaf at the left (Edit with folds) to move it and let the faces round it fold.' : ''}` : `Reshaped: ${what} moved ${ws.modifyText(job).replace(/^\S+ \+/, '').replace(' · ', ', neighbouring edges now ')}. Faces stay flat; joined edges keep matching lengths.${folEnd}`, 5000);
       ws.app.notify?.();
     },
     cancel: () => { clear(); if (job) ws.restoreSnapshot(before); else ws.refreshStyles(); },
