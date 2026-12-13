@@ -32,6 +32,25 @@ export function briefOf(msg) {
   return `${first.slice(0, cut).replace(/[,;:—\s]+$/, '')}…`;
 }
 
+// Brush's sample on its round control, on a 42-unit disc where 1 unit is
+// 1 px: the brush's width (0.5 mm draws 2 px, 20 mm 40 px) and a tapered
+// stroke (a gentle S) at that width. (Timelapse draws the same.)
+export function brushSampleShape(mm) {
+  const px = 2 + (Math.min(20, Math.max(0.5, mm)) - 0.5) / 19.5 * 38;
+  const w = Math.min(20, Math.max(1.6, px));
+  const P = [[6, 28], [15, 8], [26, 36], [36, 14]];
+  const at = (t) => { const u = 1 - t; const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1].map((j) => k.reduce((s, c, i) => s + c * P[i][j], 0)); };
+  const L = [], R = [], N = 28;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, p = at(t), q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01));
+    let dx = q[0] - o[0], dy = q[1] - o[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const h = (w / 2) * (0.22 + 0.78 * Math.sin(Math.PI * t) ** 0.7);   // tapered at both ends
+    L.push(`${(p[0] - dy * h).toFixed(2)} ${(p[1] + dx * h).toFixed(2)}`);
+    R.push(`${(p[0] + dy * h).toFixed(2)} ${(p[1] - dx * h).toFixed(2)}`);
+  }
+  return { px, d: `M${L.join('L')}L${R.reverse().join('L')}Z` };
+}
+
 // Whether a message needs the person's attention now (it shows over the
 // canvas as well as in Info): something refused or not possible, a question,
 // or the step to take next. Routine news ("Cube added.", "Undone.") does not.
@@ -256,7 +275,7 @@ export class WorkspaceUI {
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      if (drag.moved) dragEnd = performance.now();
+      if (drag.moved) dragEnd = this.inkDragEnd = performance.now();
       if (drag.brush && drag.moved) { this.note?.(`Brush size: ${ws.brushMM().toFixed(1)} mm across.`); setTimeout(() => this.showInkSize(false), 900); }
       box.classList.remove('sizing');
       drag = null;
@@ -604,23 +623,12 @@ export class WorkspaceUI {
   // and a circle as wide as the brush (while its size is dragged), on a
   // 42-unit paper disc where 1 unit is 1 px: 0.5 mm draws 2 px, 20 mm 40 px.
   renderBrushSample(box, mm) {
-    const px = 2 + (Math.min(20, Math.max(0.5, mm)) - 0.5) / 19.5 * 38;
+    const { px, d } = brushSampleShape(mm);
     const key = px.toFixed(2);
     if (box.dataset.sample === key) return;
     box.dataset.sample = key;
     box.querySelector('.ink-size').setAttribute('r', (px / 2).toFixed(2));
-    const w = Math.min(20, Math.max(1.6, px));
-    const P = [[6, 28], [15, 8], [26, 36], [36, 14]];   // a gentle S, left to right
-    const at = (t) => { const u = 1 - t; const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1].map((j) => k.reduce((s, c, i) => s + c * P[i][j], 0)); };
-    const L = [], R = [], N = 28;
-    for (let i = 0; i <= N; i++) {
-      const t = i / N, p = at(t), q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01));
-      let dx = q[0] - o[0], dy = q[1] - o[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-      const h = (w / 2) * (0.22 + 0.78 * Math.sin(Math.PI * t) ** 0.7);   // tapered at both ends
-      L.push(`${(p[0] - dy * h).toFixed(2)} ${(p[1] + dx * h).toFixed(2)}`);
-      R.push(`${(p[0] + dy * h).toFixed(2)} ${(p[1] - dx * h).toFixed(2)}`);
-    }
-    box.querySelector('.ink-stroke').setAttribute('d', `M${L.join('L')}L${R.reverse().join('L')}Z`);
+    box.querySelector('.ink-stroke').setAttribute('d', d);
   }
 
   renderInk() {

@@ -41,12 +41,15 @@ const useKey = (p, i) => `${p.id}#${i}`;
   const order = ['modify', 'recess', 'fold', 'remove', 'move', 'cut', 'mirror', 'rotate', 'preview'];
   tools.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const rot = by('rotate');
-  if (rot) { rot.group = 0; rot.hidden = true; }   // Move's swirl, not a button of its own
+  // Move's swirl, not a button of its own: choosing Move starts here, so its
+  // notes speak as Move
+  if (rot) { rot.group = 0; rot.hidden = true; rot.name = 'Move'; }
   const set = (k, tip) => { const t = by(k); if (t) t.tip = tip; };
   set('modify', 'Drag a corner or an edge. The leaf at the left switches the style: off is Earlier Edit (corners and edges of flat panels; a tap on an edge switches hinge and cut), on is Edit with folds (grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again)');
   set('fold', 'Tap a panel to fold it toward 3D (the tortoise at the left on, its shell raised) or unfold it toward flat (off). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
   set('remove', 'Tap what to delete: it turns green; tap it again to delete it. With the pentagon at the left on, a tap selects one face of a 3D model and the second tap takes it away, leaving an opening');
-  set('move', 'Move starts with the swirl at the left on: a drag turns the object, and a drag up or down on the swirl raises or lowers it. Turn the swirl off to slide the object along the table');
+  set('rotate', 'the swirl at the left is on: drag an object to turn it in any direction, and drag the swirl up or down to raise or lower it. Tap the swirl to slide the object along the table instead');
+  set('move', 'the swirl at the left is off: drag an object to slide it along the table; near a matching free edge of another piece it snaps on and joins. Tap the swirl to turn and lift it again');
 }
 
 // Which round control shows at the left now: 'edit', 'fold', 'delete',
