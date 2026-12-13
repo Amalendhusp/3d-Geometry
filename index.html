@@ -128,7 +128,7 @@
   @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
   @media (prefers-reduced-motion: reduce) { #bootScreen .boot-bar i { animation: none; width: 100%; opacity: 0.6; } #bootScreen { transition: none; } }
   /* The workspace's own bars belong to the workspace only. */
-  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors) { display: none !important; }
+  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors, #wsPlaceOpts, #wsInkSize) { display: none !important; }
   body {
     background: var(--scene);
     color: var(--washi);
@@ -429,7 +429,7 @@
   /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
      icons with a faint shadow so they read over the bright table and the darker scenery alike;
      the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar, #pvAltBtn).glass {
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
@@ -439,7 +439,7 @@
   @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
   body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
   }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
@@ -737,6 +737,24 @@
   .ws-pop li button { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; min-height: 36px; padding: 6px 8px; background: rgba(255, 255, 255, 0.06); line-height: 1.3; }
   .ws-hint { position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 66px); max-width: min(560px, calc(100vw - 2 * var(--gap))); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; background: var(--glass-strong); color: var(--washi); border: 1px solid var(--glass-edge); }
   /* While adding: what is being added, Attach or Loose, the proposal in words, a confirmation when a seam must open, and Done. */
+  /* the simplified toolset: round control, brush size, undo row, adding choices */
+  body.ws .ws-mode { position: relative; font-size: 12px; font-weight: 700; letter-spacing: -0.02em; }
+  body.ws .ws-mode .ws-mode-n:empty { display: none; }
+  body.ws .ws-mode > * { pointer-events: none; }
+  body.ws .ws-mode.counts .i { display: none; }
+  body.ws #wsMode.glass[aria-pressed="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  body.ws #wsMode.glass[aria-pressed="true"] .i { filter: none; }
+  body.ws .ws-mode.lifting { touch-action: none; box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.55); }
+  body.ws .ws-mode.swirl { touch-action: none; }
+  .ws-undorow { position: fixed; z-index: 7; left: var(--gap); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); flex-direction: row !important; }
+  .ws-inksize { position: fixed; z-index: 9; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; color: var(--washi); pointer-events: none; }
+  .ws-inksize[hidden] { display: none; }
+  .ws-inksize .ink-dot { display: inline-block; border-radius: 50%; background: var(--ink-col, #202026); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7); }
+  .ws-placeopts { position: fixed; z-index: 9; display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .ws-placeopts[hidden] { display: none; }
+  .ws-placeopts button { min-height: 40px; min-width: 40px; padding: 0 10px; font-size: 13px; }
+  .ws-placeopts .pb-ok { background: var(--saffron); color: var(--ink); font-weight: 700; }
+  body.ws #wsPlaceBar { display: none !important; }
   .ws-placebar { position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; }
   .ws-placebar[hidden] { display: none; }
   .ws-placebar .pb-msg { font-size: 13px; line-height: 1.3; color: var(--washi); padding: 2px 4px; min-height: 17px; }
@@ -914,9 +932,14 @@
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/><path d="m8 9.5 3.5 2.5L8 14.5Z"/></symbol>
   <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></symbol>
   <symbol id="t-modify" viewBox="0 0 24 24"><path d="M4 18 10 6l8 4-6 10Z"/><circle cx="18" cy="10" r="2.2"/></symbol>
-  <symbol id="t-recess" viewBox="0 0 24 24"><path d="M12 2.5 21 7.5v9L12 21.5 3 16.5v-9Z M3 7.5 9 10.83M21 7.5 15 10.83M12 15.7v5.8 M9 10.83h6L12 15.7Z"/></symbol>
+  <symbol id="t-recess" viewBox="0 0 24 24"><path d="M12 3 21.5 19.5H2.5Z"/><path d="M12 9.6 15.9 16.4H8.1Z"/><path d="M12 3v6.6M21.5 19.5l-5.6-3.1M2.5 19.5l5.6-3.1"/></symbol>
+  <symbol id="t-leaf" viewBox="0 0 24 24"><path d="M12 2.8 20.6 9.1 17.3 19.2H6.7L3.4 9.1Z"/><path d="M12 22V5.6M12 15.6 7.6 12M12 15.6l4.4-3.6M12 10.6 8.8 7.9M12 10.6l3.2-2.7"/></symbol>
+  <symbol id="t-foldcube" viewBox="0 0 24 24"><path d="M10 4.5 16 8v7.5L10 19l-6-3.5V8Z"/><path d="M4 8l6 3.5L16 8M10 11.5V19"/><path d="M16 8l5-2v7.6l-5 1.9"/></symbol>
+  <symbol id="t-swirl" viewBox="0 0 24 24"><path d="M12 12a1.6 1.6 0 0 1 3.2 0 3.2 3.2 0 0 1-6.4 0 4.8 4.8 0 0 1 9.6 0 6.4 6.4 0 0 1-12.8 0"/></symbol>
+  <symbol id="a-petal" viewBox="0 0 24 24"><path d="M12 21.5C5.5 16 5.8 8 12 2.5 18.2 8 18.5 16 12 21.5Z"/><path d="M12 21.5V8"/></symbol>
+  <symbol id="a-flower" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.3"/><g><ellipse cx="12" cy="6" rx="2.5" ry="3.6"/><ellipse cx="12" cy="6" rx="2.5" ry="3.6" transform="rotate(72 12 12)"/><ellipse cx="12" cy="6" rx="2.5" ry="3.6" transform="rotate(144 12 12)"/><ellipse cx="12" cy="6" rx="2.5" ry="3.6" transform="rotate(216 12 12)"/><ellipse cx="12" cy="6" rx="2.5" ry="3.6" transform="rotate(288 12 12)"/></g></symbol>
   <symbol id="t-remove" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></symbol>
-  <symbol id="t-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></symbol>
+  <symbol id="t-move" viewBox="0 0 24 24"><path d="M12 2.5v6M12 15.5v6M2.5 12h6M15.5 12h6M12 2.5 10 4.5M12 2.5l2 2M12 21.5l-2-2M12 21.5l2-2M2.5 12l2-2M2.5 12l2 2M21.5 12l-2-2M21.5 12l-2 2"/><path d="M14.9 9.6a3.6 3.6 0 1 0 .5 3.3"/><path d="M15.6 7.9v1.9h-1.9"/></symbol>
   <symbol id="t-rotate" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M17.5 3v4.2h-4.2"/></symbol>
   <symbol id="t-fold" viewBox="0 0 24 24"><path d="M3 19h9l-5-9H3Z"/><path d="M12 19 19 7h-5l-7 3"/></symbol>
   <symbol id="t-cut" viewBox="0 0 24 24"><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/><path d="M8.3 15.7 18 4M15.7 15.7 6 4"/></symbol>
@@ -1007,7 +1030,7 @@
 <div class="glass ws-menu pop" id="wsMenu" role="menu" hidden>
   <button role="menuitem" id="wsNew"><svg class="i"><use href="#i-new"/></svg>New</button>
   <button role="menuitem" id="wsOpen"><svg class="i"><use href="#i-open"/></svg>Open…</button>
-  <button role="menuitem" id="wsRecessSamples" hidden title="A new workspace with solids to try Recess on: a truncated cube and a bevelled cube (built from coordinates, as an imported file), a box with a pocket and a cube"><svg class="i"><use href="#t-recess"/></svg>Recess samples</button>
+  <div id="wsPresets" hidden><div class="ws-mlabel">Presets · test scenes</div></div>
   <button role="menuitem" id="wsSave"><svg class="i"><use href="#i-save"/></svg>Save</button>
   <button role="menuitem" id="wsSaveAs"><svg class="i"><use href="#i-save"/></svg>Save As…</button>
   <button role="menuitem" id="wsExport"><svg class="i"><use href="#i-export"/></svg>Export…</button>
@@ -1028,10 +1051,8 @@
 </div>
 
 <div class="glass ws-top" id="wsTop" role="toolbar" aria-label="Net">
-  <button type="button" id="wsUnfold" title="Unfold: lay every object flat as its 2D net"><svg class="i"><use href="#a-unfold"/></svg><span class="ws-act-tag" aria-hidden="true">2D</span><span class="lbl">Unfold</span></button>
-  <button type="button" id="wsRefold" title="Refold: fold every net that can close into its 3D solid"><svg class="i"><use href="#a-refold"/></svg><span class="ws-act-tag" aria-hidden="true">3D</span><span class="lbl">Refold</span></button>
-  <button type="button" id="wsArrange" title="Arrange: lay the net out in order on the surface, for printing or SVG"><svg class="i"><use href="#a-arrange"/></svg><span class="lbl">Arrange</span></button>
-  <button type="button" id="wsAlternate" title="Alternate: switch the net to another valid arrangement"><svg class="i"><use href="#a-alt"/></svg><span class="lbl">Alternate</span></button>
+  <button type="button" id="wsUnfold" title="2D: lay every object flat as its net, with loose pieces spaced apart. Then the round control at the left steps through the layouts of the selected net"><svg class="i"><use href="#a-petal"/></svg><span class="ws-act-tag" aria-hidden="true">2D</span><span class="lbl">Unfold</span></button>
+  <button type="button" id="wsRefold" title="3D: fold every net that can close into its solid"><svg class="i"><use href="#a-flower"/></svg><span class="ws-act-tag" aria-hidden="true">3D</span><span class="lbl">Refold</span></button>
 </div>
 
 <div class="ws-topright" id="wsTopRight">
@@ -1065,24 +1086,19 @@
   </div>
   <div class="glass ws-lift ws-ink" id="wsInk" hidden role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="wsInkPop" aria-label="Colour" title="Colour: tap to choose the colour; drag up or down to change the opacity of the next stroke or fill"><span class="ink-disc" aria-hidden="true"></span><input type="color" id="wsInkPick" class="ink-pick" value="#202026" hidden tabindex="-1" aria-hidden="true"></div>
   <div class="glass ws-lift ws-joy" id="wsJoy" hidden role="application" tabindex="0" aria-roledescription="joystick" aria-label="Lift and slide" title="Lift and slide (Move, Rotate, Cut &amp; Join): drag the cap up to lift the selected object, down to lower it, sideways to slide it across the table. A small push is a fine adjustment; release to stop. In Cut &amp; Join, a green copy shows where it can join: let go, then tap it. (Arrow keys too.)"><span class="joy-ring" aria-hidden="true"><span class="joy-tick up"></span><span class="joy-tick down"></span><span class="joy-tick left"></span><span class="joy-tick right"></span></span><span class="joy-cap" aria-hidden="true"></span></div>
-  <button type="button" class="glass ws-lift" id="wsMulti" aria-pressed="false" hidden title="Select several: tap corners and edges to add them, then drag one to move them all"><span aria-hidden="true">⊕</span><span class="sr">Select several</span></button>
-  <div class="glass ws-col">
-    <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
-    <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
-  </div>
+  <button type="button" class="glass ws-lift ws-mode" id="wsMode" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#t-leaf"/></svg><span class="ws-mode-n" aria-hidden="true"></span><span class="sr" id="wsModeName">Switch</span></button>
 </aside>
+<div class="glass ws-col ws-undorow" id="wsUndoRow">
+  <button type="button" id="wsUndo" title="Undo (Ctrl+Z)"><svg class="i"><use href="#i-undo"/></svg><span class="sr">Undo</span></button>
+  <button type="button" id="wsRedo" title="Redo (Ctrl+Shift+Z)"><svg class="i"><use href="#i-redo"/></svg><span class="sr">Redo</span></button>
+</div>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
 <div class="glass ws-inkpop pop" id="wsInkPop" hidden role="dialog" aria-label="Colour"></div>
-<div class="glass pv-alt mirror-bar fold-bar" id="foldBar" hidden role="group" aria-label="Fold">
-  <span id="foldText" class="pv-alt-label">Fold</span>
-  <span id="foldChoices" class="fold-choices"></span>
-  <button type="button" id="foldReverse" title="Fold this hinge the other way (one Undo step)">⇅ Reverse</button>
-  <button type="button" id="foldGo" class="pv-alt-use" hidden title="Open the red seams and make the fold (one Undo step)">Open seams &amp; fold</button>
-  <button type="button" id="foldCancel" aria-label="Release the hinge" title="Release the hinge, or leave it as it is">✕</button>
-</div>
-<div class="glass pv-alt mirror-bar edit-style" id="editStyleBar" hidden role="group" aria-label="Edit style">
-  <button type="button" data-style="earlier" aria-pressed="false" title="The original Edit: tap an edge to switch hinge and cut; drag a corner to change its angle or an edge to make a face deeper or narrower; panels stay flat">Earlier Edit</button>
-  <button type="button" data-style="folds" aria-pressed="true" title="Grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again">Edit with folds</button>
+<div class="glass ws-inksize" id="wsInkSize" hidden aria-live="polite"><span class="ink-dot" aria-hidden="true"></span><span class="ink-mm"></span></div>
+<div class="glass ws-placeopts" id="wsPlaceOpts" hidden role="group" aria-label="Adding">
+  <span class="ws-seg" id="wsPlaceMode2" role="group" aria-label="Where a new shape goes"><button type="button" data-place-mode="attach" aria-pressed="true" title="Attach: a new shape goes on the edge you press near">Attach</button><button type="button" data-place-mode="loose" aria-pressed="false" title="Loose: a tap on the table places a shape on its own">Loose</button></span>
+  <button type="button" id="wsPlaceOk2" class="pb-ok" hidden title="Open the seam and add the shape">✓ Add</button>
+  <button type="button" id="wsPlaceNo2" hidden title="Keep the seam closed: nothing is added">✕</button>
 </div>
 <button type="button" class="glass pv-alt pv-alt-btn" id="pvAltBtn" hidden title="Browse other nets of this object in the preview">Alternate</button>
 <div class="glass pv-alt" id="pvAltBar" hidden role="group" aria-label="Browse other nets in the preview">
@@ -1095,7 +1111,7 @@
 
 <aside class="ws-right" id="wsRight" aria-label="Tools">
   <div class="glass ws-col" id="wsTools" role="toolbar" aria-label="Edit, Recess, Fold and Delete"></div>
-  <div class="glass ws-col" id="wsTools2" role="toolbar" aria-label="Move, Rotate, Cut &amp; Join and Mirror"></div>
+  <div class="glass ws-col" id="wsTools2" role="toolbar" aria-label="Move, Cut &amp; Join and Mirror"></div>
 </aside>
 <aside class="ws-corner" id="wsCorner" aria-label="Info">
   <div class="glass ws-col">

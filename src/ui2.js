@@ -3,6 +3,7 @@ import { MODE_TOOLS, POLYHEDRA } from './solids/modes.js';
 import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
 import { BUILD } from './version.js';
+import { PRESETS } from './solids/presets.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -107,9 +108,20 @@ export class WorkspaceUI {
     const sui = app.solidsUI;
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
-    // (preview builds: a workspace ready for trying Recess)
-    if (/preview/.test(BUILD.version)) $('#wsRecessSamples').hidden = false;
-    item('#wsRecessSamples', () => sui.protect(() => { ws.newEmpty(); ws.recessSamples?.(); }));
+    // (preview builds: test scenes, each in a new workspace)
+    {
+      const box = $('#wsPresets');
+      for (const pr of PRESETS) {
+        const b = document.createElement('button');
+        b.setAttribute('role', 'menuitem');
+        b.dataset.preset = pr.key;
+        b.title = pr.tip;
+        b.textContent = pr.name;
+        b.addEventListener('click', () => { setMenu(false); sui.protect(() => { ws.newEmpty(); ws.loadPreset(pr.key); }); });
+        box.appendChild(b);
+      }
+      box.hidden = !/preview/.test(BUILD.version);
+    }
     item('#wsSave', () => sui.saveProject());
     item('#wsSaveAs', () => {
       const inp = $('#saveName');
@@ -131,11 +143,11 @@ export class WorkspaceUI {
     // and the new action starts from there (no jump to the end pose).
     // Unfold is one tap: each assembly keeps a layout that already works, else gets a single net, else a split with the fewest extra cuts (details in Info → Last Unfold).
     // (each turns the Preview off at once, before the action starts)
-    for (const id of ['#wsUnfold', '#wsRefold', '#wsArrange', '#wsAlternate']) on(id, () => ws.previewOff?.(id.slice(3).toLowerCase()));
+    // 2D also spaces loose pieces apart; after it, the round control at the
+    // left steps through the layouts of the selected net (toolset.js).
+    for (const id of ['#wsUnfold', '#wsRefold']) on(id, () => ws.previewOff?.(id.slice(3).toLowerCase()));
     on('#wsUnfold', () => { app.toast('Unfolding: looking for a net that does not overlap…', 9000); setTimeout(() => ws.later(() => ws.unfoldNets('auto')), 60); });
     on('#wsRefold', () => ws.later(() => ws.topRefold()));
-    on('#wsArrange', () => ws.later(() => ws.arrangeAll()));
-    on('#wsAlternate', () => ws.later(() => ws.alternateNet()));
     // Web / AR / VR (the choices in the view-mode menu; each closes it)
     $$('[data-session]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.session;
@@ -170,13 +182,14 @@ export class WorkspaceUI {
     on('#wsPlaceDone', () => ws.cancelPlacing());
     on('#wsPlaceOk', () => ws.confirmPlace());
     on('#wsPlaceNo', () => ws.cancelConfirm());
+    on('#wsPlaceOk2', () => ws.confirmPlace());
+    on('#wsPlaceNo2', () => ws.cancelConfirm());
     // Brush and Fill (left), and the round colour control while drawing
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
-    on('#wsMulti', () => ws.setMulti?.(!ws.multiOn));
-    for (const b of document.querySelectorAll('#editStyleBar [data-style]')) b.addEventListener('click', () => ws.setEditStyle?.(b.dataset.style));
     this.initInk();
     this.initJoy();
+    this.initMode();
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Preview: the ghost at the top right. A view toggle only: Edit, Fold or
@@ -228,11 +241,13 @@ export class WorkspaceUI {
       if (drag?.moved || dragged() || !ws.drawIsOn?.()) return;
       if (pop.hidden) this.openInkPop(); else this.closeInkPop();
     });
-    // a drag up or down: opacity
+    // a drag up or down: Brush's size (its diameter shows beside the
+    // circle), Fill's opacity
     box.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (!ws.drawIsOn?.()) return;
-      drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, moved: false };
+      const brush = ws.state.draw.tool === 'brush';
+      drag = { id: e.pointerId, y0: e.clientY, o0: ws.drawInk().o, w0: brush ? ws.brushWidth() : 0, brush, moved: false };
     });
     box.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -240,11 +255,13 @@ export class WorkspaceUI {
       if (!drag.moved && Math.abs(dy) < 7) return;
       if (!drag.moved) { drag.moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
       e.preventDefault();
-      ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
+      if (drag.brush) { ws.setBrushWidth(drag.w0 * 2 ** (-dy / 60)); this.showInkSize(); }   // up: wider
+      else ws.setInk('o', drag.o0 - dy / 160);   // up: more opaque
     });
     const end = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       if (drag.moved) dragEnd = performance.now();
+      if (drag.brush && drag.moved) { this.note?.(`Brush size: ${ws.brushMM().toFixed(1)} mm across.`); setTimeout(() => this.showInkSize(false), 900); }
       drag = null;
     };
     box.addEventListener('pointerup', end);
@@ -254,6 +271,7 @@ export class WorkspaceUI {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (pop.hidden) this.openInkPop(); else this.closeInkPop(); return; }
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
+      if (ws.state.draw.tool === 'brush') { ws.setBrushWidth(ws.brushWidth() * (e.key === 'ArrowUp' ? 1.15 : 1 / 1.15)); this.showInkSize(); clearTimeout(this.inkSizeT); this.inkSizeT = setTimeout(() => this.showInkSize(false), 1200); return; }
       ws.setInk('o', ws.drawInk().o + (e.key === 'ArrowUp' ? 0.05 : -0.05));
     });
     // A tap outside closes it, and does nothing else on the model.
@@ -330,6 +348,126 @@ export class WorkspaceUI {
       if (keys.size) keyPush(); else release();
     });
     box.addEventListener('blur', () => { if (held?.id === 'keys') release(); });
+  }
+
+  // An Info line.
+  note(text, attention = false) { this.app.statusText = text; this.noteAction(text, { attention }); }
+
+  // Brush's size beside the round control, while it changes.
+  showInkSize(show = true) {
+    const el = $('#wsInkSize'), box = $('#wsInk');
+    if (!show || box.hidden) { el.hidden = true; return; }
+    const ws = this.ws;
+    const mm = ws.brushMM();
+    const r = box.getBoundingClientRect();
+    el.hidden = false;
+    el.style.left = `${Math.round(r.right + 10)}px`;
+    el.style.top = `${Math.round(r.top + r.height / 2 - el.offsetHeight / 2)}px`;
+    const dot = el.querySelector('.ink-dot');
+    const px = Math.max(3, Math.min(30, mm * 2.4));
+    dot.style.width = dot.style.height = `${px.toFixed(1)}px`;
+    const ink = ws.state.draw.brush;
+    dot.style.setProperty('--ink-col', ink.c);
+    el.querySelector('.ink-mm').textContent = `Ø ${mm.toFixed(1)} mm`;
+  }
+
+  // The round control: each tool's one switch (toolset.js). A tap turns it
+  // on or off. With Move's swirl on, a drag up or down on it raises or
+  // lowers the object (one Undo step per drag). After 2D, with no tool, a
+  // tap shows the next layout of the selected net.
+  initMode() {
+    const ws = this.ws;
+    const box = $('#wsMode');
+    let held = null;
+    const FULL = 40;
+    box.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      held = { id: e.pointerId, y0: e.clientY, lift: false };
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      const dy = e.clientY - held.y0;
+      if (!held.lift) {
+        if (Math.abs(dy) < 8) return;
+        if (ws.roundKind?.() !== 'move') { held.moved = true; return; }
+        if (!ws.roundOn?.()) { held.moved = true; if (!held.said) { held.said = true; this.note('Turn the swirl on (tap it) to raise or lower the object by dragging it.', true); } return; }
+        if (!ws.joyStart?.()) { held.moved = true; return; }
+        held.lift = true;
+        box.classList.add('lifting');
+        try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      e.preventDefault();
+      ws.joySet(0, Math.max(-1, Math.min(1, -dy / FULL)));
+    });
+    const up = (e) => {
+      if (!held || e.pointerId !== held.id) return;
+      const h = held;
+      held = null;
+      box.classList.remove('lifting');
+      if (h.lift) { ws.joyEnd?.(); h.done = true; this.liftEnd = performance.now(); }
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+    // (a child losing the press to the circle is not the end of it)
+    box.addEventListener('lostpointercapture', (e) => { if (e.target === box) up(e); });
+    box.addEventListener('contextmenu', (e) => e.preventDefault());
+    box.addEventListener('click', () => {
+      if (performance.now() - (this.liftEnd || -1e9) < 400) return;
+      ws.roundTap?.();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (ws.roundKind?.() !== 'move' || !ws.roundOn?.() || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      if (!ws.joy && !ws.joyStart?.()) return;
+      ws.joySet(0, e.key === 'ArrowUp' ? 0.5 : -0.5);
+    });
+    box.addEventListener('keyup', (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && ws.joy) ws.joyEnd?.(); });
+  }
+
+  renderMode() {
+    const ws = this.ws;
+    const box = $('#wsMode');
+    const k = ws.roundKind?.() || null;
+    box.hidden = !k;
+    if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
+    const on = !!ws.roundOn?.();
+    const ICON = { edit: 't-leaf', fold: 't-foldcube', delete: 's-pent', move: 't-swirl', layouts: 'a-alt' };
+    const NAME = {
+      edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
+      fold: on ? 'Fold toward 3D (on). Tap to unfold toward flat instead' : 'Unfold toward flat (off). Tap to fold toward 3D instead',
+      delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
+      move: on ? 'Swirl on: drag the object to turn it; drag this up or down to raise or lower it. Tap to slide again' : 'Swirl off: drag the object to slide it. Tap to turn it and lift it',
+      layouts: 'Next layout of the selected net',
+    };
+    const use = box.querySelector('use');
+    if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
+    const n = k === 'layouts' ? ws.layoutLabel() : '';
+    const nEl = box.querySelector('.ws-mode-n');
+    if (nEl.textContent !== n) nEl.textContent = n;
+    box.classList.toggle('counts', !!n && n !== '1/…');
+    box.classList.toggle('swirl', k === 'move');
+    if (box.getAttribute('aria-pressed') !== String(on)) box.setAttribute('aria-pressed', String(on));
+    const label = k === 'layouts' ? `Layouts${n ? ` ${n}` : ''}: tap for the next valid layout of the selected net` : NAME[k];
+    if (box.title !== label) { box.title = label; $('#wsModeName').textContent = label; }
+  }
+
+  // The choices while adding, beside the picker that is on.
+  renderPlaceOpts() {
+    const ws = this.ws;
+    const el = $('#wsPlaceOpts');
+    const kind = ws.placing ? ws.placing.kind : null;
+    const ask = !!ws.placeConfirm;
+    const show = !!kind && (kind === 'shape' || ask);
+    el.hidden = !show;
+    if (!show) return;
+    $('#wsPlaceMode2').hidden = ask || kind !== 'shape';
+    $('#wsPlaceOk2').hidden = !ask;
+    $('#wsPlaceNo2').hidden = !ask;
+    for (const b of el.querySelectorAll('[data-place-mode]')) b.setAttribute('aria-pressed', String((b.dataset.placeMode === 'loose') === !!ws.placeLoose));
+    const pick = $(kind === 'solid' ? '#wsPicker3d' : '#wsPicker');
+    const r = (pick.closest('.ws-col') || pick).getBoundingClientRect();
+    el.style.left = `${Math.round(r.right + 34)}px`;
+    el.style.top = `${Math.round(r.top)}px`;
   }
 
   // What the ghost shows now: 3D beside a flat net, 2D beside a folded form
@@ -735,12 +873,14 @@ export class WorkspaceUI {
       }
     }
     this.renderInk();
-    { const mb = $('#wsMulti'); const ok = !!ws.multiApplies?.(); mb.hidden = !ok; mb.setAttribute('aria-pressed', String(!!ws.multiOn)); }
-    { const eb = $('#editStyleBar'); const ok = !!ws.editStyleApplies?.(); if (eb.hidden !== !ok) eb.hidden = !ok; for (const b of eb.querySelectorAll('[data-style]')) { const on = String((ws.editStyle || 'folds') === b.dataset.style); if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on); } }
-    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !ok; if (!ok && ws.joy) ws.joyCancel?.(); }
+    this.renderMode();
+    this.renderPlaceOpts();
+    // (the joystick is Cut & Join's; Move lifts with its swirl)
+    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !(ok && ws.palmApplies?.()); if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
-    // Tools: Edit · Recess · Fold · Delete, then Move · Rotate · Cut & Join · Mirror.
+    // Tools: Edit · Recess · Fold · Delete, then Move · Cut & Join · Mirror
+    // (Move's swirl turns; Rotate has no button of its own).
     // (Preview is the ghost at the top right; its tag says what it shows.)
     {
       const pb = $('#wsPreview'), on = !!ws.previewIsOn?.(), tag = this.ghostTag();
@@ -762,7 +902,7 @@ export class WorkspaceUI {
           b.dataset.mtool = t.key;
           b.title = `${t.name}: ${t.tip}`;
           b.setAttribute('aria-label', t.name);
-          b.setAttribute('aria-pressed', String(ws.state.mtool === t.key));
+          b.setAttribute('aria-pressed', String(ws.state.mtool === t.key || (t.key === 'move' && ws.state.mtool === 'rotate')));
           if (t.later) b.classList.add('later');
           // Recess needs a closed solid; without one it says so in Info.
           if (t.key === 'recess' && !recessOk) b.setAttribute('aria-disabled', 'true');
