@@ -61,6 +61,7 @@ import './solids/recessguide.js'; // Recess: guides (midpoint marks) in the roun
 import './solids/dragnote.js'; // Edit and Recess: a blocked drag shows its blocker in red and one short Info line
 import './solids/toolset.js'; // the simplified toolbar and its round control
 import './solids/inspect.js'; // with Preview open, a tap on a face, edge or corner lights it on both views
+import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';

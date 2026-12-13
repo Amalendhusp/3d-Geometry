@@ -162,7 +162,10 @@ const viewMat = (a, fr) => { const p = toView(a, fr, 1, 0), q = toView(a, fr, 0,
 // the mark. `fat` keeps the full width all along (where Fill looks for
 // outlines, so strokes that meet at their thin ends still close).
 const FMIN = 0.12;   // the width at the very tips (× the widest)
-export function brushSamples(pts, w, fat = false) {
+// `open`: ends that run on onto the next face of one stroke drawn across
+// faces (1: the start, 2: the end, 3: both) keep their full width there, so
+// the stroke does not pinch at the seam.
+export function brushSamples(pts, w, fat = false, open = 0) {
   if (!pts.length) return [];
   let a = pts;
   for (let it = 0; it < 2 && a.length > 2; it++) {
@@ -177,13 +180,15 @@ export function brushSamples(pts, w, fat = false) {
   let L = 0;
   for (let i = 1; i < a.length; i++) L += Math.hypot(a[i][0] - a[i - 1][0], a[i][1] - a[i - 1][1]);
   // a dot (a tap, or a mark shorter than a third of the width): a round mark
-  if (a.length === 1 || L < w * 0.3) {
+  if (a.length === 1 || (L < w * 0.3 && !open)) {
     const c = a.reduce((m, p) => [m[0] + p[0] / a.length, m[1] + p[1] / a.length], [0, 0]);
     return [[c[0], c[1], fat ? w / 2 : w * 0.4]];
   }
   const step = Math.max(w * 0.1, 1e-9);
-  const Lt = Math.min(2.5 * w, L / 2);   // the length over which each end tapers
-  const rad = (s) => (fat ? w / 2 : (w / 2) * Math.max(FMIN, Math.sin((Math.PI / 2) * Math.min(1, Math.min(s, L - s) / Lt))));
+  const t0 = !(open & 1), t1 = !(open & 2);
+  const Lt = Math.min(2.5 * w, t0 && t1 ? L / 2 : L);   // the length over which each end tapers
+  const fromEnd = (s) => Math.min(t0 ? s : Infinity, t1 ? L - s : Infinity);
+  const rad = (s) => (fat ? w / 2 : (w / 2) * Math.max(FMIN, Math.sin((Math.PI / 2) * Math.min(1, fromEnd(s) / Lt))));
   const out = [[a[0][0], a[0][1], rad(0)]];
   let s = 0;
   for (let i = 1; i < a.length; i++) {
@@ -278,7 +283,7 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
     const pts = [];
     for (let i = 0; i < st.p.length; i += 2) { const q = toView(a, fr, st.p[i], st.p[i + 1]); pts.push([X(q[0]), Y(q[1])]); }
     if (st.k === 'brush') {
-      brushPath(cx, brushSamples(pts, Math.max(1, st.w * k), fat));
+      brushPath(cx, brushSamples(pts, Math.max(1, st.w * k), fat, st.e || 0));
       cx.fill();
     } else {
       cx.lineWidth = Math.max(1, st.w * k);
@@ -289,7 +294,7 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
   }
 };
 
-const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}`;
+const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.e || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}`;
 
 // A face's texture size (pixels) and the view -> canvas map, the same for its
 // artwork and for its paper's mask (so the two line up).
@@ -559,6 +564,7 @@ W.artAddStroke = function (id, viewPts, colour, width, all, extra = {}) {
   const more = {};
   if (extra.k) more.k = extra.k;
   if (extra.o != null && extra.o < 1) more.o = extra.o;
+  if (extra.e) more.e = extra.e;
   const apply = (fid, theta, flip = false) => {
     const f = this.artFace(fid);
     if (!f) return;
@@ -861,7 +867,7 @@ W.artForExport = function (P) {
     const out = { c: st.c, w: st.w, o: st.o ?? 1, pts: view.map(([x, y]) => at(x, y)) };
     if (st.k === 'brush') {
       out.brush = true;
-      out.shapes = brushSamples(view, st.w).map(([x, y, r]) => ({ c: at(x, y), r }));
+      out.shapes = brushSamples(view, st.w, false, st.e || 0).map(([x, y, r]) => ({ c: at(x, y), r }));
     }
     return out;
   });

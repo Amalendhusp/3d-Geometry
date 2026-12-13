@@ -5,8 +5,10 @@ import * as THREE from 'three';
 //    studio are built from passes through it), with its own sky, haze, fog
 //    and lights;
 //  - the table, its legs and the cutting mat;
-//  - the paper of unpainted panels (a grade of their usual colours, so
-//    neighbouring panels keep their two tones).
+//  - a subtle tinge of the theme on the paper of unpainted panels (in the
+//    view only: the paper itself is neutral white, PAPER_WHITE, which is
+//    what saved files, exports and thumbnails use; two tones of it, so
+//    neighbouring objects stay apart).
 // Painted artwork, highlights, guides and net lines are not themed: they
 // keep their colours (and the artwork and lines are unlit) in every theme.
 // Green is the terrace as it has always been (its green cutting mat);
@@ -114,6 +116,28 @@ export function gradeRGB(grade, rgb) {
   const hex = grade(`#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`);
   const c = parseInt(hex.slice(1), 16);
   return `${(c >> 16) & 255}, ${(c >> 8) & 255}, ${c & 255}`;
+}
+
+// The paper: neutral white, in two tones (alternate objects), and how much
+// of the theme's colour (its cutting mat) tinges it on screen.
+export const PAPER_WHITE = ['#f5f4f1', '#e9e8e4'];
+// (the tinge: the hue of the theme's cutting mat, light and soft, mixed in a
+// little; Light is the faintest)
+const TINGE = { green: 0.12, indigo: 0.15, lavender: 0.15, bold: 0.14, dark: 0.12, light: 0.07 };
+const tingeCache = new Map();
+export function paperTinge(key, parity = 0) {
+  const t = THEMES[key] || THEMES[DEFAULT_THEME];
+  const k = `${key}|${parity ? 1 : 0}`;
+  if (!tingeCache.has(k)) {
+    const hue = new THREE.Color(t.mat.base).getHSL({}, THREE.SRGBColorSpace).h;
+    const tint = new THREE.Color().setHSL(hue, 0.42, 0.64, THREE.SRGBColorSpace);
+    const c = new THREE.Color(PAPER_WHITE[parity ? 1 : 0]);
+    // (mixed as written, in sRGB)
+    const a = c.getRGB({}, THREE.SRGBColorSpace), b = tint.getRGB({}, THREE.SRGBColorSpace), m = TINGE[key] ?? 0.15;
+    c.setRGB(a.r + (b.r - a.r) * m, a.g + (b.g - a.g) * m, a.b + (b.b - a.b) * m, THREE.SRGBColorSpace);
+    tingeCache.set(k, `#${c.getHexString()}`);
+  }
+  return tingeCache.get(k);
 }
 
 const paperGraders = new Map();

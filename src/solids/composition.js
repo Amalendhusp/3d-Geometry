@@ -194,7 +194,7 @@ export class Composition {
       const r3 = (x) => Math.round(x * 1e3) / 1e3;
       out.art = [...this.art].map(([k, a]) => [k, {
         ...(a.f ? { f: a.f } : {}), ...(a.f && a.fo != null && a.fo < 1 ? { fo: r3(a.fo) } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5),
-        s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5), ...(st.k ? { k: st.k } : {}), ...(st.o != null && st.o < 1 ? { o: r3(st.o) } : {}) })),
+        s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5), ...(st.k ? { k: st.k } : {}), ...(st.e ? { e: st.e } : {}), ...(st.o != null && st.o < 1 ? { o: r3(st.o) } : {}) })),
         ...(a.g && a.g.length ? { g: a.g.map((g) => ({ c: g.c, ...(g.o != null && g.o < 1 ? { o: r3(g.o) } : {}), m: { w: g.m.w, h: g.m.h, d: g.m.d.slice() }, T: g.T.map(r9) })) } : {}),
       }]);
     }
@@ -240,6 +240,7 @@ export class Composition {
         const s = a.s.filter((st) => st && typeof st.c === 'string' && Number.isFinite(st.w) && Array.isArray(st.p) && st.p.length >= 2 && st.p.every(Number.isFinite)).map((st) => {
           const o = { c: st.c, w: st.w, p: st.p.slice() };
           if (st.k === 'brush') o.k = 'brush';
+          if (st.e === 1 || st.e === 2 || st.e === 3) o.e = st.e;
           if (op(st.o)) o.o = st.o;
           return o;
         });
