@@ -24,6 +24,7 @@ Built with [three.js](https://threejs.org) r170. It's a static site with no buil
 - **Stable hands:** a pinch that drops for a moment (a tracking blip) keeps the grab. If a hand is lost during a fold, cut, drag or table move, the action is cancelled instead of committed. Hand jitter is smoothed without lag.
 - **Hand tools:** a tray at the front right of the table holds a **crease stylus** and a **cutter**. Pinch one, or reach it or point at it with a controller and pull the trigger, to pick it up. It stays in that hand (an extension of the index finger, or out of the front of a controller). Touch the paper with the glowing tip and draw: the crease or crease segment is previewed, and lifting commits it. The cutter only cuts along crease segments. Pinch next to the tray to put the tool down, which returns you to pinch-folding.
 - **Scenery:** a quiet **mountain terrace** (default) with a wooden deck, a glass railing all round and no wall, open on one side onto layered ridges in haze and on the other onto a forested valley with a small waterfall far off, all in soft, pale colours so panels, edges and fold lines stay easy to read; or the plain **studio**. The view orbits all the way round the table; nothing in the scenery stops or hides the camera. It's separate from the work surface. **Face the view** turns the terrace to your current direction without moving the table. All of it is generated in code, so it stays light on a standalone headset.
+- **Theme and Sound (☰):** six themes recolour the scenery, lighting, table, cutting mat and unpainted paper: **Warm** (default), **Soft**, **Bold**, **Earth**, **Dark** (dusk, with a lamp over the table) and **Light**. Painted artwork, highlights, guides and net lines keep their colours, and switching never touches the form or Undo. The choice is kept in this browser (`localStorage` key `pfs.theme`). **Sound** is separate: **Silent** (every visit starts here), **Nature** (water, birds, wind) or **Light dance** (a soft 100 BPM beat), one quiet loop at a time. Both loops are original, synthesised in code (`src/soundsynth.js`) in a background worker the first time they are chosen; nothing is downloaded.
 
 ## Solid → Unfold workspace
 
@@ -260,7 +261,11 @@ Start-up: `index.html` hides the workspace controls from the first paint (`html.
 - `src/solids/netprint.js`: printable nets: the net plan from the model as it is (folded objects opened out on a copy), folds and numbered joins, splitting along folds, glue tabs, the SVG at actual size, the A4 layout (one scale, packing with turns, smaller sizes) and the PDF writer.
 - `src/placement.js`: table and panel placement, handles, seated/standing, lock, surface styles.
 - `src/handtools.js`: the tool tray, crease stylus and cutter.
-- `src/environment.js`: terrace and studio surroundings.
+- `src/environment.js`: terrace and studio surroundings, built in the current theme's colours (rebuilt when the theme changes).
+- `src/themes.js`: the six themes (sky, haze, fog, lights, table, mat, and a colour grade for scenery and unpainted paper), and the remembered choice.
+- `src/solids/themepaper.js`: tones the paper of unpainted panels for the theme (saved files, exports and gallery cards keep the original colours).
+- `src/sound.js`: Sound (Silent, Nature, Light dance): the audio device, one looping source at a time, quick fade on Silent.
+- `src/soundsynth.js`, `src/soundworker.js`: the two loops, synthesised in code, in a background worker where the browser allows one.
 - `vendor/three/jsm/webxr/XRControllerModelFactory.js` has one small patch: it ignores a controller model that finishes loading after the controller has already disconnected.
 
 ## Testing notes
