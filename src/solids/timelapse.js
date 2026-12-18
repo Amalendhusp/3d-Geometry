@@ -9,6 +9,11 @@
 // - the round control at the left as it shows at each moment: the tool's
 //   switch (icon, on or off, the layout fraction), Brush's size and colour,
 //   and the drags on it (the size circle, a lift) as they happen;
+// - the controls as they look at each moment: buttons greyed out (Undo with
+//   nothing to undo), the project's name and whether it is unsaved;
+// - Scenery: the panel opening and closing, each choice tapped in it, and
+//   the scene as it was (theme, work surface, scene view, sound), so the
+//   video changes its scenery when you did;
 // - Undo and Redo;
 // - the messages that reach Info (the captions);
 // - where the camera looks;
@@ -119,7 +124,9 @@ const vkey = (p) => p.verts.map((v) => `${Math.round(v.x * 1e6)},${Math.round(v.
 
 // The toolbars the video shows, and the bars whose buttons count as tools.
 export const TL_BARS = ['wsLeft', 'wsRight', 'wsTop', 'wsTopRight'];
-const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsPickerPanel, #wsInkPop, #wsUndoRow, #wsPlaceOpts, #pvAltBar, #pvAltBtn, #actBar';
+const TAP_AREAS = '#wsLeft, #wsRight, #wsTop, #wsGhostBar, #wsSceneBar, #wsSceneryPanel, #wsPickerPanel, #wsInkPop, #wsUndoRow, #wsPlaceOpts, #pvAltBar, #pvAltBtn, #actBar';
+// (the groups of the Scenery panel, and how a choice in each is named)
+const SC_KINDS = [['theme', 'Theme'], ['surface', 'Surface'], ['env', 'Scene view'], ['sound', 'Sound']];
 const MINOR = /^(Placement off|Tool put down|.{1,30} put away|(Edit|Fold|Delete|Move|Rotate|Cut & Join|Mirror|Brush|Fill|Lift) off)\b/;
 
 // A toolbar button's key: the same at record time and when the video draws
@@ -171,22 +178,36 @@ W.tlArtNote = function (id) {
   const prev = tl.art.get(id);
   const uvSame = prev && prev.fr.uv.length === fr.uv.length && prev.fr.uv.every((q, i) => Math.abs(q[0] - fr.uv[i][0]) < 1e-7 && Math.abs(q[1] - fr.uv[i][1]) < 1e-7);
   const g = a.g || [];
-  if (prev && uvSame && prev.a.f === a.f && prev.a.fo === a.fo && prev.a.r === a.r && prev.a.ref[0] === a.ref[0] && prev.a.ref[1] === a.ref[1]
+  if (prev && uvSame && prev.a.f === a.f && prev.a.fo === a.fo && prev.a.t === a.t && prev.a.r === a.r && prev.a.ref[0] === a.ref[0] && prev.a.ref[1] === a.ref[1]
     && prev.a.s.length === a.s.length && prev.a.s.every((s, i) => s === a.s[i]) && prev.a.g.length === g.length && prev.a.g.every((x, i) => x === g[i])) return;
   // (strokes and regions are never changed once made: a shallow copy keeps them)
   tl.art.set(id, {
-    a: { f: a.f, fo: a.fo, r: a.r || 0, ref: a.ref.slice(), s: a.s.slice(), g: g.slice() },
+    a: { f: a.f, fo: a.fo, ...(a.t ? { t: a.t } : {}), r: a.r || 0, ref: a.ref.slice(), s: a.s.slice(), g: g.slice() },
     fr: { uv: fr.uv.map((q) => [q[0], q[1]]), u0: fr.u0, u1: fr.u1, v0: fr.v0, v1: fr.v1, w: fr.w, h: fr.h },
   });
 };
 
-// The toolbar's state: which buttons are on, and the pickers' icons.
+// The toolbar's state: which buttons are on, the pickers' icons, which are
+// greyed out, and the project's name (and whether it is unsaved).
 W.tlBarState = function () {
   if (typeof document === 'undefined') return '';
-  const on = [];
+  const on = [], dis = [];
   for (const b of document.querySelectorAll('#wsLeft [aria-pressed="true"], #wsRight [aria-pressed="true"], #wsTop [aria-pressed="true"], #wsTopRight [aria-pressed="true"]')) { const k = tlKey(b); if (k) on.push(k); }
+  for (const b of document.querySelectorAll('#wsLeft button:disabled, #wsRight button:disabled, #wsTop button:disabled, #wsTopRight button:disabled, #wsUndoRow button:disabled, #wsMenuBar button:disabled')) { const k = tlKey(b); if (k) dis.push(k); }
   const ic = ['wsPicker', 'wsPicker3d'].map((id) => { const b = document.getElementById(id); return b ? iconOf(b) : ''; });
-  return `${on.join(',')}|${ic.join(',')}`;
+  const nm = document.getElementById('wsName');
+  const name = nm ? [...nm.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+  const dirty = nm && nm.querySelector('.dirty') ? 1 : 0;
+  return `${on.join(',')}|${ic.join(',')}|${dis.join(',')}|${encodeURIComponent(name)}|${dirty}`;
+};
+
+// The scene as it is: theme, work surface, scene view, sound, and whether
+// the Scenery panel is open.
+W.tlSceneState = function () {
+  const app = this.app;
+  if (!app) return '';
+  const pnl = typeof document !== 'undefined' && document.getElementById('wsSceneryPanel');
+  return `${app.themeKey || ''}|${(app.state && app.state.surface) || ''}|${(app.environments && app.environments.current) || ''}|${(app.sound && app.sound.mode) || 'silent'}|${pnl && !pnl.hidden ? 1 : 0}`;
 };
 
 // The round control at the left as it shows now: the tool's switch (its
@@ -262,6 +283,8 @@ W.tlSample = function (force = false) {
   const barMoved = barKey !== tl.barKey;
   const rd = this.tlRoundState();
   const rdMoved = rd !== (tl.rd || '');
+  const sc = this.tlSceneState();
+  const scMoved = sc !== (tl.sc || '');
   // The panels shown in a colour that says something: red (in the way, an
   // issue), the green target, the selected one, a linked face.
   let mk = '';
@@ -278,14 +301,16 @@ W.tlSample = function (force = false) {
     const now2 = sig ? ghostCapture(this, ov) : null;
     if (now2 !== ov) { ov = now2; ovMoved = true; }
   }
-  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved && !rdMoved) { tl.lastAt = now; return; }
-  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov, rd };
+  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved && !rdMoved && !scMoved) { tl.lastAt = now; return; }
+  const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov, rd, sc };
   // (a copy that came, went, moved or turned plays like a change of the
   // model; so does a round control being dragged: the brush size, a lift)
   if (ovMoved && tl.samples.length) s.og = true;
   if (rdMoved && tl.samples.length && (rdLive(rd) || rdLive(tl.rd))) s.og = true;
+  // (and so does a change of scenery, or the Scenery panel opening or closing)
+  if (scMoved && tl.samples.length) s.og = true;
   tl.samples.push(s);
-  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now; tl.ovSig = sig; tl.ov = ov; tl.rd = rd;
+  tl.G = G; tl.cam = cam; tl.barKey = barKey; tl.mk = mk; tl.lastAt = now; tl.ovSig = sig; tl.ov = ov; tl.rd = rd; tl.sc = sc;
   if (geo) tl.last = next;
   if (tl.samples.length > MAX_SAMPLES) this.tlThin();
 };
@@ -299,7 +324,7 @@ W.tlThin = function () {
   const out = [];
   for (let i = 0; i < ss.length; i++) {
     const s = ss[i], a = ss[i - 1], b = ss[i + 1];
-    const mid = i > 0 && i < half && i % 2 === 1 && b && b.t - a.t < 340 && s.bar === a.bar && s.mk === a.mk && (s.rd === a.rd || (rdLive(s.rd) && rdLive(a.rd) && rdLive(b.rd)))
+    const mid = i > 0 && i < half && i % 2 === 1 && b && b.t - a.t < 340 && s.bar === a.bar && s.mk === a.mk && s.sc === a.sc && (s.rd === a.rd || (rdLive(s.rd) && rdLive(a.rd) && rdLive(b.rd)))
       && (s.geo ? a.geo && b.geo : !b.geo)
       // (a copy that turns keeps every other position; one that comes or goes is kept)
       && (s.ov === a.ov || (a.ov && s.ov && b.ov && b.ov !== s.ov));
@@ -323,7 +348,17 @@ W.tlTap = function (b) {
   if (!this.tl || this.tl.off || !b) return;
   let key = tlKey(b), label = labelOf(b), icon = iconOf(b);
   const pick = b.closest('#wsPickerPanel');
-  if (pick) {
+  const scn = b.closest('#wsSceneryPanel');
+  if (scn) {
+    // (a choice in the Scenery panel: lit where it sits in the panel)
+    const kind = SC_KINDS.find(([k]) => b.dataset && b.dataset[k]);
+    if (!kind) return;
+    key = `sc:${kind[0]}:${b.dataset[kind[0]]}`;
+    label = `${kind[1]}: ${((b.querySelector('.sc-t') || b).textContent || '').trim()}`;
+    icon = null;
+  } else if (b.id === 'wsScenery') {
+    label = 'Scenery';
+  } else if (pick) {
     key = this.app.ui2 && this.app.ui2.pickerKind === 'solid' ? 'wsPicker3d' : 'wsPicker';
     label = (b.textContent || '').trim() || label;
   } else if (b.closest('#wsInkPop')) {

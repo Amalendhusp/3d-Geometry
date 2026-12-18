@@ -4,7 +4,11 @@
 //
 //   { app: 'paper-fold-studio', kind: 'backup', v: 1, made, build,
 //     projects: [{ id, name, savedAt, summary, thumb, thumbV, data,
-//                  timelapse }] }
+//                  timelapse }],
+//     paintings: { id: { type, w, h, name, b64 } } }
+//
+// A painting (Import painting) is kept in IndexedDB by id (texstore.js),
+// not in the project: each one a project's faces use is written once.
 //
 // A timelapse record holds typed arrays and shares objects between samples;
 // it is written as a small graph (pack/unpack) so both survive JSON.
@@ -17,6 +21,7 @@
 
 import { projects, describe } from './projects.js';
 import { tlRecordGet, tlRecordPut } from './timelapse.js';
+import { texGet, texRestore, texIdOk } from './texstore.js';
 
 const TYPED = { Float32Array, Float64Array, Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array };
 
@@ -93,19 +98,38 @@ export function unpack(g) {
   return dec(g.root);
 }
 
-// Every project in the gallery, with its timelapse record.
+// The painting ids a project's faces use.
+export function paintingIds(data) {
+  const ids = new Set();
+  const art = data && data.comp && data.comp.art;
+  if (Array.isArray(art)) for (const x of art) { const t = Array.isArray(x) && x[1] && x[1].t; if (t && texIdOk(t.id)) ids.add(t.id); }
+  return ids;
+}
+
+// Every project in the gallery, with its timelapse record and its paintings.
 export async function makeBackup(build = '') {
   const list = projects.list();
   const out = [];
+  const want = new Set();
   for (const e of list) {
     let rec = null;
     try { rec = await tlRecordGet(e.id); } catch { rec = null; }
     out.push({ id: e.id, name: e.name, savedAt: e.savedAt, summary: e.summary || '', thumb: e.thumb || null, thumbV: e.thumbV || 0, data: e.data, timelapse: rec ? pack(rec) : null });
+    for (const id of paintingIds(e.data)) want.add(id);
+  }
+  const paintings = {};
+  let missing = 0;
+  for (const id of want) {
+    const r = await texGet(id);
+    if (!r || !r.blob) { missing++; continue; }
+    paintings[id] = { type: r.type || r.blob.type || 'image/png', w: r.w || 0, h: r.h || 0, name: r.name || '', b64: toB64(new Uint8Array(await r.blob.arrayBuffer())) };
   }
   return {
     app: 'paper-fold-studio', kind: 'backup', v: 1, made: new Date().toISOString(), build,
     count: out.length, timelapses: out.filter((p) => p.timelapse).length,
+    paintingCount: Object.keys(paintings).length, ...(missing ? { paintingsMissing: missing } : {}),
     projects: out,
+    paintings,
   };
 }
 
@@ -115,7 +139,8 @@ const isProjectData = (d) => !!(d && d.comp && Array.isArray(d.comp.solids));
 export function readBackup(obj, fileName = 'Restored') {
   if (obj && obj.kind === 'backup' && Array.isArray(obj.projects)) {
     const items = obj.projects.filter((p) => p && isProjectData(p.data));
-    return { kind: 'backup', items, skipped: obj.projects.length - items.length };
+    const paintings = obj.paintings && typeof obj.paintings === 'object' ? obj.paintings : null;
+    return { kind: 'backup', items, skipped: obj.projects.length - items.length, paintings };
   }
   if (isProjectData(obj)) {
     const name = String(fileName).replace(/\.json$/i, '') || 'Restored';
@@ -126,9 +151,25 @@ export function readBackup(obj, fileName = 'Restored') {
 
 const sameData = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; } };
 
+// Put the paintings of a backup back in this browser (every one, so a
+// project already here gets back a painting the browser has since lost).
+export async function restorePaintings(paintings) {
+  let n = 0;
+  if (!paintings) return n;
+  for (const [id, p] of Object.entries(paintings)) {
+    if (!texIdOk(id) || !p || typeof p.b64 !== 'string') continue;
+    try {
+      const u8 = fromB64(p.b64);
+      const type = /^image\/(png|jpeg)$/.test(p.type) ? p.type : 'image/png';
+      if (await texRestore(id, { blob: new Blob([u8], { type }), type, w: p.w || 0, h: p.h || 0, name: String(p.name || '').slice(0, 120), at: Date.now() })) n++;
+    } catch { /* that painting is left out */ }
+  }
+  return n;
+}
+
 // Put the projects back in the gallery. Returns { added, same, renamed,
 // timelapses, failed } or null when the browser storage refused them.
-export async function restoreBackup(items) {
+export async function restoreBackup(items, paintings = null) {
   const have = projects.list();
   const byId = new Map(have.map((p) => [p.id, p]));
   const names = new Set(have.map((p) => p.name));
@@ -158,5 +199,6 @@ export async function restoreBackup(items) {
       if (rec && Array.isArray(rec.samples) && (await tlRecordPut(stored[i].id, rec))) timelapses++;
     } catch { /* the project is restored without its timelapse */ }
   }
-  return { added: stored, same, renamed, timelapses };
+  const restoredPaintings = await restorePaintings(paintings);
+  return { added: stored, same, renamed, timelapses, paintings: restoredPaintings };
 }

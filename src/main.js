@@ -58,8 +58,13 @@ import './solids/assembly.js'; // Edit with folds and Recess on joined assemblie
 import './solids/recessrun.js'; // Recess: a straight ridge across a join, chamfered in one cut
 import './solids/recesssurf.js'; // Recess: several flat faces selected and dragged together
 import './solids/recessguide.js'; // Recess: guides (midpoint marks) in the round control
+import './solids/dragnote.js'; // Edit and Recess: a blocked drag shows its blocker in red and one short Info line
 import './solids/toolset.js'; // the simplified toolbar and its round control
+import './solids/inspect.js'; // with Preview open, a tap on a face, edge or corner lights it on both views
+import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
+import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV map, its files, the maps kept with a project
+import './solids/uvtex.js'; // Import painting: a texture painted on that export, put back on the faces by the kept map
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -288,11 +293,13 @@ class App {
   // Theme: the scenery, the lights, the table and mat and the paper of
   // unpainted panels change at once; the form, its paint and the tool in
   // use stay as they are. The choice is kept for the next visit.
-  setTheme(key, { quiet = false } = {}) {
+  // (keep: false, as the timelapse replays an earlier theme, leaves the
+  // kept choice alone)
+  setTheme(key, { quiet = false, keep = true } = {}) {
     if (!THEMES[key]) return;
     this.themeKey = key;
     document.body.dataset.wsTheme = key;
-    saveTheme(key);
+    if (keep) saveTheme(key);
     this.environments.setTheme(key);
     this.applyThemeLights();
     this.matKey = null;
@@ -303,7 +310,7 @@ class App {
     this.notify();
   }
 
-  // Sound: Silent, Nature or Light dance (one loop at a time).
+  // Sound: Silent, Nature or Light dance (one at a time).
   setSound(mode) {
     this.sound.set(mode);
     this.toast(`Sound: ${SOUND_LABELS[mode]}.`);

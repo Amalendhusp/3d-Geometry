@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TEMPLATES } from './polyhedra.js';
+import { PAPER_WHITE } from '../themes.js';
 
 // 3D model export: Wavefront OBJ (one file, no .mtl) and binary glTF (.glb).
 //
@@ -44,7 +45,7 @@ export function modelParts(shell, comp, { pose = 'assembled' } = {}) {
         id: key, index: idx + 1, type: p.type,
         name: own ? `Form ${idx + 1} (shapes)` : `Solid ${idx + 1} (${tpl.name.toLowerCase()})`,
         material: `${own ? 'shape' : p.type}_${'AB'[parity]}`,
-        color: tpl.colors[parity],
+        color: PAPER_WHITE[parity],   // (neutral white paper, whatever the theme)
         panels: [],
       });
     }

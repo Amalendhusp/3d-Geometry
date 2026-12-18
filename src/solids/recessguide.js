@@ -17,10 +17,10 @@ const GREEN = 0x2fbf71, GREY = 0x8a8f98, WHITE = 0xffffff;
 W.setRecessGuides = function (on) {
   this.recessGuides = !!on;
   this.note?.(on
-    ? 'Guides on: a corner or edge cut marks the midpoints and ends of the edges it runs along, snaps to them, and turns them green when it reaches them.'
-    : 'Guides off: a cut goes exactly where you drag it.');
+    ? 'Guides on: dashed lines show the edges a drag slides along; a cut snaps to marks at their midpoints and ends.'
+    : 'Guides off: only what you hold and the solid itself show; a cut goes exactly where you drag it.');
   const job = this.recessJob;
-  if (job && !job.error && (job.kind === 'vertex' || job.kind === 'edge')) this.recessOverlay(job);
+  if (job && !job.error) this.recessOverlay(job);
   this.app.notify?.();
 };
 

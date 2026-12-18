@@ -185,6 +185,8 @@ export class WorkspaceUI {
     item('#wsRestore', () => $('#wsImportFile').click());
     item('#wsHelp', () => { $('#helpDialog').hidden = false; });
     $('#wsImportFile').addEventListener('change', (e) => this.importFile(e));
+    item('#wsTexImport', () => $('#wsTexFile').click());
+    $('#wsTexFile').addEventListener('change', (e) => this.importPainting(e));
     // (the work surface and the scene view: each leaves the model and the camera where they are)
     $$('#wsSceneryPanel [data-surface]').forEach((b) => b.addEventListener('click', () => { if (app.state.surface !== b.dataset.surface) app.setSurface(b.dataset.surface); this.render(); }));
     $$('#wsSceneryPanel [data-env]').forEach((b) => b.addEventListener('click', () => { if (app.environments?.current !== b.dataset.env) app.setEnvironment?.(b.dataset.env); this.render(); }));
@@ -493,7 +495,7 @@ export class WorkspaceUI {
       fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
       delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
       move: on ? 'Swirl on (as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Swirl off: drag the object to slide it along the table. Tap to turn and lift it again',
-      recess: on ? 'Guides on: a corner or edge cut marks the midpoints and ends of the edges it runs along, snaps to them and turns them green when it reaches them. Tap to turn the guides off' : 'Guides off. Tap to mark the midpoints and ends of the edges a cut runs along, and snap the cut to them',
+      recess: on ? 'Guides on: dashed lines show the edges a drag slides along; a cut snaps to marks at their midpoints and ends. Tap to turn the guides off' : 'Guides off. Tap to show the edges a drag slides along (dashed), with marks a cut snaps to',
       layouts: 'Next layout of the selected net',
     };
     const use = box.querySelector('use');
@@ -825,6 +827,39 @@ export class WorkspaceUI {
       app.toast(`Not imported yet: ${f.name} is a valid ${r.kind} (${r.summary}), but it does not say ${r.missing.join('; nor ')}. How such files become a foldable model is still to be decided.`, 11000);
     }
     this.importIssue = { text: `${f.name}: ${r.ok ? `valid ${r.kind}, not imported yet (missing: ${r.missing.join('; ')})` : `rejected: ${r.errors.join(' ')}`}`, ids: [] };
+    this.render();
+  }
+
+  // ☰ → Import painting: a texture painted on this project's paintable OBJ
+  // export, put back on the faces (uvtex.js). The outcome is Info's latest
+  // line; faces left as they were are lit and named.
+  async importPainting(e) {
+    const app = this.app, ws = this.ws;
+    const files = [...((e.target && e.target.files) || [])];
+    e.target.value = '';
+    if (!files.length || !ws.uvImportFiles) return;
+    let r;
+    try { r = await ws.uvImportFiles(files); } catch (err) { r = { ok: false, why: `it could not be read (${err && err.message ? err.message : err})` }; }
+    this.lastPainting = r;
+    const nm = (list) => list.map((P) => `P${P.no}`).join(', ');
+    const changed = (r.changed || []).map((c) => c.panel), unmapped = r.unmapped || [];
+    const flagged = [...changed, ...unmapped];
+    if (!r.ok) {
+      app.toast(`Painting not imported: ${r.why}.`, 9000);
+      this.importIssue = { text: `Import painting: ${r.why}.${changed.length ? ` Changed since the export: ${(r.changed || []).map((c) => `P${c.panel.no} (${c.why})`).join('; ')}.` : ''}`, ids: changed.map((P) => P.id) };
+      if (changed.length) ws.showFaces(changed.map((P) => P.id));
+      this.render();
+      return;
+    }
+    const n = r.faces.length;
+    const parts = [`Painting placed on ${n} face${n === 1 ? '' : 's'}`];
+    if (changed.length) parts.push(`${nm(changed)} left as ${changed.length === 1 ? 'it was' : 'they were'}: changed since the export`);
+    if (unmapped.length) parts.push(`${nm(unmapped)} not on the map (added after the export)`);
+    if (r.missing.length) parts.push(`${r.missing.length} face${r.missing.length === 1 ? '' : 's'} on the map ${r.missing.length === 1 ? 'is' : 'are'} no longer on the model`);
+    app.toast(`${parts.join('. ')}. Undo takes it away.`, flagged.length ? 9000 : 5000);
+    this.logDetail(`Import painting: ${r.texture.name} (${r.texture.w} × ${r.texture.h}), placed by ${r.how}, on ${nm(r.faces)}.${r.notes.length ? ` Used ${r.notes.join('; ')}.` : ''}${(r.changed || []).length ? ` Left as they were (their painting would come out stretched): ${r.changed.map((c) => `P${c.panel.no}, ${c.why}`).join('; ')}.` : ''}`);
+    this.importIssue = flagged.length ? { text: `Import painting: ${parts.slice(1).join('; ')}.`, ids: flagged.map((P) => P.id) } : null;
+    if (flagged.length) ws.showFaces(flagged.map((P) => P.id));
     this.render();
   }
 

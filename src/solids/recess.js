@@ -369,8 +369,11 @@ W.recessPixel = function (job) {
   return span / h;
 };
 
-// The grabbed feature in orange (as it is now), its guides dashed.
-W.recessOverlay = function (job, { guides = true } = {}) {
+// The grabbed feature in orange (as it is now); its guides dashed only with
+// Guides on (the round control): without them the feature and the solid
+// changing under it are all that show.
+W.recessOverlay = function (job, opts = {}) {
+  const guides = opts.guides ?? !!this.recessGuides;
   if (!this.recessGroup) {
     this.recessGroup = new THREE.Group();
     this.recessGroup.userData.ui = true;
@@ -529,9 +532,9 @@ W.recessHint = function (job) {
       return `${dir} it can go ${mm(ev.t)} mm`;
     };
     const par = job.plan.edges.every((e) => Math.abs(e.c) < 1e-9);
-    this.app.toast(`${job.faceName}: drag it out or in. Its corners slide along the dashed guides${par ? ', which are parallel, so it keeps its size' : ''}. ${say(job.evOut, 'Out,')}; ${say(job.evIn, 'in,')}.`, 6000);
+    this.app.toast(`${job.faceName}: drag it out or in. Its corners slide along the edges beside it${par ? ', which are parallel, so it keeps its size' : ''}${this.recessGuides ? ' (dashed)' : ''}. ${say(job.evOut, 'Out,')}; ${say(job.evIn, 'in,')}.`, 6000);
   } else {
-    this.app.toast(`${job.kind === 'edge' ? `${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}` : 'This corner'}: push it in to ${job.kind === 'edge' ? 'bevel it' : 'slice it off'}, with equal setbacks along the dashed edges. Pull the new face out again to undo the cut.`, 6000);
+    this.app.toast(`${job.kind === 'edge' ? `${job.edgeName[0].toUpperCase()}${job.edgeName.slice(1)}` : 'This corner'}: push it in to ${job.kind === 'edge' ? 'bevel it' : 'slice it off'}, with equal setbacks along the edges leaving it${this.recessGuides ? ' (dashed)' : ''}. Pull the new face out again to undo the cut.`, 6000);
   }
 };
 

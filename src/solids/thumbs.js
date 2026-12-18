@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Composition } from './composition.js';
 import { Shell } from './shell.js';
 import { modelParts } from './export3d.js';
+import { PAPER_WHITE } from '../themes.js';
 
 // Gallery thumbnails: every project drawn the same way, in a small Studio
 // set of its own (the plain studio floor and its light), whatever the
@@ -94,7 +95,7 @@ export function studioThumb(ws, comp, shell) {
       g.setAttribute('position', new THREE.Float32BufferAttribute(verts.flatMap((v) => [v.x, v.y, v.z]), 3));
       g.setIndex(tris.flat());
       g.computeVertexNormals();
-      const c = colour.get(P.no) || '#f6ecd6';
+      const c = colour.get(P.no) || PAPER_WHITE[0];
       if (!mats.has(c)) { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.82, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }); mats.set(c, m); trash.push(m); }
       const mesh = new THREE.Mesh(g, mats.get(c));
       mesh.castShadow = true;

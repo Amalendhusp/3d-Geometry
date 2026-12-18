@@ -1,12 +1,16 @@
 // The two background sounds, made in code: no recordings, nothing fetched.
-// makeLoop(mode) returns one seamless stereo loop ({ L, R } Float32Arrays at
-// RATE) at a fixed loudness. It runs in a background worker (soundworker.js)
-// where the browser allows one, otherwise on the page (see sound.js).
+// makeSound(mode) returns what sound.js plays (Float32Arrays at RATE).
+// It runs in a background worker (soundworker.js) where the browser allows
+// one, otherwise on the page (see sound.js).
 //
-//  nature - a quiet stream (a low murmur and small bubbles, no hiss and no
-//           wind) that softens twice into a brief lull, and six short bird
-//           calls with pauses between them. 30 s, the end cross-faded into
-//           the start.
+//  nature - not one loop but parts that sound.js puts together as it plays,
+//           so the same stretch never comes round again: two beds of a
+//           quiet stream (a low murmur and small bubbles, no hiss and no
+//           wind) of different lengths (21 s and 26 s), each a seamless
+//           loop, which sound.js blends and swells slowly; and a bank of
+//           twelve short bird calls (two-note whistles, rising chirps,
+//           trills, slurred rises, a thin seep and a warble, each in a
+//           soft space) that sound.js places at random.
 //  dance  - a gentle instrumental beat at 100 BPM: soft kick, off-beat hats,
 //           a light clap, a pulsing bass, a warm pad (Am7, Fmaj7, Cmaj7, G6)
 //           and a mallet melody. 8 bars (19.2 s); the ringing at the end of
@@ -15,9 +19,14 @@
 export const RATE = 32000;   // (plenty for these sounds; the browser converts it)
 
 const LOOPS = {
-  nature: { length: 30, extra: 4, join: 'fade', build: buildNature },
   dance: { length: 19.2, extra: 2.6, join: 'wrap', build: buildDance },
 };
+
+// What sound.js plays for a mode: { loop: { L, R } } for a plain loop, or
+// for Nature { beds: [{ L, R }, { L, R }], calls: [{ L, R }, ...], kinds }.
+export function makeSound(mode, rate = RATE) {
+  return mode === 'nature' ? makeNature(rate) : { loop: makeLoop(mode, rate) };
+}
 
 // Make a loop: the piece with a little extra after its end, then the extra
 // folded into its start (see loopify), at a fixed loudness.
@@ -35,7 +44,7 @@ export function makeLoop(mode, rate = RATE) {
 // adds the ringing after the end onto the start (for music, which repeats
 // exactly). Then every loop is set to the same loudness (RMS), its peaks
 // kept below full scale.
-function loopify(mix, L, X, join) {
+function loopify(mix, L, X, join, fixed = 0) {
   const out = { L: new Float32Array(L), R: new Float32Array(L) };
   let peak = 1e-6, sum = 0;
   for (const c of ['L', 'R']) {
@@ -53,7 +62,7 @@ function loopify(mix, L, X, join) {
     }
   }
   const rms = Math.sqrt(sum / (2 * L)) || 1e-6;
-  const gain = Math.min(0.15 / rms, 0.95 / peak);
+  const gain = Math.min(fixed || 0.15 / rms, 0.95 / peak);
   for (const c of ['L', 'R']) { const o = out[c]; for (let i = 0; i < L; i++) o[i] *= gain; }
   return out;
 }
@@ -185,26 +194,40 @@ function reverb(mix, send, { size = 1, damp = 0.3, feedback = 0.78, wet = 0.3 } 
 
 // ---------------------------------------------------------------- nature
 
-function buildNature(mix) {
+// Nature's level: the one the earlier single 30 s loop was set to, so the
+// stream and the calls sound as loud as before, and in the same balance.
+const NATURE_GAIN = 10.5;
+// The two stream beds: lengths that never line up (they meet again only
+// after 9 minutes), each with its own water. No lulls are made into them:
+// sound.js makes those, at random.
+const BEDS = [
+  { length: 21, seed: 0 },
+  { length: 26, seed: 100 },
+];
+
+function makeNature(rate) {
+  const beds = BEDS.map((b) => {
+    const n = Math.ceil((b.length + 4) * rate);
+    const mix = { L: new Float32Array(n), R: new Float32Array(n), rate };
+    buildStream(mix, b.seed);
+    return loopify(mix, Math.round(b.length * rate), Math.round(4 * rate), 'fade', NATURE_GAIN);
+  });
+  const calls = CALLS.map((c) => buildCall(c, rate));
+  return { beds, calls, kinds: CALLS.map((c) => c.kind) };
+}
+
+// A stream bed: the water's murmur (low noise only, two lowpasses, no hiss
+// above about a kilohertz, each side its own, gently rippling) and the
+// flowing water itself (small low bubbles and gurgles, about a dozen a
+// second, a few more when it swells). Two beds play at once, so each has
+// a little over half the bubbles one stream had.
+function buildStream(mix, seed) {
   const r = mix.rate, n = mix.L.length;
-  // How full the stream runs: a slow, small swell, softening twice into a
-  // brief lull (a few seconds each, a little apart from the loop's join).
-  const swell = wander(0.82, 1, 21, 0.7);
-  const lulls = [[8.8, 3.0, 0.6], [20.6, 3.4, 0.66]];   // centre (s), width (s), depth
-  const flow = (t) => {
-    let f = swell(t);
-    for (const [c, w, d] of lulls) {
-      const x = (t - c) / (w / 2);
-      if (x > -1 && x < 1) f *= 1 - d * 0.5 * (1 + Math.cos(Math.PI * x));
-    }
-    return f;
-  };
-  // The water's murmur: low noise only (two lowpasses, no hiss above about
-  // a kilohertz), each side its own, gently rippling.
-  const ripple = wander(0.8, 1, 23, 2.2);
+  const flow = wander(0.85, 1, 21 + seed, 0.7);
+  const ripple = wander(0.8, 1, 23 + seed, 2.2);
   for (let c = 0; c < 2; c++) {
     const out = c ? mix.R : mix.L;
-    const bed = noise(11 + c, n);
+    const bed = noise(11 + seed + c, n);
     const lp1 = new Biquad('lowpass', 760, 0.7, r), lp2 = new Biquad('lowpass', 980, 0.6, r), hp = new Biquad('highpass', 90, 0.7, r);
     let g = 0;
     for (let i = 0; i < n; i++) {
@@ -212,60 +235,83 @@ function buildNature(mix) {
       out[i] += hp.run(lp2.run(lp1.run(bed[i]))) * g;
     }
   }
-  // The flowing water itself: small low bubbles and gurgles, about twenty a
-  // second when it runs full, fewer and fainter in a lull.
-  {
-    const rnd = seeded(31);
-    let t = 0.02;
-    const end = n / r - 0.15;
-    while (t < end) {
-      const f = flow(t);
-      const hi = rnd() < 0.06;
-      const f0 = hi ? 900 + rnd() * 500 : 240 + rnd() * rnd() * 720;
-      const dur = 0.03 + rnd() * 0.07;
-      const f1 = f0 * (1.15 + rnd() * 0.45), pan = (rnd() * 2 - 1) * 0.75;
-      const amp = (hi ? 0.008 : 0.014 + rnd() * rnd() * 0.03) * f;
-      tone(mix, t, dur, f0, f1, amp, 0.004, pan);
-      t += -Math.log(1 - rnd() * 0.999) / (6 + 16 * f * f);
-    }
+  const rnd = seeded(31 + seed);
+  let t = 0.02;
+  const end = n / r - 0.15;
+  while (t < end) {
+    const f = flow(t);
+    const hi = rnd() < 0.06;
+    const f0 = hi ? 900 + rnd() * 500 : 240 + rnd() * rnd() * 720;
+    const dur = 0.03 + rnd() * 0.07;
+    const f1 = f0 * (1.15 + rnd() * 0.45), pan = (rnd() * 2 - 1) * 0.75;
+    const amp = (hi ? 0.008 : 0.014 + rnd() * rnd() * 0.03) * f;
+    tone(mix, t, dur, f0, f1, amp, 0.004, pan);
+    t += -Math.log(1 - rnd() * 0.999) / (0.6 * (6 + 16 * f * f));
   }
-  // Birds: six short calls across the loop, with pauses between them (one in
-  // each lull), near and far, left and right, in a soft space.
-  {
-    const send = new Float32Array(n);
-    const rnd = seeded(61);
-    const calls = [
-      [4.4, 'pair', -0.5, 1], [9.0, 'chirp', 0.45, 0.8], [13.7, 'trill', -0.2, 0.7],
-      [18.1, 'rise', 0.6, 0.9], [21.2, 'pair', 0.2, 0.65], [26.6, 'chirp', -0.6, 0.85],
-    ];
-    for (const [at, kind, pan, near] of calls) {
-      const t0 = at + (rnd() - 0.5) * 0.4;
-      const call = (t, dur, f0, f1, amp) => {
-        whistle(mix, t, dur, f0, f1, amp, pan, send, 0.5);
-        whistle(mix, t, dur * 0.8, f0 * 2, f1 * 2, amp * 0.07, pan, send, 0.5);
-      };
-      if (kind === 'pair') {
-        // a clear two-note whistle, the second lower
-        const f = 3100 + rnd() * 400;
-        call(t0, 0.2, f, f * 0.96, 0.034 * near);
-        call(t0 + 0.3, 0.24, f * 0.84, f * 0.8, 0.03 * near);
-      } else if (kind === 'chirp') {
-        // three quick rising chirps
-        const f = 2900 + rnd() * 400;
-        for (let j = 0; j < 3; j++) call(t0 + j * 0.13, 0.075, f * (1 + 0.04 * j), f * 1.35, 0.04 * near);
-      } else if (kind === 'trill') {
-        // a short run of falling chirps
-        const k = 7, f = 3600 + rnd() * 400, step = 1 / 15;
-        for (let j = 0; j < k; j++) call(t0 + j * step, 0.05, f, f * 0.78, 0.036 * near * (1 - 0.3 * j / k));
-      } else {
-        // one slurred rising whistle and a short lower note
-        const f = 2500 + rnd() * 300;
-        call(t0, 0.34, f, f * 1.36, 0.03 * near);
-        call(t0 + 0.42, 0.12, f * 1.1, f * 1.02, 0.026 * near);
-      }
-    }
-    reverb(mix, send, { size: 0.8, damp: 0.4, feedback: 0.7, wet: 0.3 });
+}
+
+// The bird calls: the four kinds the earlier loop had, in a few voices each,
+// and two more gentle ones. sound.js picks among them, never the same one
+// twice running, and sets each call's side, distance and exact pitch.
+const CALLS = [
+  { kind: 'pair', seed: 1 }, { kind: 'pair', seed: 2, notes: 3 }, { kind: 'pair', seed: 3, low: true },
+  { kind: 'chirp', seed: 4 }, { kind: 'chirp', seed: 5, count: 2 }, { kind: 'chirp', seed: 6, count: 4 },
+  { kind: 'trill', seed: 7 }, { kind: 'trill', seed: 8, count: 5, step: 1 / 11 },
+  { kind: 'rise', seed: 9 }, { kind: 'rise', seed: 10, high: true },
+  { kind: 'seep', seed: 11 }, { kind: 'warble', seed: 12 },
+];
+
+// One call, in the middle, in a soft space (its echo included), with a short
+// silence before it: { L, R }.
+function buildCall(spec, rate) {
+  const rnd = seeded(61 + spec.seed * 7);
+  const parts = [];
+  const call = (t, dur, f0, f1, amp) => parts.push([t, dur, f0, f1, amp]);
+  if (spec.kind === 'pair') {
+    // a clear two-note whistle, the second lower (or three, falling)
+    const f = (spec.low ? 2700 : 3100) + rnd() * 400;
+    const k = spec.notes || 2;
+    for (let j = 0; j < k; j++) call(j * 0.3, j ? 0.24 : 0.2, f * Math.pow(0.84, j), f * Math.pow(0.84, j) * (j ? 0.95 : 0.96), j ? 0.03 : 0.034);
+  } else if (spec.kind === 'chirp') {
+    // quick rising chirps
+    const f = 2900 + rnd() * 400, k = spec.count || 3;
+    for (let j = 0; j < k; j++) call(j * 0.13, 0.075, f * (1 + 0.04 * j), f * 1.35, 0.04);
+  } else if (spec.kind === 'trill') {
+    // a short run of falling chirps
+    const k = spec.count || 7, f = 3600 + rnd() * 400, step = spec.step || 1 / 15;
+    for (let j = 0; j < k; j++) call(j * step, 0.05, f, f * 0.78, 0.036 * (1 - 0.3 * j / k));
+  } else if (spec.kind === 'rise') {
+    // one slurred rising whistle and a short lower note
+    const f = (spec.high ? 2900 : 2500) + rnd() * 300;
+    call(0, 0.34, f, f * 1.36, 0.03);
+    call(0.42, 0.12, f * 1.1, f * 1.02, 0.026);
+  } else if (spec.kind === 'seep') {
+    // one thin, high, falling note, faint
+    const f = 5600 + rnd() * 500;
+    call(0, 0.32, f, f * 0.86, 0.018);
+  } else {
+    // a soft warble between two notes
+    const f = 3000 + rnd() * 300;
+    for (let j = 0; j < 5; j++) call(j * 0.12, 0.09, j % 2 ? f * 1.12 : f, j % 2 ? f * 1.1 : f * 1.02, 0.028 * (1 - 0.12 * j));
   }
+  const lead = 0.02, tail = 1.1;
+  const len = parts.reduce((m, p) => Math.max(m, p[0] + p[1]), 0) + lead + tail;
+  const n = Math.ceil(len * rate);
+  const mix = { L: new Float32Array(n), R: new Float32Array(n), rate };
+  const send = new Float32Array(n);
+  for (const [t, dur, f0, f1, amp] of parts) {
+    whistle(mix, lead + t, dur, f0, f1, amp, 0, send, 0.5);
+    whistle(mix, lead + t, dur * 0.8, f0 * 2, f1 * 2, amp * 0.07, 0, send, 0.5);
+  }
+  reverb(mix, send, { size: 0.8, damp: 0.4, feedback: 0.7, wet: 0.3 });
+  // (the echo dies away to nothing by the end)
+  const fade = Math.round(0.3 * rate);
+  for (const c of ['L', 'R']) {
+    const a = mix[c];
+    for (let i = 0; i < n; i++) a[i] *= NATURE_GAIN;
+    for (let i = 0; i < fade; i++) a[n - 1 - i] *= i / fade;
+  }
+  return { L: mix.L, R: mix.R };
 }
 
 // ------------------------------------------------------------ light dance

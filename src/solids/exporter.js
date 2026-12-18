@@ -208,7 +208,7 @@ export function netSVG(shell, opts = {}) {
     for (const p of shell.panels) {
       if (!drawn(p)) continue;
       const a = opts.art(p);
-      if (!a || (!a.fill && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
+      if (!a || (!a.fill && !(a.tex && a.tex.src) && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
       const poly = polys.get(p);
       // Rest coordinates of the face -> drawing (an affine map of its plane).
       const r0 = p.verts[0], e1 = p.verts[1].clone().sub(r0), e2 = p.verts[2].clone().sub(r0);
@@ -220,6 +220,12 @@ export function netSVG(shell, opts = {}) {
       artOut.push(`<clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})">`);
       const op = (o) => (o != null && o < 1 ? ` opacity="${fmt(o)}"` : '');
       if (a.fill) artOut.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
+      // the painting (Import painting), placed by the map of its pixel grid
+      if (a.tex && a.tex.src) {
+        const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
+        const x0 = +X(p0), y0 = +Y(p0);
+        artOut.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" href="${a.tex.src}"/>`);
+      }
       // filled regions: an image of each area, placed by the map of its pixel grid
       for (const g of a.regions || []) {
         const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
