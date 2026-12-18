@@ -354,7 +354,7 @@
   .ex-go small { font-size: 10.5px; line-height: 1.25; white-space: normal; color: rgba(246, 243, 234, 0.72); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .ex-go[aria-disabled="true"] { opacity: 0.6; }
   .ex-fmt { display: flex; gap: 2px; margin: 0 6px 6px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, 0.2); }
-  .ex-fmt button { flex: 1; min-width: 0; min-height: 30px; padding: 0 4px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--washi); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+  .ex-fmt button { flex: 1 1 auto; min-width: 0; min-height: 30px; padding: 0 4px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--washi); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
   .ex-fmt button[aria-checked="true"] { background: var(--saffron); color: var(--ink); }
   .ex-fmt.one span { flex: 1; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 30px; color: rgba(246, 243, 234, 0.8); }
   @media (max-width: 380px) {
@@ -363,18 +363,44 @@
     .ex-tile .ex-go { min-height: 106px; padding: 10px 4px 6px; }
     .ex-go small { font-size: 10px; }
     .ex-fmt { margin: 0 4px 4px; }
-    .ex-fmt button { font-size: 10.5px; letter-spacing: 0.02em; }
+    .ex-fmt button { font-size: 10.5px; letter-spacing: 0.02em; padding: 0 3px; }
   }
-  /* OBJ – Paintable / UV Mapped: its texture size and files, under the tiles. */
-  .ex-uv { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
-  .sheet .ex-uv p.ex-uv-h { margin: 0 0 8px; font-size: 12px; line-height: 1.35; }
-  .ex-uv-h b { display: block; color: var(--washi); font-size: 12.5px; margin-bottom: 1px; }
-  .ex-uv-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .ex-uv-row > span { flex: none; font-size: 12px; color: rgba(246, 243, 234, 0.78); }
-  .ex-uv-row .ex-fmt { flex: 1; margin: 0; }
-  .sheet label.ex-uv-chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.3; letter-spacing: 0; color: var(--washi); cursor: pointer; min-height: 30px; }
-  .ex-uv-chk input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--saffron); }
-  .ex-uv-chk small { color: rgba(246, 243, 234, 0.7); font-size: 11.5px; }
+  /* Paint-ready OBJ: what the zip holds, under the cards. */
+  .sheet p.ex-uv { margin: -4px 0 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px; line-height: 1.35; }
+  .ex-uv b { color: var(--washi); }
+  /* Paper Pattern: the A4 preview, its pages, the size and the page budget. */
+  .ex-pp, .ex-replay { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .ex-pp h3, .ex-replay h3 { margin: 0 0 8px; font-size: 13px; color: var(--washi); }
+  .pp-stage { display: flex; align-items: center; gap: 6px; }
+  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(46vh, 380px); }
+  .pp-page svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; background: #fff; border-radius: 3px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
+  .pp-page.land svg { width: 100%; height: auto; }
+  .pp-page p { margin: 0; font-size: 12.5px; text-align: center; }
+  .pp-nav { flex: none; width: 36px; min-height: 44px; padding: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16); color: var(--washi); display: grid; place-items: center; }
+  .pp-nav:disabled { opacity: 0.35; }
+  .sheet p.pp-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 8px 0 6px; font-size: 12.5px; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .pp-thumbs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin: 0 0 6px; scrollbar-width: thin; }
+  .pp-thumbs button { flex: none; width: 44px; height: 62px; padding: 2px; margin: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); display: grid; place-items: center; position: relative; }
+  .pp-thumbs button.land { width: 62px; }
+  .pp-thumbs button[aria-current="true"] { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
+  .pp-thumbs svg { display: block; width: 100%; height: 100%; background: #fff; border-radius: 2px; }
+  .pp-thumbs i { position: absolute; right: 2px; bottom: 2px; font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, 0.85); border-radius: 4px; padding: 0 3px; }
+  .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+  .sheet .pp-ctl label { display: block; flex: none; width: 98px; font-size: 12px; letter-spacing: 0; color: rgba(246, 243, 234, 0.85); }
+  .pp-ctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 32px; }
+  .pp-ctl output { flex: none; min-width: 3.6em; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .sheet .pp-ctl select { width: auto; min-height: 36px; padding: 0 10px; font-size: 14px; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
+  .pp-unit { font-size: 12px; color: rgba(246, 243, 234, 0.75); }
+  .pp-choice .check { border-left: 3px solid var(--saffron); }
+  .pp-choice .actions.start { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .pp-choice button { min-height: 40px; padding: 6px 10px; font-size: 12.5px; line-height: 1.2; }
+  .ex-pp .actions.pp-go, .ex-replay .actions.start { margin: 4px 0 0; flex-wrap: wrap; gap: 6px; }
+  /* Making Replay: the finished video, played, paused and scrubbed here. */
+  .ex-replay video { display: block; width: auto; max-width: 100%; max-height: 42vh; margin: 0 auto 8px; border-radius: 10px; background: #0d1024; border: 1px solid var(--line); }
+  .rp-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+  .rp-play { flex: none; width: 44px; min-height: 40px; padding: 0; border-radius: 10px; display: grid; place-items: center; background: var(--saffron); color: var(--ink); border: 0; }
+  .rp-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 32px; }
+  .rp-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--washi); }
   .ex-issue.note-only .check { border-left-color: var(--saffron); }
   .ex-issue .actions.start { flex-wrap: wrap; gap: 6px; }
   .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
@@ -1019,6 +1045,10 @@
   <symbol id="i-surface" viewBox="0 0 24 24"><path d="M4 17 9 6l6 4 5-3v10z"/><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="10" r="1.6"/></symbol>
   <symbol id="i-net" viewBox="0 0 24 24"><path d="M3 14h6v6H3zM9 14h6v6H9zM9 8h6v6H9zM15 8h6v6h-6z"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></symbol>
   <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></symbol>
   <symbol id="s-square" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="0.5"/></symbol>
   <symbol id="s-pent" viewBox="0 0 24 24"><path d="M12 3.5 20.5 9.7 17.3 19.6H6.7L3.5 9.7Z"/></symbol>
@@ -1142,7 +1172,7 @@
   <div id="wsPresets" hidden><div class="ws-mlabel">Presets · test scenes</div></div>
   <button role="menuitem" id="wsSave" title="Save this project in this browser's Studio"><svg class="i"><use href="#i-save"/></svg>Save (Studio)</button>
   <button role="menuitem" id="wsExport" title="Save a file: the 3D model (OBJ, GLB, or OBJ – Paintable / UV Mapped for painting in Procreate), the flat net (A4 PDF or SVG) or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export</button>
-  <button role="menuitem" id="wsTexImport" title="Import painting: put the colour texture painted in Procreate (or another app) on this project's OBJ – Paintable / UV Mapped export back on the model's faces. Pick the shared .zip, or the painted image"><svg class="i"><use href="#i-paintin"/></svg>Import painting</button>
+  <button role="menuitem" id="wsTexImport" title="Apply Artwork: put the colour texture painted in Procreate (or another app) on this model's paint-ready OBJ back on its faces, by the UV map saved with the project. Open the project you exported from first; pick the colour PNG, or the shared .zip"><svg class="i"><use href="#i-paintin"/></svg>Apply Artwork</button>
   <button role="menuitem" id="wsBackup" title="Backup: save one file with every project in this browser's Studio"><svg class="i"><use href="#i-backup"/></svg>Backup</button>
   <button role="menuitem" id="wsRestore" title="Restore: put projects from a backup (or an older project .json) back in the Studio"><svg class="i"><use href="#i-import"/></svg>Restore</button>
   <div class="ws-sep" role="separator"></div>
@@ -1580,25 +1610,21 @@
 <div class="overlay" id="exportDialog" hidden>
   <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <div class="ex-grid" role="group" aria-label="Tap a tile to save that file">
+    <div class="ex-grid" role="group" aria-label="Tap a card to make that file">
       <div class="ex-tile" data-tile="model">
-        <button type="button" class="ex-go" data-ex="model" aria-describedby="exSub-model"><svg class="i"><use href="#i-solid"/></svg><b>3D Model</b><small id="exSub-model">Assembled form</small></button>
-        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:obj" aria-checked="true">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false">GLB</button><button type="button" role="radio" data-fmt="model:uv" aria-checked="false" aria-label="OBJ – Paintable / UV Mapped" title="OBJ – Paintable / UV Mapped">UV</button></div>
+        <button type="button" class="ex-go" data-ex="model" aria-describedby="exSub-model"><svg class="i"><use href="#i-solid"/></svg><b>3D Model</b><small id="exSub-model">Paint-ready OBJ</small></button>
+        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:uv" aria-checked="true" aria-label="Paint-ready OBJ: model, material and colour texture" title="Paint-ready OBJ: model, material and 4096 × 4096 colour texture">Paint</button><button type="button" role="radio" data-fmt="model:obj" aria-checked="false" aria-label="Standard OBJ" title="Standard OBJ: the model alone">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false" aria-label="GLB with face colours" title="GLB with face colours">GLB</button></div>
       </div>
       <div class="ex-tile" data-tile="net">
-        <button type="button" class="ex-go" data-ex="net" aria-describedby="exSub-net"><svg class="i"><use href="#i-net"/></svg><b>2D Flat Net</b><small id="exSub-net">Printable pages</small></button>
-        <div class="ex-fmt" role="radiogroup" aria-label="Flat net format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false">SVG</button></div>
+        <button type="button" class="ex-go" data-ex="net" aria-describedby="exSub-net"><svg class="i"><use href="#i-net"/></svg><b>Paper Pattern</b><small id="exSub-net">A4 PDF to print</small></button>
+        <div class="ex-fmt" role="radiogroup" aria-label="Paper pattern format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true" aria-label="A4 PDF for printing">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false" aria-label="SVG for editing">SVG</button></div>
       </div>
       <div class="ex-tile" data-tile="video">
-        <button type="button" class="ex-go" data-ex="video" aria-describedby="exSub-video"><svg class="i"><use href="#i-video"/></svg><b>Timelapse</b><small id="exSub-video">How you built it</small></button>
+        <button type="button" class="ex-go" data-ex="video" aria-describedby="exSub-video"><svg class="i"><use href="#i-video"/></svg><b>Making Replay</b><small id="exSub-video">How you made it</small></button>
         <div class="ex-fmt one"><span id="exFmt-video">MP4</span></div>
       </div>
     </div>
-    <div class="ex-uv" id="uvOpts" hidden>
-      <p class="ex-uv-h"><b>OBJ – Paintable / UV Mapped</b> To paint in 3D (Procreate and others): the model, with its own unfolded net as the texture map.</p>
-      <div class="ex-uv-row"><span id="uvResLabel">Texture</span><div class="ex-fmt" role="radiogroup" aria-labelledby="uvResLabel"><button type="button" role="radio" data-uvres="2048" aria-checked="true">2048 × 2048</button><button type="button" role="radio" data-uvres="4096" aria-checked="false">4096 × 4096</button></div></div>
-      <label class="ex-uv-chk"><input type="checkbox" id="uvMtl" checked> <span>MTL file and white texture <small>(a .zip folder, ready for Procreate)</small></span></label>
-    </div>
+    <p class="ex-uv" id="uvOpts" hidden><b>Paint-ready OBJ</b> <span id="uvNote">The model, its material and a 4096 × 4096 colour texture in one .zip folder for Procreate, mapped from the model's own net.</span></p>
     <div class="ex-issue" id="uvIssue" hidden>
       <p class="check" id="uvCheck" role="status"></p>
       <div class="actions start" id="uvActRow"><button type="button" id="uvShowBtn">Show the faces</button><button type="button" id="uvSplitBtn" hidden>Export with 1 cut</button></div>
@@ -1606,8 +1632,34 @@
     <div class="ex-issue" id="netIssue" hidden>
       <p class="check" id="netCheck" role="status"></p>
       <div class="actions start" id="netShowRow"><button type="button" id="netShowBtn">Show the face</button></div>
-      <div class="ex-sizes" id="pdfSizes" role="group" aria-label="Smaller sizes that fit" hidden></div>
     </div>
+    <section class="ex-pp" id="ppPanel" hidden aria-labelledby="ppTitle">
+      <h3 id="ppTitle">A4 preview</h3>
+      <div class="pp-stage">
+        <button type="button" class="pp-nav" id="ppPrev" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
+        <div class="pp-page" id="ppPage" role="img" aria-label="Page 1"></div>
+        <button type="button" class="pp-nav" id="ppNext" aria-label="Next page"><svg class="i" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
+      </div>
+      <p class="pp-meta" aria-live="polite"><b id="ppPageNo">Page 1 of 1</b><span id="ppEdgeNow">Shortest edge 30 mm</span></p>
+      <div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div>
+      <div class="pp-ctl"><label for="ppScale">Shortest edge</label><input type="range" id="ppScale" min="5" max="80" step="1" value="30"><output id="ppScaleOut" for="ppScale">30 mm</output></div>
+      <div class="pp-ctl"><label for="ppBudget">Page budget</label><select id="ppBudget"></select><span class="pp-unit">sheets at most</span></div>
+      <div class="pp-choice" id="ppChoice" hidden>
+        <p class="check" id="ppChoiceText" role="status"></p>
+        <div class="actions start"><button type="button" id="ppUseFit" hidden></button><button type="button" id="ppUseEdge" hidden></button><button type="button" id="ppShowFace" hidden>Show the face</button></div>
+      </div>
+      <div class="actions start pp-go"><button type="button" class="primary" id="ppSave">Save PDF</button></div>
+    </section>
+    <section class="ex-replay" id="rpPanel" hidden aria-labelledby="rpTitle">
+      <h3 id="rpTitle">Making Replay</h3>
+      <video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video>
+      <div class="rp-bar">
+        <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
+        <input type="range" id="rpScrub" min="0" max="1000" step="1" value="0" aria-label="Position in the replay">
+        <span class="rp-time" id="rpTime">0:00 / 0:00</span>
+      </div>
+      <div class="actions start"><button type="button" class="primary" id="rpSave">Save video</button><button type="button" id="rpRemake" hidden>Make it again</button></div>
+    </section>
     <div class="tl-progress" id="tlProgress" hidden>
       <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
       <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>

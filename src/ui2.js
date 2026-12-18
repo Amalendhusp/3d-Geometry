@@ -830,7 +830,7 @@ export class WorkspaceUI {
     this.render();
   }
 
-  // ☰ → Import painting: a texture painted on this project's paintable OBJ
+  // ☰ → Apply Artwork: a texture painted on this project's paint-ready OBJ
   // export, put back on the faces (uvtex.js). The outcome is Info's latest
   // line; faces left as they were are lit and named.
   async importPainting(e) {
@@ -845,20 +845,20 @@ export class WorkspaceUI {
     const changed = (r.changed || []).map((c) => c.panel), unmapped = r.unmapped || [];
     const flagged = [...changed, ...unmapped];
     if (!r.ok) {
-      app.toast(`Painting not imported: ${r.why}.`, 9000);
-      this.importIssue = { text: `Import painting: ${r.why}.${changed.length ? ` Changed since the export: ${(r.changed || []).map((c) => `P${c.panel.no} (${c.why})`).join('; ')}.` : ''}`, ids: changed.map((P) => P.id) };
+      app.toast(`Artwork not applied: ${r.why}.`, 12000);
+      this.importIssue = { text: `Apply Artwork: ${r.why}.${changed.length ? ` Changed since the export: ${(r.changed || []).map((c) => `P${c.panel.no} (${c.why})`).join('; ')}.` : ''}`, ids: changed.map((P) => P.id) };
       if (changed.length) ws.showFaces(changed.map((P) => P.id));
       this.render();
       return;
     }
     const n = r.faces.length;
-    const parts = [`Painting placed on ${n} face${n === 1 ? '' : 's'}`];
+    const parts = [`Artwork applied to ${n} face${n === 1 ? '' : 's'}`];
     if (changed.length) parts.push(`${nm(changed)} left as ${changed.length === 1 ? 'it was' : 'they were'}: changed since the export`);
     if (unmapped.length) parts.push(`${nm(unmapped)} not on the map (added after the export)`);
     if (r.missing.length) parts.push(`${r.missing.length} face${r.missing.length === 1 ? '' : 's'} on the map ${r.missing.length === 1 ? 'is' : 'are'} no longer on the model`);
     app.toast(`${parts.join('. ')}. Undo takes it away.`, flagged.length ? 9000 : 5000);
-    this.logDetail(`Import painting: ${r.texture.name} (${r.texture.w} × ${r.texture.h}), placed by ${r.how}, on ${nm(r.faces)}.${r.notes.length ? ` Used ${r.notes.join('; ')}.` : ''}${(r.changed || []).length ? ` Left as they were (their painting would come out stretched): ${r.changed.map((c) => `P${c.panel.no}, ${c.why}`).join('; ')}.` : ''}`);
-    this.importIssue = flagged.length ? { text: `Import painting: ${parts.slice(1).join('; ')}.`, ids: flagged.map((P) => P.id) } : null;
+    this.logDetail(`Apply Artwork: ${r.texture.name} (${r.texture.w} × ${r.texture.h}), placed by ${r.how}, on ${nm(r.faces)}.${r.notes.length ? ` Used ${r.notes.join('; ')}.` : ''}${(r.changed || []).length ? ` Left as they were (their painting would come out stretched): ${r.changed.map((c) => `P${c.panel.no}, ${c.why}`).join('; ')}.` : ''}`);
+    this.importIssue = flagged.length ? { text: `Apply Artwork: ${parts.slice(1).join('; ')}.`, ids: flagged.map((P) => P.id) } : null;
     if (flagged.length) ws.showFaces(flagged.map((P) => P.id));
     this.render();
   }

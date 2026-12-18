@@ -1,6 +1,6 @@
-// Import painting: the colour texture painted in a painting app (Procreate
-// or any other) on the model exported as OBJ – Paintable / UV Mapped, put
-// back on the model's faces.
+// Apply Artwork: the colour texture painted in a painting app (Procreate or
+// any other) on the model exported as a paint-ready OBJ, put back on the
+// model's faces.
 //
 // The texture is placed by the UV map kept with the project when it was
 // exported (uvpaint.js): each face, by its persistent id, gets the part of
@@ -12,7 +12,8 @@
 // painted OBJ: the model, its .mtl and its textures), or several files at
 // once. Which kept map the painting belongs to: the map id written in the
 // exported OBJ, else the map whose UV corners the OBJ's texture coordinates
-// match, else the latest map.
+// match, else (an image alone) the map that fits the model as it is now:
+// the most faces still there with the same shape and size, then the latest.
 //
 // A face is left as it is, and named, when it is no longer on the model, has
 // changed shape or size since the export (its painting would come out
@@ -149,9 +150,14 @@ export function mapMatch(map, vt) {
   return hitF > hit ? { share: hitF / n, flip: true } : { share: hit / n, flip: false };
 }
 
-// The kept map for a painting. Returns { map, how, flip } or { why }.
-export function chooseMap(maps, obj) {
-  if (!maps || !maps.length) return { why: 'this project has no UV map yet: export it as OBJ – Paintable / UV Mapped first, paint that, then import the painting' };
+// Why there is no map to apply a painting with, and what to do.
+export const NO_MAP = 'this model has no saved UV map. Artwork is placed by the map saved with the project when it was exported as a paint-ready OBJ. Open that project (☰ → Open) or restore its backup (☰ → Restore), then Apply Artwork again. If the project was not saved after that export, the map is gone: export the paint-ready model again (Export → 3D Model → Paint) and paint on that';
+
+// The kept map for a painting. fit(map) (optional) counts the faces of the
+// model as it is now that a map can still place. Returns { map, how, flip }
+// or { why }.
+export function chooseMap(maps, obj, fit = null) {
+  if (!maps || !maps.length) return { why: NO_MAP };
   if (obj && obj.mapId) {
     const m = maps.find((x) => x.id === obj.mapId);
     if (m) return { map: m, how: `the map named in the OBJ (${m.id})`, flip: false };
@@ -160,10 +166,31 @@ export function chooseMap(maps, obj) {
     let best = null;
     for (const m of maps) { const r = mapMatch(m, obj.vt); if (!best || r.share > best.share) best = { map: m, ...r }; }
     if (best && best.share >= 0.9) return { map: best.map, how: `the map its texture coordinates match (${best.map.id}, ${Math.round(best.share * 100)}% of corners${best.flip ? ', upside down' : ''})`, flip: best.flip };
-    return { why: `its texture coordinates match none of this project's UV maps (best ${Math.round((best ? best.share : 0) * 100)}% of corners): it was painted on another model or another export of it` };
+    return { why: `its texture coordinates match none of the UV maps saved with this model (best ${Math.round((best ? best.share : 0) * 100)}% of corners): it was painted on another model, or on an export from another project. Open the project it was exported from (☰ → Open) and apply it there` };
   }
-  return { map: maps[0], how: `the latest map (${maps[0].id}${maps[0].at ? `, exported ${new Date(maps[0].at).toLocaleString()}` : ''})`, flip: false };
+  const when = (m) => (m.at ? `, exported ${new Date(m.at).toLocaleString()}` : '');
+  if (fit && maps.length > 1) {
+    // an image alone: the map that still fits the most faces, the latest of equals
+    let best = null;
+    maps.forEach((m, i) => { const n = fit(m); if (!best || n > best.n) best = { m, n, i }; });
+    if (best && best.n > 0) return { map: best.m, how: `the saved map that fits the model as it is (${best.m.id}${when(best.m)}, ${best.n} of ${best.m.panels.length} faces${best.i ? `; ${maps.length} maps saved` : ''})`, flip: false };
+  }
+  return { map: maps[0], how: `the latest map (${maps[0].id}${when(maps[0])})`, flip: false };
 }
+
+// How many of a map's faces are on the model now with the same corners and
+// edge lengths (to 0.5%): those it can place a painting on.
+W.uvMapFit = function (map) {
+  let n = 0;
+  for (const [pid, , q, len] of map.panels) {
+    const P = this.shell.panelById.get(pid);
+    if (!P || q.length !== P.verts.length * 2) continue;
+    const k = P.verts.length;
+    if (Array.isArray(len) && len.length === k && P.verts.some((v, i) => Math.abs(v.distanceTo(P.verts[(i + 1) % k]) * 1000 - len[i]) > Math.max(0.05, 0.005 * len[i]))) continue;
+    n++;
+  }
+  return n;
+};
 
 // ------------------------------------------------------- face by face
 
@@ -259,7 +286,7 @@ W.uvImportFiles = async function (fileList) {
   const names = [...fileList].map((f) => f.name).join(', ');
   const pick = pickFiles(raw);
   if (pick.why) return { ok: false, why: `${names}: ${pick.why}` };
-  const ch = chooseMap(this.uvMaps || [], pick.obj);
+  const ch = chooseMap(this.uvMaps || [], pick.obj, (m) => this.uvMapFit(m));
   if (ch.why) return { ok: false, why: ch.why };
   const img = pick.image;
   const type = sniff(img.data) || typeOf(img.name);
@@ -269,7 +296,7 @@ W.uvImportFiles = async function (fileList) {
   if (dim.w && ch.map.res && dim.w !== ch.map.res) notes.push(`painted at ${dim.w} × ${dim.h} (the map was exported at ${ch.map.res})`);
   const L = this.uvPaintLayers(ch.map, { flip: ch.flip, imgW: dim.w || 2048 });
   if (!L.applied.length) {
-    return { ok: false, why: `none of the faces on the map can take it: ${L.missing.length ? `${L.missing.length} are no longer on the model` : ''}${L.missing.length && L.changed.length ? ', ' : ''}${L.changed.length ? `${L.changed.length} changed shape or size since the export` : ''}`, missing: L.missing, changed: L.changed, unmapped: L.unmapped, map: ch.map };
+    return { ok: false, why: `none of the faces on its UV map can take it: ${L.missing.length ? `${L.missing.length} are no longer on the model` : ''}${L.missing.length && L.changed.length ? ', ' : ''}${L.changed.length ? `${L.changed.length} changed shape or size since the export` : ''}. Open the project as it was saved after the export (☰ → Open), or Undo back to that shape, then Apply Artwork again`, missing: L.missing, changed: L.changed, unmapped: L.unmapped, map: ch.map };
   }
   let tex;
   try { tex = await texPut(img.data, type, base(img.name)); } catch (e) { return { ok: false, why: `${base(img.name)} is not an image this browser can read (${e && e.message ? e.message : e})` }; }

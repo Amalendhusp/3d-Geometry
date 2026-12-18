@@ -252,7 +252,7 @@ export class Composition {
         const rec = { f: typeof a.f === 'string' ? a.f : null, r: Math.abs(rs - rq) < 2e-5 ? rq : rs, ref: a.ref.slice(), s };
         if (rec.f && op(a.fo)) rec.fo = a.fo;
         if (g.length) rec.g = g;
-        // a painting (Import painting): the image's id, its map to the face, the part it covers
+        // a painting (Apply Artwork): the image's id, its map to the face, the part it covers
         const t = a.t;
         if (t && typeof t.id === 'string' && /^t[0-9a-f]{8}[0-9a-f]{1,10}$/.test(t.id) && Array.isArray(t.T) && t.T.length === 6 && t.T.every(Number.isFinite)
           && Array.isArray(t.b) && t.b.length === 4 && t.b.every(Number.isFinite)) {

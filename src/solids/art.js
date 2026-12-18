@@ -20,7 +20,7 @@ import { texImage, texState, texOnChange } from './texstore.js';
 // A face's artwork, from the bottom up:
 //   f, fo   the face's background colour and its opacity (Fill on the
 //           background: "the face beneath the artwork");
-//   t       a painting brought back from a painting app (Import painting):
+//   t       a painting brought back from a painting app (Apply Artwork):
 //           { id, T, b, d }, the image kept by id (texstore.js), T the map
 //           from the image (0..1 across, 0..1 down) to the face's frame, b
 //           the part of the image the face covers, d its pixels per metre.
@@ -263,7 +263,7 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
   const X = (u) => VP[0] * u + VP[4], Y = (v) => VP[3] * v + VP[5];
   if (!walls) {
     if (a.f) { cx.save(); cx.globalAlpha = a.fo ?? 1; cx.fillStyle = a.f; cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height); cx.restore(); }
-    if (a.t) paintPainting(cx, a, fr, VP);
+    if (a.t) paintPainting(cx, a, fr, VP, opts.paintings);
     if (a.g && a.g.length) {
       const VL = mul(VP, viewMat(a, fr));
       for (const g of a.g) {
@@ -311,8 +311,9 @@ const paintCrop = (a, im) => {
   const x1 = Math.min(im.w, Math.ceil(b[2] * im.w) + 2), y1 = Math.min(im.h, Math.ceil(b[3] * im.h) + 2);
   return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
 };
-function paintPainting(cx, a, fr, VP) {
-  const im = texImage(a.t.id);
+function paintPainting(cx, a, fr, VP, given = null) {
+  // (`given`: id -> { img, w, h }, paintings decoded finer for an export)
+  const im = (given && given.get(a.t.id)) || texImage(a.t.id);
   if (!im) return;
   const c = paintCrop(a, im);
   if (!c) return;

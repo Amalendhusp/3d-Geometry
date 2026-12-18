@@ -7,7 +7,7 @@
 //                  timelapse }],
 //     paintings: { id: { type, w, h, name, b64 } } }
 //
-// A painting (Import painting) is kept in IndexedDB by id (texstore.js),
+// A painting (Apply Artwork) is kept in IndexedDB by id (texstore.js),
 // not in the project: each one a project's faces use is written once.
 //
 // A timelapse record holds typed arrays and shares objects between samples;
