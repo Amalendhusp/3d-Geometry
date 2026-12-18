@@ -63,6 +63,7 @@ import './solids/toolset.js'; // the simplified toolbar and its round control
 import './solids/inspect.js'; // with Preview open, a tap on a face, edge or corner lights it on both views
 import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
+import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV map, its files, the maps kept with a project
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

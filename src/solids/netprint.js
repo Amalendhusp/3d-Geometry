@@ -433,6 +433,9 @@ function splitOverlaps(plan) {
     const f = foldBetween(plan, hit.pc, hit.a, hit.b);
     if (!f) return;
     plan.overlapSplits = (plan.overlapSplits || 0) + 1;
+    // (which faces overlapped, and the fold cut to part them: the paintable
+    // OBJ names them rather than cutting without asking)
+    (plan.overlaps || (plan.overlaps = [])).push({ a: hit.a, b: hit.b, cut: f });
     cutFold(plan, f, hit.pc, plan.pieces);
   }
 }

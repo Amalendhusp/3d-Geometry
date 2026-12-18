@@ -43,6 +43,7 @@ export class SolidsUI {
     // Export: three tiles; a tap on a tile saves its file in the format
     // chosen under it (OBJ and A4 PDF unless changed, for this visit).
     this.exFmt = { model: 'obj', net: 'pdf' };
+    this.exUV = { res: 2048, mtl: true };
     $$('#exportDialog [data-ex]').forEach((b) => b.addEventListener('click', () => this.exportKind(b.dataset.ex)));
     $$('#exportDialog [data-fmt]').forEach((b) => b.addEventListener('click', () => {
       const [k, f] = b.dataset.fmt.split(':');
@@ -51,8 +52,35 @@ export class SolidsUI {
       this.clearExportMsg();
       $('#exWeb').hidden = true;
       this.netOffer = null;
+      this.uvOffer = null;
       this.renderExport();
     }));
+    // OBJ – Paintable / UV Mapped: texture size and the MTL + texture files.
+    $$('#uvOpts [data-uvres]').forEach((b) => b.addEventListener('click', () => {
+      if (this.tlBusy || this.exBusy) return;
+      this.exUV.res = Number(b.dataset.uvres);
+      this.clearExportMsg();
+      this.uvOffer = null;
+      this.renderExport();
+    }));
+    $('#uvOpts').addEventListener('keydown', (e) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      const r = e.target.closest('[role="radiogroup"]');
+      if (!r || !(e.key in keys)) return;
+      e.preventDefault();
+      const opts = [...r.querySelectorAll('[role="radio"]')];
+      const nx = opts[(opts.indexOf(document.activeElement) + keys[e.key] + opts.length) % opts.length];
+      nx.click(); nx.focus();
+    });
+    $('#uvMtl').addEventListener('change', (e) => { this.exUV.mtl = e.target.checked; this.clearExportMsg(); this.renderExport(); });
+    on('#uvShowBtn', () => this.showUVIssue());
+    on('#uvSplitBtn', async () => {
+      if (this.exBusy || this.tlBusy) return;
+      this.clearExportMsg();
+      this.exBusy = 'model';
+      this.renderExport();
+      try { await this.exportPaintable({ split: true }); } finally { this.exBusy = null; this.renderExport(); }
+    });
     $('#exportDialog .ex-grid').addEventListener('keydown', (e) => {
       const r = e.target.closest('[role="radiogroup"]');
       const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -382,6 +410,7 @@ export class SolidsUI {
   openExport() {
     this.clearExportMsg();
     this.netOffer = null;
+    this.uvOffer = null;
     $('#exWeb').hidden = true;
     this.renderExport();
     $('#exportDialog').hidden = false;
@@ -395,6 +424,7 @@ export class SolidsUI {
     this.clearExportMsg();
     $('#exWeb').hidden = true;
     if (k !== 'net') this.netOffer = null;
+    if (k !== 'model') this.uvOffer = null;
     const why = this.exBlocked && this.exBlocked[k];
     if (why) { this.renderExport(); this.note(why, true); return; }
     if (k === 'video') { this.renderExport(); return this.exportVideo(); }
@@ -419,7 +449,7 @@ export class SolidsUI {
     if (empty) { sub.net = sub.model = 'Nothing on the table yet'; blocked.net = blocked.model = nothing; }
     else {
       sub.net = this.exFmt.net === 'svg' ? this.renderSVGLine() : this.renderNet();
-      sub.model = this.exFmt.model === 'glb' ? 'Assembled, with face colours' : 'Assembled form, in millimetres';
+      sub.model = { glb: 'Assembled, with face colours', uv: 'OBJ – Paintable / UV Mapped' }[this.exFmt.model] || 'Assembled form, in millimetres';
     }
     const v = this.renderVideo();
     sub.video = v.sub;
@@ -440,7 +470,98 @@ export class SolidsUI {
       b.setAttribute('aria-disabled', String(busy || !!this.exBusy));
     }
     $('#exFmt-video').textContent = (this.tlExt() || 'mp4').toUpperCase();
+    const uvOn = this.exFmt.model === 'uv';
+    $('#uvOpts').hidden = !uvOn;
+    for (const b of $$('#uvOpts [data-uvres]')) {
+      const on = Number(b.dataset.uvres) === this.exUV.res;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.setAttribute('aria-disabled', String(busy || !!this.exBusy));
+    }
+    $('#uvMtl').checked = this.exUV.mtl;
+    $('#uvMtl').disabled = busy || !!this.exBusy;
     this.renderNetOffer();
+    this.renderUVOffer();
+  }
+
+  // ------------------------------------------------------- paintable OBJ
+
+  // What the UV check found (after a tap on 3D Model with UV chosen), while
+  // the model stays the same: what is wrong or worth knowing, Show the faces,
+  // and, for an overlapping net only, the cut that parts it.
+  renderUVOffer() {
+    let o = this.uvOffer;
+    if (o && (o.key !== this.netKey() || this.exFmt.model !== 'uv')) o = this.uvOffer = null;
+    $('#uvIssue').hidden = !o;
+    if (!o) return;
+    $('#uvIssue').classList.toggle('note-only', !!o.saved);
+    $('#uvCheck').textContent = o.text;
+    $('#uvShowBtn').hidden = !(o.panels && o.panels.length);
+    $('#uvShowBtn').textContent = o.panels && o.panels.length === 1 ? 'Show the face' : 'Show the faces';
+    const b = $('#uvSplitBtn');
+    b.hidden = !o.cuts;
+    if (o.cuts) b.textContent = `Export with ${o.cuts} cut${o.cuts === 1 ? '' : 's'}`;
+    b.disabled = !!this.exBusy || !!this.tlBusy;
+  }
+
+  // Close Export and show the faces the UV check named, on the model.
+  showUVIssue() {
+    const o = this.uvOffer;
+    $('#exportDialog').hidden = true;
+    if (o && o.panels && o.panels.length) this.ws.showFaces(o.panels.map((p) => p.id));
+  }
+
+  // 3D model → OBJ – Paintable / UV Mapped: the UV map from the net, checked
+  // first; then a .zip folder (OBJ, MTL, white texture, a picture of the map
+  // and a short how-to) or the OBJ alone.
+  async exportPaintable({ split = false } = {}) {
+    const ws = this.ws;
+    const n = this.netCache();
+    const { res, mtl } = this.exUV;
+    const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText()];
+    this.uvOffer = null;
+    let r;
+    try {
+      r = await ws.uvExport({ res, mtl, split, title: ws.projectInfo().name || 'Untitled', header, plan: n.plan });
+    } catch (e) {
+      this.note(`Not saved: the paintable model could not be made (${e && e.message ? e.message : e}).`, true);
+      return;
+    }
+    const L = r.layout;
+    const lines = (list) => list.map((x) => x.text).join(' ');
+    const ids = (list) => [...new Set(list.flatMap((x) => x.panels || []))];
+    if (!r.ok) {
+      const block = L.problems.filter((x) => x.block);
+      const ov = block.length === 1 && block[0].kind === 'overlap' ? block[0].cuts : 0;
+      this.uvOffer = { key: n.key, text: `The UV map was not saved. ${lines(block)}`, panels: ids(block), cuts: ov };
+      this.lastModel = { kind: 'uv', ok: false, problems: block.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })) };
+      this.renderUVOffer();
+      this.note(ov ? 'Not saved: the net overlaps itself. See above: show the faces, or export with the cut.' : 'Not saved: the UV map has a problem. See above.', true);
+      return;
+    }
+    const st = r.stats;
+    const size = st.sizeMM.toArray().map((x) => x.toFixed(1)).join(' × ');
+    const isl = L.islands.length;
+    const files = r.kind === 'zip'
+      ? `a .zip folder with ${r.fileName.replace(/_paintable\.zip$/, '')}.obj, its .mtl, a white ${res} × ${res} texture and a picture of the map. Unzip it in Files, then drag the folder into Procreate's Gallery`
+      : 'the OBJ alone (no material or texture)';
+    const notes = L.problems.filter((x) => !x.block);
+    this.lastModel = {
+      kind: 'uv', ok: true, name: r.fileName, res, mtl, split, islands: isl, scale: L.scale, triangles: st.triangles, faces: st.faces,
+      vertices: st.vertices, texcoords: st.texcoords, sizeMM: st.sizeMM.toArray(), bytes: r.blob.size, map: r.map.id, obj: r.obj, mtlText: r.mtl,
+      notes: notes.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })),
+    };
+    const done = `Paintable model saved: ${r.fileName}, ${files}. ${st.faces} faces as ${st.triangles} triangles, ${size} mm; UV map from the net: ${isl} island${isl === 1 ? '' : 's'} at one scale, ${(L.scale * res).toFixed(2)} texels per mm${L.cuts ? `, ${L.cuts} cut${L.cuts === 1 ? '' : 's'} added` : ''}.`;
+    if (notes.length) this.uvOffer = { key: n.key, saved: true, text: `Saved, with a note: ${lines(notes)}`, panels: ids(notes), cuts: 0 };
+    const ext = r.kind;
+    if (await this.download(r.blob, r.fileName, { quiet: ['rejected_extension', 'extension_not_enabled'] })) { this.note(done); this.renderUVOffer(); return; }
+    this.uvOffer = null;
+    const err = this.lastDownload && this.lastDownload.error;
+    if (err === 'rejected_extension' || err === 'extension_not_enabled') {
+      this.note(`Not saved: this view cannot save .${ext} files.`, true);
+      $('#exWebExt').textContent = `.${ext}`;
+      $('#exWeb').hidden = false;
+    }
   }
 
   // ------------------------------------------------------- flat net
@@ -814,6 +935,7 @@ export class SolidsUI {
   async exportModel(fmt = 'obj') {
     const ws = this.ws;
     if (!ws.shell.panels.length) { this.note('There is nothing on the table to export yet.', true); return; }
+    if (fmt === 'uv') return this.exportPaintable();
     const pose = 'assembled';
     const base = this.fileBase();
     const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText(), `${ws.shell.panels.length} panels`];

@@ -365,6 +365,18 @@
     .ex-fmt { margin: 0 4px 4px; }
     .ex-fmt button { font-size: 10.5px; letter-spacing: 0.02em; }
   }
+  /* OBJ – Paintable / UV Mapped: its texture size and files, under the tiles. */
+  .ex-uv { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .sheet .ex-uv p.ex-uv-h { margin: 0 0 8px; font-size: 12px; line-height: 1.35; }
+  .ex-uv-h b { display: block; color: var(--washi); font-size: 12.5px; margin-bottom: 1px; }
+  .ex-uv-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+  .ex-uv-row > span { flex: none; font-size: 12px; color: rgba(246, 243, 234, 0.78); }
+  .ex-uv-row .ex-fmt { flex: 1; margin: 0; }
+  .sheet label.ex-uv-chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.3; letter-spacing: 0; color: var(--washi); cursor: pointer; min-height: 30px; }
+  .ex-uv-chk input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--saffron); }
+  .ex-uv-chk small { color: rgba(246, 243, 234, 0.7); font-size: 11.5px; }
+  .ex-issue.note-only .check { border-left-color: var(--saffron); }
+  .ex-issue .actions.start { flex-wrap: wrap; gap: 6px; }
   .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
   .ex-web a { color: var(--saffron); font-weight: 700; word-break: break-all; }
   /* Timelapse: the frame being made, a bar and Stop. */
@@ -1568,7 +1580,7 @@
     <div class="ex-grid" role="group" aria-label="Tap a tile to save that file">
       <div class="ex-tile" data-tile="model">
         <button type="button" class="ex-go" data-ex="model" aria-describedby="exSub-model"><svg class="i"><use href="#i-solid"/></svg><b>3D Model</b><small id="exSub-model">Assembled form</small></button>
-        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:obj" aria-checked="true">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false">GLB</button></div>
+        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:obj" aria-checked="true">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false">GLB</button><button type="button" role="radio" data-fmt="model:uv" aria-checked="false" aria-label="OBJ – Paintable / UV Mapped" title="OBJ – Paintable / UV Mapped">UV</button></div>
       </div>
       <div class="ex-tile" data-tile="net">
         <button type="button" class="ex-go" data-ex="net" aria-describedby="exSub-net"><svg class="i"><use href="#i-net"/></svg><b>2D Flat Net</b><small id="exSub-net">Printable pages</small></button>
@@ -1578,6 +1590,15 @@
         <button type="button" class="ex-go" data-ex="video" aria-describedby="exSub-video"><svg class="i"><use href="#i-video"/></svg><b>Timelapse</b><small id="exSub-video">How you built it</small></button>
         <div class="ex-fmt one"><span id="exFmt-video">MP4</span></div>
       </div>
+    </div>
+    <div class="ex-uv" id="uvOpts" hidden>
+      <p class="ex-uv-h"><b>OBJ – Paintable / UV Mapped</b> To paint in 3D (Procreate and others): the model, with its own unfolded net as the texture map.</p>
+      <div class="ex-uv-row"><span id="uvResLabel">Texture</span><div class="ex-fmt" role="radiogroup" aria-labelledby="uvResLabel"><button type="button" role="radio" data-uvres="2048" aria-checked="true">2048 × 2048</button><button type="button" role="radio" data-uvres="4096" aria-checked="false">4096 × 4096</button></div></div>
+      <label class="ex-uv-chk"><input type="checkbox" id="uvMtl" checked> <span>MTL file and white texture <small>(a .zip folder, ready for Procreate)</small></span></label>
+    </div>
+    <div class="ex-issue" id="uvIssue" hidden>
+      <p class="check" id="uvCheck" role="status"></p>
+      <div class="actions start" id="uvActRow"><button type="button" id="uvShowBtn">Show the faces</button><button type="button" id="uvSplitBtn" hidden>Export with 1 cut</button></div>
     </div>
     <div class="ex-issue" id="netIssue" hidden>
       <p class="check" id="netCheck" role="status"></p>
