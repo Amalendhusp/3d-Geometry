@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Paper Fold Studio</title>
-<meta name="pfs-build" content="0.25.0-preview.3">
+<meta name="pfs-build" content="0.26.0-preview.1">
 <script>
 /* Start-up (before the first paint): only the loading screen shows until
    the scene is ready (main.js calls __pfsBoot.done()). If the scripts do
@@ -354,7 +354,7 @@
   .ex-go small { font-size: 10.5px; line-height: 1.25; white-space: normal; color: rgba(246, 243, 234, 0.72); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .ex-go[aria-disabled="true"] { opacity: 0.6; }
   .ex-fmt { display: flex; gap: 2px; margin: 0 6px 6px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, 0.2); }
-  .ex-fmt button { flex: 1; min-width: 0; min-height: 30px; padding: 0 4px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--washi); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+  .ex-fmt button { flex: 1 1 auto; min-width: 0; min-height: 30px; padding: 0 4px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--washi); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
   .ex-fmt button[aria-checked="true"] { background: var(--saffron); color: var(--ink); }
   .ex-fmt.one span { flex: 1; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 30px; color: rgba(246, 243, 234, 0.8); }
   @media (max-width: 380px) {
@@ -363,18 +363,44 @@
     .ex-tile .ex-go { min-height: 106px; padding: 10px 4px 6px; }
     .ex-go small { font-size: 10px; }
     .ex-fmt { margin: 0 4px 4px; }
-    .ex-fmt button { font-size: 10.5px; letter-spacing: 0.02em; }
+    .ex-fmt button { font-size: 10.5px; letter-spacing: 0.02em; padding: 0 3px; }
   }
-  /* OBJ – Paintable / UV Mapped: its texture size and files, under the tiles. */
-  .ex-uv { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
-  .sheet .ex-uv p.ex-uv-h { margin: 0 0 8px; font-size: 12px; line-height: 1.35; }
-  .ex-uv-h b { display: block; color: var(--washi); font-size: 12.5px; margin-bottom: 1px; }
-  .ex-uv-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .ex-uv-row > span { flex: none; font-size: 12px; color: rgba(246, 243, 234, 0.78); }
-  .ex-uv-row .ex-fmt { flex: 1; margin: 0; }
-  .sheet label.ex-uv-chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; line-height: 1.3; letter-spacing: 0; color: var(--washi); cursor: pointer; min-height: 30px; }
-  .ex-uv-chk input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--saffron); }
-  .ex-uv-chk small { color: rgba(246, 243, 234, 0.7); font-size: 11.5px; }
+  /* Paint-ready OBJ: what the zip holds, under the cards. */
+  .sheet p.ex-uv { margin: -4px 0 12px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px; line-height: 1.35; }
+  .ex-uv b { color: var(--washi); }
+  /* Paper Pattern: the A4 preview, its pages, the size and the page budget. */
+  .ex-pp, .ex-replay { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .ex-pp h3, .ex-replay h3 { margin: 0 0 8px; font-size: 13px; color: var(--washi); }
+  .pp-stage { display: flex; align-items: center; gap: 6px; }
+  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(46vh, 380px); }
+  .pp-page svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; background: #fff; border-radius: 3px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
+  .pp-page.land svg { width: 100%; height: auto; }
+  .pp-page p { margin: 0; font-size: 12.5px; text-align: center; }
+  .pp-nav { flex: none; width: 36px; min-height: 44px; padding: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16); color: var(--washi); display: grid; place-items: center; }
+  .pp-nav:disabled { opacity: 0.35; }
+  .sheet p.pp-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 8px 0 6px; font-size: 12.5px; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .pp-thumbs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin: 0 0 6px; scrollbar-width: thin; }
+  .pp-thumbs button { flex: none; width: 44px; height: 62px; padding: 2px; margin: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); display: grid; place-items: center; position: relative; }
+  .pp-thumbs button.land { width: 62px; }
+  .pp-thumbs button[aria-current="true"] { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
+  .pp-thumbs svg { display: block; width: 100%; height: 100%; background: #fff; border-radius: 2px; }
+  .pp-thumbs i { position: absolute; right: 2px; bottom: 2px; font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, 0.85); border-radius: 4px; padding: 0 3px; }
+  .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+  .sheet .pp-ctl label { display: block; flex: none; width: 98px; font-size: 12px; letter-spacing: 0; color: rgba(246, 243, 234, 0.85); }
+  .pp-ctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 32px; }
+  .pp-ctl output { flex: none; min-width: 3.6em; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .sheet .pp-ctl select { width: auto; min-height: 36px; padding: 0 10px; font-size: 14px; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
+  .pp-unit { font-size: 12px; color: rgba(246, 243, 234, 0.75); }
+  .pp-choice .check { border-left: 3px solid var(--saffron); }
+  .pp-choice .actions.start { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .pp-choice button { min-height: 40px; padding: 6px 10px; font-size: 12.5px; line-height: 1.2; }
+  .ex-pp .actions.pp-go, .ex-replay .actions.start { margin: 4px 0 0; flex-wrap: wrap; gap: 6px; }
+  /* Making Replay: the finished video, played, paused and scrubbed here. */
+  .ex-replay video { display: block; width: auto; max-width: 100%; max-height: 42vh; margin: 0 auto 8px; border-radius: 10px; background: #0d1024; border: 1px solid var(--line); }
+  .rp-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+  .rp-play { flex: none; width: 44px; min-height: 40px; padding: 0; border-radius: 10px; display: grid; place-items: center; background: var(--saffron); color: var(--ink); border: 0; }
+  .rp-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 32px; }
+  .rp-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--washi); }
   .ex-issue.note-only .check { border-left-color: var(--saffron); }
   .ex-issue .actions.start { flex-wrap: wrap; gap: 6px; }
   .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
@@ -1019,6 +1045,10 @@
   <symbol id="i-surface" viewBox="0 0 24 24"><path d="M4 17 9 6l6 4 5-3v10z"/><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="10" r="1.6"/></symbol>
   <symbol id="i-net" viewBox="0 0 24 24"><path d="M3 14h6v6H3zM9 14h6v6H9zM9 8h6v6H9zM15 8h6v6h-6z"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></symbol>
   <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></symbol>
   <symbol id="s-square" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="0.5"/></symbol>
   <symbol id="s-pent" viewBox="0 0 24 24"><path d="M12 3.5 20.5 9.7 17.3 19.6H6.7L3.5 9.7Z"/></symbol>
@@ -1080,7 +1110,7 @@
   <button role="menuitem" id="loadShellBtn" title="The saved-project gallery"><svg class="i"><use href="#i-open"/></svg>Open…<span class="k">Ctrl O</span></button>
   <button role="menuitem" id="saveShellBtn"><svg class="i"><use href="#i-save"/></svg>Save<span class="k">Ctrl S</span></button>
   <hr>
-  <button role="menuitem" id="exportShellBtn" title="Save a file: the 3D model (OBJ, GLB, or OBJ – Paintable / UV Mapped for painting in Procreate), the flat net (A4 PDF or SVG) or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export…</button>
+  <button role="menuitem" id="exportShellBtn" title="Save a file: the 3D model (paint-ready OBJ for Procreate, standard OBJ or GLB), the paper pattern (A4 PDF to print or SVG to edit) or the making replay video"><svg class="i"><use href="#i-export"/></svg>Export…</button>
   <button role="menuitem" id="backupShellBtn" title="Save one file with every project in this browser's gallery"><svg class="i"><use href="#i-backup"/></svg>Project backup…</button>
   <button role="menuitem" id="importShellBtn" title="Put projects from a backup (or an older project .json) back in the gallery"><svg class="i"><use href="#i-import"/></svg>Restore backup…</button>
   <hr>
@@ -1141,8 +1171,8 @@
   <button role="menuitem" id="wsOpen" title="Open a project saved in this browser's Studio"><svg class="i"><use href="#i-open"/></svg>Open (Studio)</button>
   <div id="wsPresets" hidden><div class="ws-mlabel">Presets · test scenes</div></div>
   <button role="menuitem" id="wsSave" title="Save this project in this browser's Studio"><svg class="i"><use href="#i-save"/></svg>Save (Studio)</button>
-  <button role="menuitem" id="wsExport" title="Save a file: the 3D model (OBJ, GLB, or OBJ – Paintable / UV Mapped for painting in Procreate), the flat net (A4 PDF or SVG) or a timelapse video"><svg class="i"><use href="#i-export"/></svg>Export</button>
-  <button role="menuitem" id="wsTexImport" title="Import painting: put the colour texture painted in Procreate (or another app) on this project's OBJ – Paintable / UV Mapped export back on the model's faces. Pick the shared .zip, or the painted image"><svg class="i"><use href="#i-paintin"/></svg>Import painting</button>
+  <button role="menuitem" id="wsExport" title="Save a file: the 3D model (paint-ready OBJ for Procreate, standard OBJ or GLB), the paper pattern (A4 PDF to print or SVG to edit) or the making replay video"><svg class="i"><use href="#i-export"/></svg>Export</button>
+  <button role="menuitem" id="wsTexImport" title="Apply Artwork: put the colour texture painted in Procreate (or another app) on this model's paint-ready OBJ back on its faces, by the UV map saved with the project. Open the project you exported from first; pick the colour PNG, or the shared .zip"><svg class="i"><use href="#i-paintin"/></svg>Apply Artwork</button>
   <button role="menuitem" id="wsBackup" title="Backup: save one file with every project in this browser's Studio"><svg class="i"><use href="#i-backup"/></svg>Backup</button>
   <button role="menuitem" id="wsRestore" title="Restore: put projects from a backup (or an older project .json) back in the Studio"><svg class="i"><use href="#i-import"/></svg>Restore</button>
   <div class="ws-sep" role="separator"></div>
@@ -1198,7 +1228,7 @@
   <div class="sc-label" id="scSoundLabel">Sound</div>
   <div class="sc-row sc-3 sc-tiles" role="group" aria-labelledby="scSoundLabel">
     <button type="button" data-sound="silent" title="Silent: no sound (every visit starts silent)"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span class="sc-t">Silent</span></button>
-    <button type="button" data-sound="nature" title="Nature: a quiet stream and a few birds"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg><span class="sc-t">Nature</span></button>
+    <button type="button" data-sound="nature" title="Nature: a gentle stream, with a bird now and then"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg><span class="sc-t">Nature</span></button>
     <button type="button" data-sound="dance" title="Light dance: a gentle instrumental beat, quietly"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span class="sc-t">Light dance</span></button>
   </div>
 </div></div>
@@ -1580,25 +1610,21 @@
 <div class="overlay" id="exportDialog" hidden>
   <div class="sheet export" role="dialog" aria-labelledby="exportTitle">
     <h2 id="exportTitle">Export</h2>
-    <div class="ex-grid" role="group" aria-label="Tap a tile to save that file">
+    <div class="ex-grid" role="group" aria-label="Tap a card to make that file">
       <div class="ex-tile" data-tile="model">
-        <button type="button" class="ex-go" data-ex="model" aria-describedby="exSub-model"><svg class="i"><use href="#i-solid"/></svg><b>3D Model</b><small id="exSub-model">Assembled form</small></button>
-        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:obj" aria-checked="true">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false">GLB</button><button type="button" role="radio" data-fmt="model:uv" aria-checked="false" aria-label="OBJ – Paintable / UV Mapped" title="OBJ – Paintable / UV Mapped">UV</button></div>
+        <button type="button" class="ex-go" data-ex="model" aria-describedby="exSub-model"><svg class="i"><use href="#i-solid"/></svg><b>3D Model</b><small id="exSub-model">Paint-ready OBJ</small></button>
+        <div class="ex-fmt" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:uv" aria-checked="true" aria-label="Paint-ready OBJ: model, material and colour texture" title="Paint-ready OBJ: model, material and 4096 × 4096 colour texture">Paint</button><button type="button" role="radio" data-fmt="model:obj" aria-checked="false" aria-label="Standard OBJ" title="Standard OBJ: the model alone">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false" aria-label="GLB with face colours" title="GLB with face colours">GLB</button></div>
       </div>
       <div class="ex-tile" data-tile="net">
-        <button type="button" class="ex-go" data-ex="net" aria-describedby="exSub-net"><svg class="i"><use href="#i-net"/></svg><b>2D Flat Net</b><small id="exSub-net">Printable pages</small></button>
-        <div class="ex-fmt" role="radiogroup" aria-label="Flat net format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false">SVG</button></div>
+        <button type="button" class="ex-go" data-ex="net" aria-describedby="exSub-net"><svg class="i"><use href="#i-net"/></svg><b>Paper Pattern</b><small id="exSub-net">A4 PDF to print</small></button>
+        <div class="ex-fmt" role="radiogroup" aria-label="Paper pattern format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true" aria-label="A4 PDF for printing">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false" aria-label="SVG for editing">SVG</button></div>
       </div>
       <div class="ex-tile" data-tile="video">
-        <button type="button" class="ex-go" data-ex="video" aria-describedby="exSub-video"><svg class="i"><use href="#i-video"/></svg><b>Timelapse</b><small id="exSub-video">How you built it</small></button>
+        <button type="button" class="ex-go" data-ex="video" aria-describedby="exSub-video"><svg class="i"><use href="#i-video"/></svg><b>Making Replay</b><small id="exSub-video">How you made it</small></button>
         <div class="ex-fmt one"><span id="exFmt-video">MP4</span></div>
       </div>
     </div>
-    <div class="ex-uv" id="uvOpts" hidden>
-      <p class="ex-uv-h"><b>OBJ – Paintable / UV Mapped</b> To paint in 3D (Procreate and others): the model, with its own unfolded net as the texture map.</p>
-      <div class="ex-uv-row"><span id="uvResLabel">Texture</span><div class="ex-fmt" role="radiogroup" aria-labelledby="uvResLabel"><button type="button" role="radio" data-uvres="2048" aria-checked="true">2048 × 2048</button><button type="button" role="radio" data-uvres="4096" aria-checked="false">4096 × 4096</button></div></div>
-      <label class="ex-uv-chk"><input type="checkbox" id="uvMtl" checked> <span>MTL file and white texture <small>(a .zip folder, ready for Procreate)</small></span></label>
-    </div>
+    <p class="ex-uv" id="uvOpts" hidden><b>Paint-ready OBJ</b> <span id="uvNote">The model, its material and a 4096 × 4096 colour texture in one .zip folder for Procreate, mapped from the model's own net.</span></p>
     <div class="ex-issue" id="uvIssue" hidden>
       <p class="check" id="uvCheck" role="status"></p>
       <div class="actions start" id="uvActRow"><button type="button" id="uvShowBtn">Show the faces</button><button type="button" id="uvSplitBtn" hidden>Export with 1 cut</button></div>
@@ -1606,8 +1632,34 @@
     <div class="ex-issue" id="netIssue" hidden>
       <p class="check" id="netCheck" role="status"></p>
       <div class="actions start" id="netShowRow"><button type="button" id="netShowBtn">Show the face</button></div>
-      <div class="ex-sizes" id="pdfSizes" role="group" aria-label="Smaller sizes that fit" hidden></div>
     </div>
+    <section class="ex-pp" id="ppPanel" hidden aria-labelledby="ppTitle">
+      <h3 id="ppTitle">A4 preview</h3>
+      <div class="pp-stage">
+        <button type="button" class="pp-nav" id="ppPrev" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
+        <div class="pp-page" id="ppPage" role="img" aria-label="Page 1"></div>
+        <button type="button" class="pp-nav" id="ppNext" aria-label="Next page"><svg class="i" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
+      </div>
+      <p class="pp-meta" aria-live="polite"><b id="ppPageNo">Page 1 of 1</b><span id="ppEdgeNow">Shortest edge 30 mm</span></p>
+      <div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div>
+      <div class="pp-ctl"><label for="ppScale">Shortest edge</label><input type="range" id="ppScale" min="5" max="80" step="1" value="30"><output id="ppScaleOut" for="ppScale">30 mm</output></div>
+      <div class="pp-ctl"><label for="ppBudget">Page budget</label><select id="ppBudget"></select><span class="pp-unit">sheets at most</span></div>
+      <div class="pp-choice" id="ppChoice" hidden>
+        <p class="check" id="ppChoiceText" role="status"></p>
+        <div class="actions start"><button type="button" id="ppUseFit" hidden></button><button type="button" id="ppUseEdge" hidden></button><button type="button" id="ppShowFace" hidden>Show the face</button></div>
+      </div>
+      <div class="actions start pp-go"><button type="button" class="primary" id="ppSave">Save PDF</button></div>
+    </section>
+    <section class="ex-replay" id="rpPanel" hidden aria-labelledby="rpTitle">
+      <h3 id="rpTitle">Making Replay</h3>
+      <video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video>
+      <div class="rp-bar">
+        <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
+        <input type="range" id="rpScrub" min="0" max="1000" step="1" value="0" aria-label="Position in the replay">
+        <span class="rp-time" id="rpTime">0:00 / 0:00</span>
+      </div>
+      <div class="actions start"><button type="button" class="primary" id="rpSave">Save video</button><button type="button" id="rpRemake" hidden>Make it again</button></div>
+    </section>
     <div class="tl-progress" id="tlProgress" hidden>
       <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
       <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
@@ -1626,7 +1678,7 @@
       <dt>The screen</dt>
       <dd>☰ (top left): New, Open (Studio), Save (Studio), Export, Backup and Restore, then this Help. Top centre: the petal (2D, Unfold) and the flower (3D, Refold). Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them, and Undo and Redo side by side at the bottom left. Right: Edit, Recess, Fold and Delete, then Move, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
       <dt>Scenery: surface, view, theme and sound</dt>
-      <dd>The round landscape button at the top right opens a small panel; it stays open while you try one choice after another, and the button, a tap outside it or Esc closes it. The tool you are using stays on, and the model and the camera stay where they are. <em>Work surface</em> is what is under the model: <em>On Cutting mat</em>, <em>On Table</em> or <em>No table</em> (the table and mat are hidden; the tools still work on the same plane). <em>Scene view</em> is what is around it: <em>Mountain terrace</em> or <em>Studio</em>. <em>Theme</em> recolours the scenery, the light, the table and mat, and the paper of panels you have not painted: <em>Green</em> (the default, its green cutting mat), <em>Indigo</em> (cool blue light, an indigo mat), <em>Lavender</em> (royal violet, a violet mat with gold lines), <em>Bold</em> (deeper colours, stronger contrast), <em>Dark</em> (a dusk terrace with a lit work table) and <em>Light</em> (bright daylight, pale materials). Your painting, highlights, guides and net lines keep their colours, and your form and Undo history stay as they are. The theme is remembered in this browser. <em>Sound</em> plays one quiet sound: <em>Silent</em>, <em>Nature</em> (a gently flowing stream and a few birds, put together as it plays: the calls, the pauses between them and the stream&#8217;s swells and lulls come differently each time, so it does not repeat) or <em>Light dance</em> (a gentle instrumental beat, a loop). Every visit starts Silent, and Silent stops the sound at once. Both sounds are original, made in the app itself. On an iPhone, the silent (ring) switch also mutes them.</dd>
+      <dd>The round landscape button at the top right opens a small panel; it stays open while you try one choice after another, and the button, a tap outside it or Esc closes it. The tool you are using stays on, and the model and the camera stay where they are. <em>Work surface</em> is what is under the model: <em>On Cutting mat</em>, <em>On Table</em> or <em>No table</em> (the table and mat are hidden; the tools still work on the same plane). <em>Scene view</em> is what is around it: <em>Mountain terrace</em> or <em>Studio</em>. <em>Theme</em> recolours the scenery, the light, the table and mat, and the paper of panels you have not painted: <em>Green</em> (the default, its green cutting mat), <em>Indigo</em> (cool blue light, an indigo mat), <em>Lavender</em> (royal violet, a violet mat with gold lines), <em>Bold</em> (deeper colours, stronger contrast), <em>Dark</em> (a dusk terrace with a lit work table) and <em>Light</em> (bright daylight, pale materials). Your painting, highlights, guides and net lines keep their colours, and your form and Undo history stay as they are. The theme is remembered in this browser. <em>Sound</em> plays one quiet sound: <em>Silent</em>, <em>Nature</em> (a gentle stream that never stops, its flow changing a little, with a bird now and then above it: a single call, a distant one, a brief pair, or a long stretch of water alone. It is put together as it plays, so the calls and the pauses between them come differently each time and it does not repeat) or <em>Light dance</em> (a gentle instrumental beat, a loop). Every visit starts Silent, and Silent stops the sound at once. Both sounds are original, made in the app itself. On an iPhone, the silent (ring) switch also mutes them.</dd>
       <dt>Tools on and off</dt>
       <dd>Tap a tool to turn it on and tap it again to turn it off. Using the top bar (☰ and its menu, Unfold, Refold, the view mode and its Web, AR and VR) turns the active side tool off: its highlight clears, anything you had started but not finished (a drag, a placement, a Delete or Mirror waiting for its second tap) is cancelled, and the tool stays off until you choose it again. Brush and Fill take turns with the other tools in the same way. Esc also turns the active tool off. The ghost (Preview) is not a tool: tapping it leaves Edit, Fold or Delete on.</dd>
       <dt>The round control</dt>
@@ -1660,13 +1712,13 @@
       <dt>Unfold and Refold</dt>
       <dd>Unfold (the petal, 2D) lays every object flat as its net and spaces loose pieces apart so none overlap. When no single net without overlaps can be found, the form is cut along extra seams into flat pieces laid apart, each face appearing once, and Info says so. Refold (the flower, 3D) folds every net that can close back into its form. After 2D, with no tool on, the round control shows the layouts of the selected net (or the only one): it shows a fraction in a square, such as 2 over 10 (this layout over all valid layouts found), and each tap shows the next one; Undo returns to the one before.</dd>
       <dt>Projects and Export</dt>
-      <dd>Save (Studio) keeps the project in this browser's Studio. Open (Studio) shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. ☰ → Backup saves one file with every project in the Studio (geometry, artwork, layouts and saved timelapse history). ☰ → Restore puts a backup's projects back in the Studio; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (☰ → Export) has three tiles: <em>3D Model</em> (OBJ, one file in millimetres; GLB with the face colours; or UV, an <em>OBJ – Paintable / UV Mapped</em> for 3D painting, below), <em>2D Flat Net</em> (an A4 PDF to print, below, or an SVG at the model's own size) and <em>Timelapse</em> (an MP4 video of how you built it, below). Pick the format under a tile, then tap the tile to save. Each tile says what it will save, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
-      <dt>Paint in Procreate: OBJ – Paintable / UV Mapped and Import painting</dt>
-      <dd>Export → 3D Model → UV saves the model with a UV map made from its own net: each face keeps its shape, size and turn, faces joined by a fold stay side by side, and the pieces of the net (islands) are spaced apart on one square texture, all at one scale. Choose the texture size (2048 or 4096) and whether to add the MTL file and a white texture: with them it is a .zip holding a folder for Procreate (unzip it in Files and drag the folder into Procreate's Gallery), a picture of the UV map naming each face, and a README. The map is checked first: if the net would overlap itself, nothing is saved; Export names the faces that overlap, <em>Show the faces</em> lights them on the model, and <em>Export with 1 cut</em> parts them along the fold it names. Faces of separate objects that only touch are named too: join them with Cut &amp; Join for one paintable surface. The map is kept with the project, so save the project after exporting. To bring the painting back: in Procreate, share the painted model as OBJ (or save its texture as an image), then ☰ → <em>Import painting</em> and pick the .zip or the image. Each face takes its part of the painting by its own number and stays painted through Fold, Unfold, Move and Rotate, and on the exported net. A face changed since the export (Edit, Recess) or added after it is left as it was and lit, with its number in Info; export again and repaint it. Undo takes the painting away; a Fill on a face's background replaces it there. Imported paintings are kept in this browser and go into Backup.</dd>
-      <dt>Printable nets</dt>
-      <dd>One tap on Export → 2D Flat Net (PDF) saves an A4 PDF of the net. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The shortest face edge is 30 mm (glue tabs not counted), at one scale on every page. Every face stays whole; a net too large for a page is split only along fold lines, and pieces are packed and turned inside the margins. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. If a face is too large for A4 at 30 mm, Export names it first (<em>Show the face</em> highlights it) and then offers smaller sizes that fit, each saving at once. Print at Actual size / 100% (not “Fit to page”) and check that the line on each page measures 50 mm. If something cannot be cut from flat paper (a warped face, say), Export names it and <em>Show the face</em> highlights it.</dd>
-      <dt>Timelapse</dt>
-      <dd>Export → Timelapse makes a video of how you built the model: placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. The copies drawn while you decide are in it too, when they appeared: the blue Preview as you showed, moved and hid it, the green Mirror copy as it turned (red where it was in the way) until you placed or cancelled it, and the copy of a solid you were joining. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Saving can take a little while; Stop cancels it and the model stays as it is. Tapping Timelapse again before anything changes saves the same video once more.</dd>
+      <dd>Save (Studio) keeps the project in this browser's Studio. Open (Studio) shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. ☰ → Backup saves one file with every project in the Studio (geometry, artwork, layouts and saved timelapse history). ☰ → Restore puts a backup's projects back in the Studio; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (☰ → Export) has three cards: <em>3D Model</em> (<em>Paint</em>, a paint-ready OBJ for Procreate, below; <em>OBJ</em>, the model alone in millimetres; or <em>GLB</em> with the face colours), <em>Paper Pattern</em> (<em>PDF</em>, A4 pages to print, or <em>SVG</em> to edit, below) and <em>Making Replay</em> (a video of how you made it, below). Pick the format under a card, then tap the card. Each card says what it will make, or why it cannot yet. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
+      <dt>Paint in Procreate: paint-ready OBJ and Apply Artwork</dt>
+      <dd>Export → 3D Model → <em>Paint</em> saves a .zip holding a folder for Procreate: the model (OBJ), its material (MTL) and a 4096 × 4096 colour texture, with a picture of the UV map naming each face and a README. Unzip it in Files and drag the folder into Procreate's Gallery. The UV map is made from the model's own net: each face keeps its shape, size and turn, faces joined by a fold stay side by side, and the pieces of the net are spaced apart on the texture, all at one scale. An unpainted model has a white texture; a painted one carries what is on it now (Brush, Fill and artwork applied before), so artwork brought back from Procreate goes out again when you export once more. (A phone that cannot make a picture that large makes it 2048 × 2048.) The map is checked first: if the net would overlap itself, nothing is saved; Export names the faces that overlap, <em>Show the faces</em> lights them on the model, and <em>Export with 1 cut</em> parts them along the fold it names. Faces of separate objects that only touch are named too: join them with Cut &amp; Join for one paintable surface. The map is kept with the project: when the project is saved and unchanged, Export keeps it there for you; otherwise save the project after exporting. The same model exported again keeps the same map. To bring the artwork back: in Procreate, share the painted model as OBJ, or save its colour texture as a PNG. Open the model you exported (☰ → Open, after ☰ → Restore if it is in a backup), then choose ☰ → <em>Apply Artwork</em> and pick the colour PNG or the .zip. Each face takes its part of the artwork by the saved map and stays painted through Fold, Unfold, Move and Rotate, and on the paper pattern. If the model has no saved map, Apply Artwork says what is missing and what to do: open the project as it was saved after the export, or restore its backup; if it was never saved, export the paint-ready model again and paint on that. A face changed since the export (Edit, Recess) or added after it is left as it was and lit, with its number in Info; export again and repaint it. Undo takes the artwork away; a Fill on a face's background replaces it there. Applied artwork is kept with the project and goes into Backup. Apply Artwork brings back a painting only: a whole Paper Fold Studio project is opened with ☰ → Open, or brought back from a backup with ☰ → Restore.</dd>
+      <dt>Paper Pattern: A4 PDF and SVG</dt>
+      <dd>Export → Paper Pattern → <em>PDF</em> shows an A4 preview first. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The preview shows the current page, thumbnails of every page (tap one to go to it), the page number and total, and the shortest panel edge at the current size. It starts with that edge at 30 mm (glue tabs not counted), at one scale on every page. The <em>Shortest edge</em> slider makes the pattern larger or smaller, and <em>Page budget</em> sets the most sheets you want, up to 10; the preview follows as you change them. Pieces are turned and packed onto as few sheets as possible, on portrait or landscape pages, before anything is split, so a simple net takes one sheet when it fits. A piece too large for a page is split only along fold lines, keeping joined panels together where it can; both sides of each split are marked S1, S2… with the page of the other side, so you can glue them back together. If 30 mm and your page budget cannot both be met, the preview says so and offers both: the largest edge that fits the budget, or your size on more pages. <em>Save PDF</em> saves what the preview shows. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. Each page has print margins, a key to its lines and a 50 mm check line: print at Actual size / 100% (not “Fit to page”) and check that the line measures 50 mm. If something cannot be cut from flat paper (a warped face, say) or a face is too large for A4, the preview names it and <em>Show the face</em> highlights it. Export → Paper Pattern → <em>SVG</em> saves the pattern at the model's own size, the same as the Preview, to edit in a drawing app or a cutting machine's software: each panel and each fold is its own path, in layers (Panels, Glue tabs, Folds, Cut, Labels, Legend).</dd>
+      <dt>Making Replay</dt>
+      <dd>Export → Making Replay makes a video of how you built the model: placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. The copies drawn while you decide are in it too, when they appeared: the blue Preview as you showed, moved and hid it, the green Mirror copy as it turned (red where it was in the way) until you placed or cancelled it, and the copy of a solid you were joining. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Making it can take a little while; Stop cancels it and the model stays as it is. When it is made, it plays in the Export window: play and pause it, or drag the bar to any moment, then <em>Save video</em> to keep it as an MP4. If you change the model after it was made, <em>Make it again</em> brings it up to date.</dd>
       <dt>AR and VR</dt>
       <dd>AR shows the model in your room on a device that supports it. In VR, grab the yellow bar at the table's front edge to move, raise or lower the table and the round knobs to turn it; the control panel on your left has the same tools. Point and hold the trigger, or pinch with tracked hands, to use them.</dd>
     </dl>

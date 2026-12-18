@@ -1,5 +1,5 @@
 import { PRESETS } from './workspace.js';
-import { netSVGDoc, netLayoutA4, netPDF, smallerSizes, fileBase, A4, DEFAULT_SHORTEST } from './netprint.js';
+import { netSVGDoc, netLayoutA4, netPDF, sheetSVG, fitBudget, maxScale, fileBase, DEFAULT_SHORTEST, PAGE_BUDGET, MAX_BUDGET } from './netprint.js';
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { makeBackup, readBackup, restoreBackup } from './backup.js';
@@ -39,11 +39,13 @@ export class SolidsUI {
     on('#addCubeBtn', () => ws.addSolid(ws.addType));
     $('#addTypeSel').addEventListener('change', (e) => ws.setAddType(e.target.value));
     // (closing Export while a video is being made stops it)
-    on('#exportClose', () => { if (this.tlBusy) this.tlBusy.abort(); $('#exportDialog').hidden = true; });
-    // Export: three tiles; a tap on a tile saves its file in the format
-    // chosen under it (OBJ and A4 PDF unless changed, for this visit).
-    this.exFmt = { model: 'obj', net: 'pdf' };
-    this.exUV = { res: 2048, mtl: true };
+    on('#exportClose', () => { if (this.tlBusy) this.tlBusy.abort(); this.rpPause(); $('#exportDialog').hidden = true; });
+    // Export: three cards; a tap on a card makes its file in the format
+    // chosen under it (the paint-ready OBJ and the A4 PDF unless changed, for
+    // this visit). Paper Pattern's PDF and Making Replay show a preview first.
+    this.exFmt = { model: 'uv', net: 'pdf' };
+    this.exUV = { res: 4096, mtl: true };
+    this.pp = { open: false, edge: DEFAULT_SHORTEST, budget: PAGE_BUDGET, page: 0, key: null, keep: null };
     $$('#exportDialog [data-ex]').forEach((b) => b.addEventListener('click', () => this.exportKind(b.dataset.ex)));
     $$('#exportDialog [data-fmt]').forEach((b) => b.addEventListener('click', () => {
       const [k, f] = b.dataset.fmt.split(':');
@@ -53,26 +55,9 @@ export class SolidsUI {
       $('#exWeb').hidden = true;
       this.netOffer = null;
       this.uvOffer = null;
+      if (k === 'net' && f !== 'pdf') this.pp.open = false;
       this.renderExport();
     }));
-    // OBJ – Paintable / UV Mapped: texture size and the MTL + texture files.
-    $$('#uvOpts [data-uvres]').forEach((b) => b.addEventListener('click', () => {
-      if (this.tlBusy || this.exBusy) return;
-      this.exUV.res = Number(b.dataset.uvres);
-      this.clearExportMsg();
-      this.uvOffer = null;
-      this.renderExport();
-    }));
-    $('#uvOpts').addEventListener('keydown', (e) => {
-      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-      const r = e.target.closest('[role="radiogroup"]');
-      if (!r || !(e.key in keys)) return;
-      e.preventDefault();
-      const opts = [...r.querySelectorAll('[role="radio"]')];
-      const nx = opts[(opts.indexOf(document.activeElement) + keys[e.key] + opts.length) % opts.length];
-      nx.click(); nx.focus();
-    });
-    $('#uvMtl').addEventListener('change', (e) => { this.exUV.mtl = e.target.checked; this.clearExportMsg(); this.renderExport(); });
     on('#uvShowBtn', () => this.showUVIssue());
     on('#uvSplitBtn', async () => {
       if (this.exBusy || this.tlBusy) return;
@@ -98,9 +83,11 @@ export class SolidsUI {
       const i = tiles.indexOf(e.target);
       tiles[(i + keys[e.key] + tiles.length) % tiles.length].focus();
     });
-    // Timelapse: Stop while it is being made.
+    // Making Replay: Stop while it is being made.
     on('#tlStop', () => { if (this.tlBusy) this.tlBusy.abort(); });
     on('#netShowBtn', () => this.showNetIssue());
+    this.buildPlanner();
+    this.buildReplay();
     // Saving: inside the Claude viewer, through its downloads capability
     // (asked for at load so a Save press can use it at once); elsewhere,
     // an ordinary browser download.
@@ -412,6 +399,8 @@ export class SolidsUI {
     this.clearExportMsg();
     this.netOffer = null;
     this.uvOffer = null;
+    this.pp.open = false;
+    this.rpOpen = false;
     $('#exWeb').hidden = true;
     this.renderExport();
     $('#exportDialog').hidden = false;
@@ -428,11 +417,14 @@ export class SolidsUI {
     if (k !== 'model') this.uvOffer = null;
     const why = this.exBlocked && this.exBlocked[k];
     if (why) { this.renderExport(); this.note(why, true); return; }
-    if (k === 'video') { this.renderExport(); return this.exportVideo(); }
+    if (k === 'video') { this.renderExport(); return this.replayTap(); }
+    // Paper Pattern (PDF): the first tap shows the A4 preview; Save PDF (or
+    // another tap on the card) saves what it shows.
+    if (k === 'net' && this.exFmt.net === 'pdf' && !this.pp.open) { this.openPlanner(); return; }
     this.exBusy = k;
     this.renderExport();
     try {
-      if (k === 'net') await (this.exFmt.net === 'svg' ? this.exportSVG() : this.exportNet());
+      if (k === 'net') await (this.exFmt.net === 'svg' ? this.exportSVG() : this.exportNet(this.pp.edge));
       else if (k === 'model') await this.exportModel(this.exFmt.model);
     } finally {
       this.exBusy = null;
@@ -450,7 +442,8 @@ export class SolidsUI {
     if (empty) { sub.net = sub.model = 'Nothing on the table yet'; blocked.net = blocked.model = nothing; }
     else {
       sub.net = this.exFmt.net === 'svg' ? this.renderSVGLine() : this.renderNet();
-      sub.model = { glb: 'Assembled, with face colours', uv: 'OBJ – Paintable / UV Mapped' }[this.exFmt.model] || 'Assembled form, in millimetres';
+      const painted = !!(ws.artCount && ws.artCount());
+      sub.model = { glb: 'GLB, with face colours', obj: 'Standard OBJ, in millimetres' }[this.exFmt.model] || (painted ? 'Paint-ready OBJ, with your artwork' : 'Paint-ready OBJ, white texture');
     }
     const v = this.renderVideo();
     sub.video = v.sub;
@@ -471,18 +464,17 @@ export class SolidsUI {
       b.setAttribute('aria-disabled', String(busy || !!this.exBusy));
     }
     $('#exFmt-video').textContent = (this.tlExt() || 'mp4').toUpperCase();
-    const uvOn = this.exFmt.model === 'uv';
+    // (the note gives way while the A4 preview or the replay is open)
+    const uvOn = this.exFmt.model === 'uv' && !empty && !this.pp.open && !this.rpOpen;
     $('#uvOpts').hidden = !uvOn;
-    for (const b of $$('#uvOpts [data-uvres]')) {
-      const on = Number(b.dataset.uvres) === this.exUV.res;
-      b.setAttribute('aria-checked', String(on));
-      b.tabIndex = on ? 0 : -1;
-      b.setAttribute('aria-disabled', String(busy || !!this.exBusy));
+    if (uvOn) {
+      const painted = !!(ws.artCount && ws.artCount());
+      $('#uvNote').textContent = `The model, its material and a ${this.exUV.res} × ${this.exUV.res} colour texture (${painted ? 'the artwork now on the model' : 'white, ready to paint'}) in one .zip folder for Procreate, mapped from the model's own net. Standard OBJ and GLB are the other choices.`;
     }
-    $('#uvMtl').checked = this.exUV.mtl;
-    $('#uvMtl').disabled = busy || !!this.exBusy;
     this.renderNetOffer();
     this.renderUVOffer();
+    this.renderPlanner();
+    this.renderReplay();
   }
 
   // ------------------------------------------------------- paintable OBJ
@@ -512,9 +504,9 @@ export class SolidsUI {
     if (o && o.panels && o.panels.length) this.ws.showFaces(o.panels.map((p) => p.id));
   }
 
-  // 3D model → OBJ – Paintable / UV Mapped: the UV map from the net, checked
-  // first; then a .zip folder (OBJ, MTL, white texture, a picture of the map
-  // and a short how-to) or the OBJ alone.
+  // 3D Model → paint-ready OBJ: the UV map from the net, checked first; then
+  // a .zip folder (OBJ, MTL, the colour texture, white or with the artwork
+  // now on the model, a picture of the map and a short how-to).
   async exportPaintable({ split = false } = {}) {
     const ws = this.ws;
     const n = this.netCache();
@@ -525,7 +517,7 @@ export class SolidsUI {
     try {
       r = await ws.uvExport({ res, mtl, split, title: ws.projectInfo().name || 'Untitled', header, plan: n.plan });
     } catch (e) {
-      this.note(`Not saved: the paintable model could not be made (${e && e.message ? e.message : e}).`, true);
+      this.note(`Not saved: the paint-ready model could not be made (${e && e.message ? e.message : e}).`, true);
       return;
     }
     const L = r.layout;
@@ -543,16 +535,22 @@ export class SolidsUI {
     const st = r.stats;
     const size = st.sizeMM.toArray().map((x) => x.toFixed(1)).join(' × ');
     const isl = L.islands.length;
+    const tr = r.texRes || res;
+    const tex = r.painted ? `the ${tr} × ${tr} colour texture with the artwork on ${r.painted.faces} face${r.painted.faces === 1 ? '' : 's'}` : `a white ${tr} × ${tr} texture`;
     const files = r.kind === 'zip'
-      ? `a .zip folder with ${r.fileName.replace(/_paintable\.zip$/, '')}.obj, its .mtl, a white ${res} × ${res} texture and a picture of the map. Unzip it in Files, then drag the folder into Procreate's Gallery`
+      ? `a .zip folder with ${r.fileName.replace(/_paint-ready\.zip$/, '')}.obj, its .mtl, ${tex} and a picture of the map. Unzip it in Files, then drag the folder into Procreate's Gallery`
       : 'the OBJ alone (no material or texture)';
+    const info = ws.projectInfo();
+    const keep = r.map.saved ? ` Its UV map is kept with the saved project “${info.name}”, for Apply Artwork.`
+      : ` Save the project (☰ → Save) to keep its UV map for Apply Artwork.`;
+    const lost = r.painted && r.painted.missing.length ? ` ${r.painted.missing.length === 1 ? 'One painting' : `${r.painted.missing.length} paintings`} brought back earlier ${r.painted.missing.length === 1 ? 'is' : 'are'} not in this browser any more and could not be included.` : '';
     const notes = L.problems.filter((x) => !x.block);
     this.lastModel = {
-      kind: 'uv', ok: true, name: r.fileName, res, mtl, split, islands: isl, scale: L.scale, triangles: st.triangles, faces: st.faces,
-      vertices: st.vertices, texcoords: st.texcoords, sizeMM: st.sizeMM.toArray(), bytes: r.blob.size, map: r.map.id, obj: r.obj, mtlText: r.mtl,
+      kind: 'uv', ok: true, name: r.fileName, res, texRes: tr, mtl, split, islands: isl, scale: L.scale, triangles: st.triangles, faces: st.faces,
+      vertices: st.vertices, texcoords: st.texcoords, sizeMM: st.sizeMM.toArray(), bytes: r.blob.size, map: r.map.id, mapSaved: r.map.saved, reused: r.reused, painted: r.painted, obj: r.obj, mtlText: r.mtl,
       notes: notes.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })),
     };
-    const done = `Paintable model saved: ${r.fileName}, ${files}. ${st.faces} faces as ${st.triangles} triangles, ${size} mm; UV map from the net: ${isl} island${isl === 1 ? '' : 's'} at one scale, ${(L.scale * res).toFixed(2)} texels per mm${L.cuts ? `, ${L.cuts} cut${L.cuts === 1 ? '' : 's'} added` : ''}.`;
+    const done = `Paint-ready model saved: ${r.fileName}, ${files}. ${st.faces} faces as ${st.triangles} triangles, ${size} mm; UV map from the net: ${isl} island${isl === 1 ? '' : 's'} at one scale, ${(L.scale * tr).toFixed(2)} texels per mm${L.cuts ? `, ${L.cuts} cut${L.cuts === 1 ? '' : 's'} added` : ''}.${keep}${lost}`;
     if (notes.length) this.uvOffer = { key: n.key, saved: true, text: `Saved, with a note: ${lines(notes)}`, panels: ids(notes), cuts: 0 };
     const ext = r.kind;
     if (await this.download(r.blob, r.fileName, { quiet: ['rejected_extension', 'extension_not_enabled'] })) { this.note(done); this.renderUVOffer(); return; }
@@ -567,6 +565,8 @@ export class SolidsUI {
 
   // ------------------------------------------------------- flat net
 
+  // ------------------------------------------------------- paper pattern
+
   // The net worked out from the model as it is now (on a copy: the model
   // is never changed), kept while the model stays the same.
   netKey() {
@@ -577,46 +577,71 @@ export class SolidsUI {
 
   netCache() {
     const key = this.netKey();
-    if (!this.net || this.net.key !== key) {
+    const panels = this.ws.shell.panels;
+    // (the same model opened again has new panels with the same ids: the plan
+    // is made again for them, though the size chosen stays)
+    const same = this.net && this.net.key === key;
+    if (!same || this.net.panels.length !== panels.length || this.net.panels.some((p, i) => p !== panels[i])) {
       let plan;
       try { plan = this.ws.netPlan(); } catch (e) { plan = { error: `The net could not be worked out (${e && e.message ? e.message : e}).` }; }
-      this.net = { key, plan, a4: new Map(), sizes: null };
+      this.net = { key, panels: panels.slice(), plan, a4: new Map(), maxEdge: null, fits: new Map() };
+      if (!same) {
+        // (another model: the pattern starts again at 30 mm; the page budget stays)
+        this.pp.edge = DEFAULT_SHORTEST;
+        this.pp.page = 0;
+        this.pp.keep = null;
+      }
     }
     return this.net;
   }
 
   netA4(shortest) {
     const n = this.netCache();
-    if (!n.a4.has(shortest)) n.a4.set(shortest, netLayoutA4(n.plan, shortest));
+    if (!n.a4.has(shortest)) {
+      n.a4.set(shortest, netLayoutA4(n.plan, shortest));
+      if (n.a4.size > 80) n.a4.delete(n.a4.keys().next().value);
+    }
     return n.a4.get(shortest);
   }
 
-  netSizes() {
+  // The largest shortest edge (mm) at which every face fits an A4 sheet.
+  netMaxEdge() {
     const n = this.netCache();
-    if (!n.sizes) n.sizes = smallerSizes(n.plan, DEFAULT_SHORTEST);
-    return n.sizes;
+    // (every face fits a sheet up to maxScale; with its glue tabs and
+    // neighbours it may need a little less: the largest whole mm that lays out)
+    if (n.maxEdge == null) n.maxEdge = n.plan.error ? 0 : (fitBudget((s) => this.netA4(s), Infinity, Math.floor(maxScale(n.plan) * n.plan.shortest), 5) || 0);
+    return n.maxEdge;
   }
 
-  // The Flat net row's line: pages at 30 mm, or what is in the way.
+  // The largest whole millimetre, at most `from`, that fits `budget` sheets.
+  netFit(budget, from) {
+    const n = this.netCache();
+    const k = `${budget}|${from}`;
+    if (!n.fits.has(k)) n.fits.set(k, fitBudget((s) => this.netA4(s), budget, Math.min(from, Math.floor(this.netMaxEdge())), 5));
+    return n.fits.get(k);
+  }
+
+  // The Paper Pattern card's line (PDF): pages at the size chosen.
   renderNet() {
     const n = this.netCache();
-    const plan = n.plan;
-    if (plan.error) return 'Not ready: tap to see why';
-    const L = this.netA4(DEFAULT_SHORTEST);
-    if (L.tooBig) return `${L.tooBig.panel ? `Face P${L.tooBig.panel.no}` : 'A piece'} too large at ${DEFAULT_SHORTEST} mm: tap for sizes`;
+    if (n.plan.error) return 'Not ready: tap to see why';
+    const e = this.pp.edge;
+    const L = this.netA4(e);
+    if (L.tooBig) return `Too large for A4 at ${e} mm: tap to choose a size`;
     const pages = L.pages.length;
-    return `A4, ${pages} page${pages === 1 ? '' : 's'}, shortest edge ${DEFAULT_SHORTEST} mm`;
+    const pg = `${pages} page${pages === 1 ? '' : 's'}`;
+    return this.pp.open ? `Tap to save: A4, ${pg}, ${e} mm` : `A4 PDF, ${pg} at ${e} mm: tap to preview`;
   }
 
   // The SVG line: the net at the model's own size.
   renderSVGLine() {
     const plan = this.netCache().plan;
     if (plan.error) return 'Not ready: tap to see why';
-    return 'One sheet at the true size';
+    return "SVG to edit, at the model's own size";
   }
 
-  // What blocks the PDF, and the smaller sizes that fit when a face is too
-  // large (shown after a tap on Flat net, while the model stays the same).
+  // What blocks the SVG (after a tap on Paper Pattern, while the model stays
+  // the same), with Show the face.
   renderNetOffer() {
     let o = this.netOffer;
     if (o && o.key !== this.netKey()) o = this.netOffer = null;
@@ -625,37 +650,210 @@ export class SolidsUI {
     if (!o) return;
     $('#netCheck').textContent = o.text;
     $('#netShowRow').hidden = !this.netIssue;
-    const box = $('#pdfSizes');
-    const sizes = o.sizes || [];
-    box.hidden = !sizes.length;
-    const sig = `${o.key}|${sizes.map((x) => x.shortest).join(',')}`;
-    if (box.dataset.sig === sig) return;
-    box.dataset.sig = sig;
-    box.replaceChildren();
-    for (const it of sizes) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.size = String(it.shortest);
-      b.textContent = `Save at ${it.shortest} mm · ${it.pages} page${it.pages === 1 ? '' : 's'}`;
-      b.addEventListener('click', async () => {
-        if (this.exBusy || this.tlBusy) return;
-        this.clearExportMsg();
-        this.exBusy = 'net';
-        this.renderExport();
-        try { await this.exportNet(it.shortest); } finally { this.exBusy = null; this.renderExport(); }
-      });
-      box.appendChild(b);
-    }
   }
 
   // Close Export and show the face that blocks the net.
-  showNetIssue() {
-    const panels = this.netIssue;
+  showNetIssue(panels = this.netIssue) {
     $('#exportDialog').hidden = true;
+    this.rpPause();
     if (panels && panels.length) this.ws.focusIds(panels.map((p) => p.id));
   }
 
-  // ------------------------------------------------------- timelapse
+  // ------------------------------------------------- the A4 preview
+
+  buildPlanner() {
+    const sel = $('#ppBudget');
+    for (let i = 1; i <= MAX_BUDGET; i++) { const o = document.createElement('option'); o.value = String(i); o.textContent = String(i); sel.appendChild(o); }
+    sel.addEventListener('change', () => { this.pp.budget = Number(sel.value); this.pp.keep = null; this.renderExport(); });
+    const sc = $('#ppScale');
+    sc.addEventListener('input', () => { this.pp.edge = Number(sc.value); this.pp.keep = null; this.ppSoon(); });
+    sc.addEventListener('change', () => { this.pp.edge = Number(sc.value); clearTimeout(this.ppIdle); this.renderExport(); });
+    $('#ppPrev').addEventListener('click', () => this.ppGo(this.pp.page - 1));
+    $('#ppNext').addEventListener('click', () => this.ppGo(this.pp.page + 1));
+    $('#ppThumbs').addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) this.ppGo(Number(b.dataset.page)); });
+    $('#ppPanel').addEventListener('keydown', (e) => {
+      if (e.target.closest('input, select')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); this.ppGo(this.pp.page - 1); }
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); this.ppGo(this.pp.page + 1); }
+    });
+    $('#ppUseFit').addEventListener('click', () => {
+      const v = Number($('#ppUseFit').dataset.edge);
+      if (!v) return;
+      this.pp.edge = v; this.pp.page = 0; this.pp.keep = null;
+      this.clearExportMsg();
+      this.renderExport();
+    });
+    $('#ppUseEdge').addEventListener('click', () => {
+      const pages = Number($('#ppUseEdge').dataset.pages);
+      if (pages && pages <= MAX_BUDGET) this.pp.budget = pages;
+      this.pp.keep = `${this.netKey()}|${this.pp.edge}|${this.pp.budget}`;
+      this.clearExportMsg();
+      this.renderExport();
+    });
+    $('#ppShowFace').addEventListener('click', () => this.showNetIssue(this.ppFace));
+    $('#ppSave').addEventListener('click', async () => {
+      if (this.exBusy || this.tlBusy) return;
+      this.clearExportMsg();
+      this.exBusy = 'net';
+      this.renderExport();
+      try { await this.exportNet(this.pp.edge); } finally { this.exBusy = null; this.renderExport(); }
+    });
+  }
+
+  openPlanner() {
+    this.pp.open = true;
+    this.renderExport();
+    requestAnimationFrame(() => {
+      $('#ppPanel').scrollIntoView?.({ block: 'nearest' });
+      $('#ppSave').focus({ preventScroll: true });
+    });
+  }
+
+  // While the slider moves: the page and its numbers at once, the rest once it rests.
+  ppSoon() {
+    if (!this.ppRaf) this.ppRaf = requestAnimationFrame(() => { this.ppRaf = 0; this.renderPlanner(false); });
+    clearTimeout(this.ppIdle);
+    this.ppIdle = setTimeout(() => this.renderExport(), 260);
+  }
+
+  ppGo(k) {
+    const L = this.netA4(this.pp.edge);
+    if (!L || L.tooBig || !L.pages.length) return;
+    this.pp.page = Math.max(0, Math.min(L.pages.length - 1, k));
+    this.renderPlanner(false);
+    $(`#ppThumbs button[data-page="${this.pp.page}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // Each face's artwork for the preview and the PDF (the same, made once).
+  ppArt() {
+    const ws = this.ws;
+    if (!ws.artForExport) return null;
+    const k = `${this.netKey()}|${ws.comp.artRev || 0}`;
+    if (!this.ppArtC || this.ppArtC.k !== k) this.ppArtC = { k, m: new Map() };
+    const m = this.ppArtC.m;
+    return (p) => { if (!m.has(p)) m.set(p, ws.artForExport(p)); return m.get(p); };
+  }
+
+  ppFills() {
+    const art = this.ppArt();
+    return art ? (p) => { const a = art(p); return a && a.fill ? { fill: a.fill, fillO: a.fillO } : null; } : null;
+  }
+
+  // The A4 preview: the page, its thumbnails, the page and the size, the
+  // slider and the page budget, and the choice when the two cannot both be
+  // met. `full` false: only what changes while the slider moves.
+  renderPlanner(full = true) {
+    const ws = this.ws;
+    const show = this.pp.open && this.exFmt.net === 'pdf' && ws.shell.panels.length > 0;
+    $('#ppPanel').hidden = !show;
+    if (!show) return;
+    const n = this.netCache();
+    const pp = this.pp;
+    const busy = !!this.exBusy || !!this.tlBusy;
+    const choice = $('#ppChoice'), bFit = $('#ppUseFit'), bEdge = $('#ppUseEdge'), bFace = $('#ppShowFace');
+    const pl = (k) => `${k} page${k === 1 ? '' : 's'}`;
+    const mm = (v) => (Math.round(v * 10) / 10).toString();
+    $('#ppBudget').value = String(pp.budget);
+    if (n.plan.error) {
+      const box = $('#ppPage');
+      box.replaceChildren();
+      const p = document.createElement('p'); p.textContent = 'No pattern yet.'; box.appendChild(p);
+      this.ppSig = null; this.ppTSig = null;
+      $('#ppThumbs').replaceChildren();
+      $('#ppPageNo').textContent = 'No pages';
+      $('#ppEdgeNow').textContent = '';
+      choice.hidden = false;
+      $('#ppChoiceText').textContent = n.plan.error;
+      bFit.hidden = true; bEdge.hidden = true;
+      this.ppFace = n.plan.panels || null;
+      bFace.hidden = !(this.ppFace && this.ppFace.length);
+      $('#ppSave').disabled = true;
+      return;
+    }
+    const maxE = this.netMaxEdge();
+    const sc = $('#ppScale');
+    const hi = Math.max(6, Math.min(120, Math.floor(maxE)));
+    sc.max = String(hi);
+    if (document.activeElement !== sc || full) sc.value = String(Math.min(pp.edge, hi));
+    $('#ppScaleOut').textContent = `${pp.edge} mm`;
+    const L = this.netA4(pp.edge);
+    const pages = L.tooBig ? 0 : L.pages.length;
+    if (pp.page >= pages) pp.page = Math.max(0, pages - 1);
+    const name = ws.projectInfo().name;
+    const rev = ws.comp.artRev || 0;
+    const sig = `${n.key}|${pp.edge}|${pp.page}|${rev}|${name}`;
+    if (this.ppSig !== sig) {
+      this.ppSig = sig;
+      const box = $('#ppPage');
+      if (L.tooBig) {
+        box.classList.remove('land');
+        box.replaceChildren();
+        const p = document.createElement('p');
+        p.textContent = `No pages at ${pp.edge} mm: ${L.tooBig.panel ? `face P${L.tooBig.panel.no}` : 'a piece'} does not fit an A4 page.`;
+        box.appendChild(p);
+        box.setAttribute('aria-label', p.textContent);
+      } else {
+        const land = L.orient[pp.page] === 'l';
+        box.classList.toggle('land', land);
+        box.innerHTML = sheetSVG(L, pp.page, { name, art: this.ppArt(), idp: 'ppv' });
+        box.setAttribute('aria-label', `A4 page ${pp.page + 1} of ${pages}${land ? ', landscape' : ''}, shortest edge ${pp.edge} mm`);
+      }
+    }
+    const tsig = `${n.key}|${pp.edge}|${rev}|${name}`;
+    if (this.ppTSig !== tsig) {
+      this.ppTSig = tsig;
+      const t = $('#ppThumbs');
+      t.replaceChildren();
+      if (!L.tooBig) L.pages.forEach((_, k) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.page = String(k);
+        if (L.orient[k] === 'l') b.className = 'land';
+        b.setAttribute('aria-label', `Page ${k + 1}${L.orient[k] === 'l' ? ', landscape' : ''}`);
+        b.innerHTML = `${sheetSVG(L, k, { name, art: this.ppFills(), idp: `ppt${k}_` })}<i aria-hidden="true">${k + 1}</i>`;
+        t.appendChild(b);
+      });
+    }
+    for (const b of $$('#ppThumbs button')) b.setAttribute('aria-current', String(Number(b.dataset.page) === pp.page));
+    const land = L.tooBig ? 0 : L.orient.filter((o) => o === 'l').length;
+    $('#ppPageNo').textContent = L.tooBig ? 'No pages' : `Page ${pp.page + 1} of ${pages}${land ? ` (${land === pages ? 'landscape' : `${land} landscape`})` : ''}`;
+    $('#ppEdgeNow').textContent = `Shortest edge ${pp.edge} mm, ${Math.round(L.scale * 1000) / 10}% of the model${L.splits ? `; ${L.splits} split${L.splits === 1 ? '' : 's'} (S)` : ''}`;
+    $('#ppPrev').disabled = !!L.tooBig || pp.page <= 0;
+    $('#ppNext').disabled = !!L.tooBig || pp.page >= pages - 1;
+    $('#ppSave').disabled = busy || !!L.tooBig;
+    $('#ppSave').textContent = L.tooBig ? 'Save PDF' : `Save PDF (${pl(pages)})`;
+    if (!full) return;
+    // 30 mm (or the size chosen) and the page budget: when both cannot be
+    // met, what each would give, to choose
+    let text = '', fit = null, keep = null, face = null;
+    if (L.tooBig) {
+      const t = L.tooBig;
+      const what = t.panel ? `face P${t.panel.no}` : 'one piece with its glue tabs';
+      text = `At ${pp.edge} mm ${what} is ${mm(t.w)} × ${mm(t.h)} mm, too large for an A4 page (printable 190 × 233 mm, or 277 × 156 mm landscape), and faces are never cut.`;
+      const best = this.netFit(pp.budget, pp.edge);
+      const top = Math.floor(maxE);
+      if (best) { fit = { edge: best, pages: this.netA4(best).pages.length }; text += ` Within ${pl(pp.budget)} its shortest edge can be ${best} mm.`; }
+      else if (top >= 5 && !this.netA4(top).tooBig) { fit = { edge: top, pages: this.netA4(top).pages.length }; text += ` It fits at ${top} mm and smaller, but takes ${pl(fit.pages)} there, more than your budget of ${pp.budget}.`; }
+      face = t.panel ? [t.panel] : null;
+    } else if (pages > pp.budget && pp.keep !== `${n.key}|${pp.edge}|${pp.budget}`) {
+      text = `At ${pp.edge} mm the pattern takes ${pl(pages)}, more than your budget of ${pp.budget}.`;
+      const best = this.netFit(pp.budget, pp.edge - 1);
+      if (best) { fit = { edge: best, pages: this.netA4(best).pages.length }; text += ` Within ${pl(pp.budget)} the shortest edge is ${best} mm.`; }
+      else text += ` No size down to 5 mm fits ${pl(pp.budget)}.`;
+      keep = { edge: pp.edge, pages };
+    }
+    choice.hidden = !text;
+    $('#ppChoiceText').textContent = text;
+    bFit.hidden = !fit;
+    if (fit) { bFit.dataset.edge = String(fit.edge); bFit.textContent = `Use ${fit.edge} mm · ${pl(fit.pages)}`; }
+    bEdge.hidden = !keep;
+    if (keep) { bEdge.dataset.pages = String(keep.pages); bEdge.textContent = `Keep ${keep.edge} mm · ${pl(keep.pages)}`; }
+    this.ppFace = face;
+    bFace.hidden = !(face && face.length);
+    this.ppChoice = text ? { text, fit, keep } : null;
+  }
+
+  // ------------------------------------------------------- making replay
 
   // What has been recorded so far (a video made from it stays valid for
   // a second tap on its row until something more is recorded).
@@ -671,13 +869,13 @@ export class SolidsUI {
     return '';
   }
 
-  // The Timelapse row's line: how long the video will run, or why there is
-  // none. Returns { sub, blocked, why }.
+  // The Making Replay card's line: how long the replay will run, or why
+  // there is none. Returns { sub, blocked, why }.
   renderVideo() {
     const ws = this.ws;
     const busy = !!this.tlBusy;
     $('#tlProgress').hidden = !busy;
-    if (busy) return { sub: 'Making the video… Stop cancels it', blocked: false };
+    if (busy) return { sub: 'Making the replay… Stop cancels it', blocked: false };
     const ext = this.tlExt();
     if (!ws.tlExport || !ext) {
       const why = 'This browser cannot make videos. Try Chrome, Edge, Safari 16.4 or later, or Firefox 130 or later.';
@@ -685,23 +883,100 @@ export class SolidsUI {
     }
     const name = ws.projectInfo().name;
     const plan = ws.tlPlanNow();
-    if (!plan) return { sub: 'Nothing to replay yet', blocked: true, why: `Nothing to replay yet: add, move or fold something first. The timelapse records how you build “${name}” from the moment the project was started or opened.` };
+    if (!plan) return { sub: 'Nothing to replay yet', blocked: true, why: `Nothing to replay yet: add, move or fold something first. Making Replay shows how you make “${name}” from the moment the project was started or opened.` };
     const sec = Math.max(1, Math.round(plan.duration));
     const len = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     const made = this.tlLast && this.tlLast.key === this.tlKeyNow();
-    return { sub: made ? `Made, ${len} long: tap to save it again` : `How you built it, about ${len} long`, blocked: false };
+    return { sub: made ? (this.rpOpen ? 'Tap to save the video' : `Made, ${len}: tap to play it`) : `How you made it, about ${len}: tap to make it`, blocked: false };
   }
 
-  // Make the video (the model is replayed off screen, frame by frame), then
-  // save it under the project's name.
-  async exportVideo() {
-    const ws = this.ws;
-    if (this.tlBusy || !ws.tlExport) return;
+  // A tap on Making Replay: make the replay, or show the one already made
+  // (it plays here before it is saved); a tap while it shows saves it.
+  async replayTap() {
     const t = this.tlLast;
     if (t && t.key === this.tlKeyNow()) {
+      if (!this.rpOpen) { this.rpOpen = true; this.renderExport(); this.rpReveal(); return; }
       if (await this.download(t.blob, t.name)) this.note(`Video saved: ${t.name}.`);
       return;
     }
+    return this.exportVideo();
+  }
+
+  buildReplay() {
+    const v = $('#rpVideo');
+    $('#rpPlay').addEventListener('click', () => {
+      if (!v.currentSrc && !v.src) return;
+      if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
+    });
+    const sc = $('#rpScrub');
+    sc.addEventListener('input', () => {
+      const d = this.rpDur();
+      if (!d) return;
+      this.rpScrubbing = true;
+      v.currentTime = (Number(sc.value) / 1000) * d;
+      this.rpTime();
+    });
+    sc.addEventListener('change', () => { this.rpScrubbing = false; this.rpTime(); });
+    for (const ev of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'seeked']) v.addEventListener(ev, () => this.rpTime());
+    $('#rpSave').addEventListener('click', async () => {
+      const t = this.tlLast;
+      if (!t || this.tlBusy) return;
+      if (await this.download(t.blob, t.name)) this.note(`Video saved: ${t.name}.`);
+    });
+    $('#rpRemake').addEventListener('click', () => { if (!this.tlBusy) this.exportVideo(); });
+  }
+
+  rpDur() {
+    const v = $('#rpVideo');
+    return Number.isFinite(v.duration) && v.duration > 0 ? v.duration : (this.tlLast ? this.tlLast.seconds : 0);
+  }
+
+  rpTime() {
+    const v = $('#rpVideo');
+    const d = this.rpDur();
+    const t = Math.min(d, v.currentTime || 0);
+    const f = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+    $('#rpTime').textContent = `${f(t)} / ${f(d)}`;
+    if (!this.rpScrubbing && d) $('#rpScrub').value = String(Math.round((t / d) * 1000));
+    const playing = !v.paused && !v.ended;
+    $('#rpPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    $('#rpPlay use').setAttribute('href', playing ? '#i-pause' : '#i-play');
+  }
+
+  rpPause() { const v = $('#rpVideo'); if (v && !v.paused) v.pause(); }
+
+  rpReveal() {
+    requestAnimationFrame(() => { $('#rpPanel').scrollIntoView?.({ block: 'nearest' }); $('#rpPlay').focus({ preventScroll: true }); });
+  }
+
+  // The replay player: the video made, to play, pause and scrub, then save.
+  renderReplay() {
+    const t = this.tlLast;
+    const show = !!t && !!this.rpOpen && !this.tlBusy;
+    $('#rpPanel').hidden = !show;
+    if (!show) { this.rpPause(); return; }
+    const v = $('#rpVideo');
+    if (this.rpBlob !== t.blob) {
+      if (this.rpUrl) URL.revokeObjectURL(this.rpUrl);
+      this.rpBlob = t.blob;
+      this.rpUrl = URL.createObjectURL(t.blob);
+      v.src = this.rpUrl;
+      v.load();
+    }
+    const stale = t.key !== this.tlKeyNow();
+    $('#rpRemake').hidden = !stale;
+    $('#rpTitle').textContent = stale ? 'Making Replay (made before your latest changes)' : 'Making Replay';
+    $('#rpSave').disabled = !!this.tlBusy;
+    this.rpTime();
+  }
+
+  // Make the replay video (the model is replayed off screen, frame by
+  // frame); it then plays here, to watch, pause and scrub, before Save video.
+  async exportVideo() {
+    const ws = this.ws;
+    if (this.tlBusy || !ws.tlExport) return;
+    this.rpPause();
+    this.rpOpen = false;
     const ac = new AbortController();
     this.tlBusy = ac;
     this.clearExportMsg();
@@ -739,17 +1014,18 @@ export class SolidsUI {
       this.tlBusy = null;
       c3.style.visibility = vis0;
       this.renderExport();
-      if (e && e.code === 'aborted') { if (!$('#exportDialog').hidden) this.note('Stopped: no video was saved. The model is as it was.'); return; }
+      if (e && e.code === 'aborted') { if (!$('#exportDialog').hidden) this.note('Stopped: no replay was made. The model is as it was.'); return; }
       this.note(e && e.message ? e.message : `The video could not be made (${e}).`, true);
       return;
     } finally {
       if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
     }
     const name = `${base}.${r.ext}`;
-    const sec = Math.max(1, Math.round(r.seconds));
     this.tlLast = { blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.rpOpen = true;
     this.renderExport();
-    if (await this.download(r.blob, name)) this.note(`Video saved: ${name}, ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} long, ${r.width} × ${r.height}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}.`);
+    this.rpReveal();
+    this.note(`Replay made: ${r.width} × ${r.height}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it here, then Save video.`);
   }
 
   // The persistent issue list (Layout and Shape tools).
@@ -864,11 +1140,9 @@ export class SolidsUI {
   // The file name for every format: the project's name.
   fileBase() { return fileBase(this.ws.projectInfo().name); }
 
-  // Flat net → A4 PDF, in one tap: the shortest face edge 30 mm, one scale
-  // on every page (a folded object is opened out on a copy). A face too
-  // large for a page at that size is named first, with smaller sizes that
-  // fit; each of those saves at once.
-  async exportNet(shortest = DEFAULT_SHORTEST) {
+  // Paper Pattern → A4 PDF, as the preview shows it: the shortest face edge
+  // at the size chosen (30 mm unless changed), one scale on every page.
+  async exportNet(shortest = this.pp.edge) {
     const ws = this.ws;
     const n = this.netCache();
     const plan = n.plan;
@@ -880,35 +1154,28 @@ export class SolidsUI {
     }
     const L = this.netA4(shortest);
     if (L.tooBig) {
-      const t = L.tooBig;
-      const mm = (v) => (Math.round(v * 10) / 10).toString();
-      const what = t.panel ? `Face P${t.panel.no}` : 'One piece with its glue tabs';
-      const sizes = this.netSizes().filter((x) => x.pages != null && x.shortest < shortest).slice(0, 4);
-      this.netOffer = {
-        key: n.key,
-        text: `Not saved: ${what} is ${mm(t.w)} × ${mm(t.h)} mm when the shortest edge is ${shortest} mm, larger than the printable area of an A4 page (${A4.cw} × ${A4.ch} mm), and faces are never cut. ${sizes.length ? 'Choose a smaller size to save the whole net at one scale:' : 'No smaller size fits it either.'}`,
-        panels: t.panel ? [t.panel] : null,
-        sizes,
-      };
-      this.renderNetOffer();
+      if (!this.pp.open) this.openPlanner();
+      this.note(`Not saved: at ${shortest} mm ${L.tooBig.panel ? `face P${L.tooBig.panel.no}` : 'a piece'} is too large for an A4 page. Choose a size in the preview.`, true);
       return;
     }
-    const art = ws.artForExport ? (p) => ws.artForExport(p) : null;
+    const art = this.ppArt();
     const name0 = ws.projectInfo().name;
     const base = this.fileBase();
     const folded = plan.sources.includes('folded') ? ' It was opened out on a copy: the model stays as it is on the table.' : '';
     const bytes = netPDF(L, { numbers: true, ids: false, name: name0, art, producer: `Paper Fold Studio ${BUILD.version}` });
     const name = `${base}.pdf`;
-    this.lastNet = { fmt: 'pdf', name, pages: L.pages.length, shortest: L.shortest, scale: L.scale, pieces: L.plan.pieces.length, splits: L.plan.splits || 0, joins: L.plan.joins.length, tabs: L.tabs.size - L.clashes, clashes: L.clashes, bytes: bytes.length, sources: plan.sources };
+    const land = L.orient.filter((o) => o === 'l').length;
+    this.lastNet = { fmt: 'pdf', name, pages: L.pages.length, orient: L.orient.slice(), shortest: L.shortest, scale: L.scale, budget: this.pp.budget, pieces: L.plan.pieces.length, splits: L.splits || 0, joins: L.plan.joins.length, tabs: L.tabs.size - L.clashes, clashes: L.clashes, bytes: bytes.length, sources: plan.sources };
     if (!(await this.download(new Blob([bytes], { type: 'application/pdf' }), name))) return;
     const pl = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
-    const splits = L.plan.splits ? ` ${pl(L.plan.splits, 'piece was', 'pieces were')} split along a fold to fit a page, both sides numbered alike.` : '';
+    const splits = L.splits ? ` ${pl(L.splits, 'split')} to fit the pages, marked S1${L.splits > 1 ? `–S${L.splits}` : ''} on both sides with the page of the other side.` : '';
     const tape = L.clashes ? ` ${pl(L.clashes, 'join has', 'joins have')} no room for a glue tab: tape ${L.clashes === 1 ? 'it' : 'them'}.` : '';
-    this.note(`Net saved: ${name}, ${pl(L.pages.length, 'A4 page')}, shortest edge ${Math.round(L.shortest * 10) / 10} mm on every page.${splits}${tape} Print at Actual size / 100% and check that the line on each page measures 50 mm.${folded}`);
+    this.note(`Pattern saved: ${name}, ${pl(L.pages.length, 'A4 page')}${land ? ` (${land === L.pages.length ? 'landscape' : `${land} landscape`})` : ''}, shortest edge ${Math.round(L.shortest * 10) / 10} mm on every page.${splits}${tape} Print at Actual size / 100% and check that the line on each page measures 50 mm.${folded}`);
   }
 
-  // Flat net → one SVG at the model's own dimensions (1 unit = 1 mm), with
-  // join numbers and glue tabs; a folded object is opened out on a copy.
+  // Paper Pattern → one SVG at the model's own size (1 unit = 1 mm, the size
+  // Preview shows the net at), for editing: each panel, fold and cut its own
+  // path, in layers; a folded object is opened out on a copy.
   async exportSVG() {
     const ws = this.ws;
     const n = this.netCache();
@@ -919,15 +1186,14 @@ export class SolidsUI {
       this.renderNetOffer();
       return;
     }
-    const art = ws.artForExport ? (p) => ws.artForExport(p) : null;
-    const r = netSVGDoc(plan, { numbers: true, ids: false, tabs: true, title: ws.projectInfo().name, art });
+    const r = netSVGDoc(plan, { numbers: true, ids: false, tabs: true, title: ws.projectInfo().name, art: this.ppArt() });
     const name = `${this.fileBase()}.svg`;
-    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, pieces: r.pieces, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length };
+    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
     if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
     const mm = (v) => (Math.round(v * 10) / 10).toString();
     const folded = plan.sources.includes('folded') ? ' It was opened out on a copy: the model stays as it is on the table.' : '';
     const tape = r.clashes ? ` ${r.clashes} join${r.clashes === 1 ? ' has' : 's have'} no room for a glue tab.` : '';
-    this.note(`Net saved: ${name}, ${mm(r.width)} × ${mm(r.height)} mm at the model's own size, ${r.counts.cut} cut, ${r.counts.mountain} mountain and ${r.counts.valley} valley lines.${tape}${folded}`);
+    this.note(`Pattern saved: ${name}, ${mm(r.width)} × ${mm(r.height)} mm at the model's own size, to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers.${tape}${folded}`);
   }
 
   // 3D model → one .obj (millimetres) or .glb file, from the panels

@@ -87,7 +87,7 @@ test('which map: by id, by matching texture coordinates (to half a texel), upsid
   assert.equal(chooseMap([other, MAP], { vt: [], mapId: 'm1' }).map.id, 'm1');
   assert.equal(chooseMap([MAP, other], null).map.id, 'm1');   // a plain image: the latest
   assert.match(chooseMap([MAP], { vt: [[0.9, 0.9], [0.95, 0.9]], mapId: null }).why, /match none/);
-  assert.match(chooseMap([], null).why, /no UV map yet/);
+  assert.match(chooseMap([], null).why, /no saved UV map/);
 });
 
 test('the face map: exact for a turned, scaled square; the miss shows a changed face', () => {

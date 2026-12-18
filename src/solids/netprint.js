@@ -35,6 +35,18 @@ const MM = 1000;
 export const A4 = { w: 210, h: 297, margin: 10, header: 20, footer: 24 };
 A4.cw = A4.w - 2 * A4.margin;
 A4.ch = A4.h - 2 * A4.margin - A4.header - A4.footer;
+// An A4 sheet, portrait or landscape (landscape where that saves a split or
+// a sheet): the printable area lies inside the margins, below the header and
+// above the footer (a landscape sheet's footer is one row).
+export function pageBox(o = 'p') {
+  const land = o === 'l';
+  const w = land ? 297 : 210, h = land ? 210 : 297;
+  const footer = land ? 14 : A4.footer;
+  return { o: land ? 'l' : 'p', w, h, footer, cw: w - 2 * A4.margin, ch: h - 2 * A4.margin - A4.header - footer };
+}
+const BOXES = [pageBox('p'), pageBox('l')];
+export const PAGE_BUDGET = 4;          // sheets, unless changed
+export const MAX_BUDGET = 10;
 const GAP = 3;          // between pieces on a page, mm
 const TAB = 7;          // glue tab depth, mm on paper (at most)
 export const DEFAULT_SHORTEST = 30;   // mm: the shortest panel edge in the PDF
@@ -555,73 +567,29 @@ export function netLayoutSVG(plan0, { tabs: withTabs = true } = {}) {
 
 // ------------------------------------------------------------ A4 pages
 
-// Lay the net out on A4 pages with its shortest edge `shortest` mm long.
-// Returns { pages, scale, plan, tabs, tooBig } (tooBig: a face larger than
-// the printable area, with its size, when there is one).
-export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
-  const scale = shortest / plan0.shortest;
-  // A face that does not fit on its own.
-  let tooBig = null;
-  for (const pc of plan0.pieces) for (const p of pc.faces) {
-    const P = pc.pts.get(p).map((q) => [q[0] * scale, q[1] * scale]);
-    if (!fitTurn(P, A4.cw, A4.ch)) {
-      const o = orientations(P)[0];
-      const size = [Math.min(o.w, o.h), Math.max(o.w, o.h)];
-      if (!tooBig || size[0] * size[1] > tooBig.w * tooBig.h) tooBig = { panel: p, w: size[0], h: size[1] };
-    }
+// Does this outline fit some sheet (portrait or landscape, turned as needed)?
+const fitsSheet = (P, inset = 0) => BOXES.some((B) => fitTurn(P, B.cw - inset, B.ch - inset));
+
+// The largest scale (paper mm per model mm) at which every face fits a
+// sheet on its own: beyond it a face would have to be cut.
+export function maxScale(plan) {
+  let k = Infinity;
+  for (const pc of plan.pieces) for (const p of pc.faces) {
+    let best = 0;
+    for (const o of orientations(pc.pts.get(p))) for (const B of BOXES) best = Math.max(best, Math.min(B.cw / o.w, B.ch / o.h), Math.min(B.cw / o.h, B.ch / o.w));
+    k = Math.min(k, best);
   }
-  if (tooBig) return { scale, shortest, tooBig, pages: [] };
-  const plan = workCopy(plan0);
-  plan.splits = 0;
-  // Split any piece (with its tabs) that does not fit on a page, along its
-  // folds: the largest part that fits is cut off first.
-  let T;
-  const avoid = new Set();
-  for (let guard = 0; guard < 600; guard++) {
-    T = makeTabs(plan, plan.pieces, scale, avoid);
-    const byPc = tabsByPiece(T.tabs);
-    const big = plan.pieces.find((pc) => !fitTurn(outlinePts(pc, scale, byPc), A4.cw, A4.ch));
-    if (!big) break;
-    // A single face that fits without its tabs: its joins take their tabs
-    // on the other side (those pieces are split instead if they then do not
-    // fit). Larger pieces are split along their folds.
-    if (big.faces.length < 2) { if (avoid.has(big)) break; avoid.add(big); continue; }
-    const g = foldGraph(plan, big);
-    const sz = (faces) => faces.reduce((s, p) => s + Math.abs(signedArea(big.pts.get(p))), 0);
-    const room = [A4.cw - 2 * TAB, A4.ch - 2 * TAB];
-    let best = null;
-    for (const f of plan.folds) {
-      if (!g.has(f.a.p) || !g.has(f.b.p)) continue;
-      const side = new Set([f.a.p]);
-      const st = [f.a.p];
-      while (st.length) { const p = st.pop(); for (const { q, fold } of g.get(p)) if (fold !== f && !side.has(q)) { side.add(q); st.push(q); } }
-      if (side.has(f.b.p)) continue;
-      const A = [...side], B = big.faces.filter((p) => !side.has(p));
-      for (const part of [A, B]) {
-        const P = [];
-        for (const p of part) for (const q of big.pts.get(p)) P.push([q[0] * scale, q[1] * scale]);
-        const fits = !!fitTurn(P, room[0], room[1]);
-        const area = sz(part);
-        const bal = Math.abs(sz(A) - sz(B));
-        const score = fits ? 1e12 + area : -bal;
-        if (!best || score > best.score) best = { f, score };
-      }
-    }
-    if (!best) break;
-    cutFold(plan, best.f, big, plan.pieces);
-  }
-  T = makeTabs(plan, plan.pieces, scale, avoid);
-  const byPc = tabsByPiece(T.tabs);
-  // Pack: largest first, onto the page and free space that fits it most
-  // snugly (free rectangles), turning a piece where that helps.
-  const items = plan.pieces.map((pc) => {
-    const P = outlinePts(pc, scale, byPc);
-    const os = orientations(P).slice(0, 6);
-    return { pc, P, os, area: os[0].w * os[0].h };
-  }).sort((a, b) => b.area - a.area);
+  return k;
+}
+
+// Pack pieces (largest first, or in another order) onto sheets: each goes
+// on the sheet and into the free rectangle that fit it most snugly, turned
+// where that helps; a new sheet is portrait or landscape as `prefer` says
+// (the other when the piece only fits that way). Returns the sheets.
+function packSheets(items, order, prefer) {
+  const list = items.slice().sort(order);
   const pages = [];
-  const newPage = () => { const pg = { free: [{ x: 0, y: 0, w: A4.cw + GAP, h: A4.ch + GAP }], items: [] }; pages.push(pg); return pg; };
-  for (const it of items) {
+  for (const it of list) {
     let best = null;
     const tryPage = (pg, pi) => {
       for (const fr of pg.free) for (const o of it.os) for (const r of [0, 1]) {
@@ -632,14 +600,23 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
       }
     };
     pages.forEach(tryPage);
-    if (!best) { const pg = newPage(); tryPage(pg, pages.length - 1); }
-    if (!best) return { scale, shortest, tooBig: { piece: it.pc, w: it.os[0].w, h: it.os[0].h }, pages: [] };
+    if (!best) {
+      for (const o of prefer === 'l' ? ['l', 'p'] : ['p', 'l']) {
+        const B = pageBox(o);
+        const pg = { B, free: [{ x: 0, y: 0, w: B.cw + GAP, h: B.ch + GAP }], items: [] };
+        pages.push(pg);
+        tryPage(pg, pages.length - 1);
+        if (best) break;
+        pages.pop();
+      }
+    }
+    if (!best) return null;
     const { pg, fr } = best;
     const R = { x: fr.x, y: fr.y, w: best.w, h: best.h };
     const c = Math.cos(best.t), s = Math.sin(best.t);
     const b = boxOf(it.P.map((p) => rot(p, c, s)));
     // (y runs down from the top of the printable area)
-    pg.items.push({ pc: it.pc, t: best.t, dx: A4.margin + R.x - b[0], dy: A4.h - A4.margin - A4.header - R.y - b[3] });
+    pg.items.push({ pc: it.pc, t: best.t, dx: A4.margin + R.x - b[0], dy: pg.B.h - A4.margin - A4.header - R.y - b[3] });
     // split the free rectangles around the one used, and drop those inside others
     const next = [];
     for (const F of pg.free) {
@@ -651,25 +628,150 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
     }
     pg.free = next.filter((A, i) => A.w > 1e-6 && A.h > 1e-6 && !next.some((B, j) => j !== i && B.x <= A.x + 1e-9 && B.y <= A.y + 1e-9 && B.x + B.w >= A.x + A.w - 1e-9 && B.y + B.h >= A.y + A.h - 1e-9 && (j < i || !(A.x === B.x && A.y === B.y && A.w === B.w && A.h === B.h))));
   }
-  return { scale, shortest, plan, tabs: T.tabs, clashes: T.clashes, pages: pages.map((pg) => pg.items), tooBig: null };
+  return pages;
 }
 
-// Page counts for smaller sizes (when the chosen size needs more than four
-// pages, or a face is too large): the shortest edge in mm and the pages.
+const ORDERS = [
+  (a, b) => b.area - a.area,
+  (a, b) => Math.max(b.os[0].w, b.os[0].h) - Math.max(a.os[0].w, a.os[0].h),
+  (a, b) => Math.min(b.os[0].w, b.os[0].h) - Math.min(a.os[0].w, a.os[0].h),
+  (a, b) => (b.os[0].w + b.os[0].h) - (a.os[0].w + a.os[0].h),
+];
+
+// Lay the net out on A4 sheets with its shortest edge `shortest` mm long,
+// at one scale on every sheet, on as few sheets as it can: pieces are turned
+// and packed first (portrait or landscape sheets), and a piece is split along
+// a fold only when it fits no sheet whole; both sides of such a split carry
+// the same S number, with the sheet the other side is on.
+// Returns { pages, orient, scale, shortest, plan, tabs, clashes, splits, tooBig }
+// (tooBig: a face larger than a sheet's printable area, with its size).
+export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
+  const scale = shortest / plan0.shortest;
+  // A face that does not fit on its own.
+  let tooBig = null;
+  for (const pc of plan0.pieces) for (const p of pc.faces) {
+    const P = pc.pts.get(p).map((q) => [q[0] * scale, q[1] * scale]);
+    if (!fitsSheet(P)) {
+      const o = orientations(P)[0];
+      const size = [Math.min(o.w, o.h), Math.max(o.w, o.h)];
+      if (!tooBig || size[0] * size[1] > tooBig.w * tooBig.h) tooBig = { panel: p, w: size[0], h: size[1] };
+    }
+  }
+  if (tooBig) return { scale, shortest, tooBig, pages: [], orient: [] };
+  const plan = workCopy(plan0);
+  plan.splits = 0;
+  // Split any piece (with its tabs) that fits no sheet, along its folds: the
+  // largest part that fits is cut off first.
+  let T;
+  const avoid = new Set();
+  for (let guard = 0; guard < 600; guard++) {
+    T = makeTabs(plan, plan.pieces, scale, avoid);
+    const byPc = tabsByPiece(T.tabs);
+    const big = plan.pieces.find((pc) => !fitsSheet(outlinePts(pc, scale, byPc)));
+    if (!big) break;
+    // A single face that fits without its tabs: its joins take their tabs
+    // on the other side (those pieces are split instead if they then do not
+    // fit). Larger pieces are split along their folds.
+    if (big.faces.length < 2) { if (avoid.has(big)) break; avoid.add(big); continue; }
+    const g = foldGraph(plan, big);
+    const sz = (faces) => faces.reduce((s, p) => s + Math.abs(signedArea(big.pts.get(p))), 0);
+    // (faces joined in a loop, as flat faces side by side on one side of a
+    // joined form are, part only when every fold of the loop across the cut
+    // is cut too: a spanning tree gives the ways it can part, and the folds
+    // across each)
+    const tree = new Map(big.faces.map((p) => [p, []]));
+    {
+      const seen = new Set([big.faces[0]]), q = [big.faces[0]];
+      while (q.length) { const p = q.shift(); for (const { q: x, fold } of g.get(p)) if (!seen.has(x)) { seen.add(x); q.push(x); tree.get(p).push({ q: x, fold }); tree.get(x).push({ q: p, fold }); } }
+    }
+    const mine = plan.folds.filter((f) => g.has(f.a.p) && g.has(f.b.p));
+    let best = null;
+    for (const [p0, list] of tree) for (const { fold: f } of list) {
+      if (p0 !== f.a.p) continue;   // (each tree fold once)
+      const side = new Set([f.a.p]);
+      const st = [f.a.p];
+      while (st.length) { const p = st.pop(); for (const { q, fold } of tree.get(p)) if (fold !== f && !side.has(q)) { side.add(q); st.push(q); } }
+      if (side.has(f.b.p)) continue;
+      const cuts = mine.filter((h) => side.has(h.a.p) !== side.has(h.b.p));
+      const A = [...side], B = big.faces.filter((p) => !side.has(p));
+      for (const part of [A, B]) {
+        const P = [];
+        for (const p of part) for (const q of big.pts.get(p)) P.push([q[0] * scale, q[1] * scale]);
+        const fits = fitsSheet(P, 2 * TAB);
+        const area = sz(part);
+        const bal = Math.abs(sz(A) - sz(B));
+        // (a part that fits, the largest, with the fewest extra cuts; else the most even halves)
+        const score = fits ? 1e12 + area * (1 - 0.2 * (cuts.length - 1)) : -bal * (1 + 0.2 * (cuts.length - 1));
+        if (!best || score > best.score) best = { cuts, score };
+      }
+    }
+    if (!best) break;
+    for (const f of best.cuts) {
+      cutFold(plan, f, big, plan.pieces);
+      plan.joins[plan.joins.length - 1].page = true;
+    }
+  }
+  T = makeTabs(plan, plan.pieces, scale, avoid);
+  const byPc = tabsByPiece(T.tabs);
+  // Pack several ways and keep the fewest sheets (portrait first on a tie).
+  const items = plan.pieces.map((pc) => {
+    const P = outlinePts(pc, scale, byPc);
+    const os = orientations(P).slice(0, 6);
+    return { pc, P, os, area: os[0].w * os[0].h };
+  });
+  const sheetArea = Math.max(...BOXES.map((B) => B.cw * B.ch));
+  const least = Math.max(1, Math.ceil(items.reduce((s, it) => s + it.area, 0) / sheetArea - 1e-9));
+  let pages = null;
+  for (const prefer of ['p', 'l']) {
+    for (const order of ORDERS) {
+      const r = packSheets(items, order, prefer);
+      if (!r) continue;
+      const land = r.filter((pg) => pg.B.o === 'l').length;
+      if (!pages || r.length < pages.length || (r.length === pages.length && land < pages.land)) { pages = r; pages.land = land; }
+      if (pages.length <= least && !pages.land) break;
+    }
+    if (pages && pages.length <= least) break;
+  }
+  if (!pages) {
+    const it = items.find((x) => !fitsSheet(x.P)) || items[0];
+    return { scale, shortest, tooBig: { piece: it.pc, w: it.os[0].w, h: it.os[0].h }, pages: [], orient: [] };
+  }
+  // Which sheet each face is on, and the split joins numbered S1, S2, …
+  const pageOf = new Map();
+  pages.forEach((pg, k) => { for (const it of pg.items) for (const p of it.pc.faces) pageOf.set(p, k); });
+  let sn = 0;
+  for (const j of plan.joins) if (j.page) j.sno = ++sn;
+  return { scale, shortest, plan, tabs: T.tabs, clashes: T.clashes, pages: pages.map((pg) => pg.items), orient: pages.map((pg) => pg.B.o), pageOf, splits: sn, tooBig: null };
+}
+
+// The sheets at a size, without the drawing: { shortest, pages, tooBig }.
+export function pagesAt(plan, shortest) {
+  const L = netLayoutA4(plan, shortest);
+  return { shortest, pages: L.tooBig ? null : L.pages.length, L };
+}
+
+// The largest whole millimetre, at most `from`, whose layout takes at most
+// `budget` sheets (or null when even `min` mm takes more). `at(s)` gives the
+// layout at s (cached by the caller).
+export function fitBudget(at, budget, from, min = 5) {
+  const ok = (s) => { const L = at(s); return !L.tooBig && L.pages.length <= budget; };
+  let hi = Math.floor(from);
+  if (hi < min) return null;
+  if (ok(hi)) return hi;
+  if (!ok(min)) return null;
+  let lo = min;
+  while (hi - lo > 1) { const m = Math.floor((lo + hi) / 2); if (ok(m)) lo = m; else hi = m; }
+  return lo;
+}
+
+// Page counts for smaller sizes (when a face is too large): the shortest
+// edge in mm and the sheets.
 export function smallerSizes(plan, from = DEFAULT_SHORTEST) {
   const out = [];
   for (let s = Math.floor(from / 5) * 5 - (from % 5 === 0 ? 5 : 0); s >= 10; s -= 5) {
     const r = netLayoutA4(plan, s);
     out.push({ shortest: s, pages: r.tooBig ? null : r.pages.length });
     if (r.pages.length && r.pages.length <= 1) break;
-  }
-  // (when a face is too large at `from`, the largest whole millimetre at
-  // which it fits, if that is not among the steps above)
-  const r0 = netLayoutA4(plan, from);
-  if (r0.tooBig) {
-    let s = Math.floor(from * Math.min(A4.cw / r0.tooBig.w, A4.ch / r0.tooBig.h, 1));
-    for (; s >= 1; s--) { const r = netLayoutA4(plan, s); if (!r.tooBig) { if (!out.some((o) => o.shortest === s)) out.push({ shortest: s, pages: r.pages.length }); break; } }
-    out.sort((a, b) => b.shortest - a.shortest);
   }
   return out;
 }
@@ -678,9 +780,9 @@ export function smallerSizes(plan, from = DEFAULT_SHORTEST) {
 
 // What to draw for a layout: per piece, its faces, lines and labels in
 // output coordinates (mm, x right, y up), via place(pc) = { t, dx, dy }.
-function drawList(L, place, { ids = false, numbers = true, fs = 3.2 } = {}) {
+function drawList(L, place, { ids = false, numbers = true, fs = 3.2, page = null } = {}) {
   const { plan, tabs, scale } = L;
-  const out = { faces: [], cut: [], mountain: [], valley: [], fold: [], flat: [], tab: [], tabFold: [], texts: [] };
+  const out = { faces: [], cut: [], mountain: [], valley: [], fold: [], flat: [], tab: [], tabFold: [], texts: [], folds: [], tabsOf: [], splitKeys: 0 };
   const X = new Map();   // piece -> point transform
   const tf = (pc) => {
     if (!X.has(pc)) { const pl = place(pc); const c = Math.cos(pl.t), s = Math.sin(pl.t); X.set(pc, (q) => { const r = rot([q[0] * scale, q[1] * scale], c, s); return [r[0] + pl.dx, r[1] + pl.dy]; }); }
@@ -692,10 +794,10 @@ function drawList(L, place, { ids = false, numbers = true, fs = 3.2 } = {}) {
   const poly = (p) => { const pc = pieceOf.get(p); return pc.pts.get(p).map(tf(pc)); };
   const side = (s) => { const P = poly(s.p); return [P[s.i], P[(s.i + 1) % P.length]]; };
   for (const pc of shown) for (const p of pc.faces) out.faces.push({ p, P: poly(p) });
-  for (const f of plan.folds) if (pieceOf.has(f.a.p)) out[f.kind].push(side(f.a));
+  for (const f of plan.folds) if (pieceOf.has(f.a.p)) { const sg = side(f.a); out[f.kind].push(sg); out.folds.push({ kind: f.kind, seg: sg, a: f.a.p.no, b: f.b.p.no }); }
   for (const s of plan.free) if (pieceOf.has(s.p)) out.cut.push(side(s));
   // the numbers sit inside the face, along the edge, upright as far as possible
-  const label = (s, text) => {
+  const label = (s, text, kind = 'join') => {
     const [a, b] = side(s);
     const P = poly(s.p);
     const c = centroid(P);
@@ -708,7 +810,7 @@ function drawList(L, place, { ids = false, numbers = true, fs = 3.2 } = {}) {
     let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
     if (ang > Math.PI / 2) ang -= Math.PI;
     if (ang <= -Math.PI / 2) ang += Math.PI;
-    out.texts.push({ x: m[0] + ux * off, y: m[1] + uy * off, ang, text, kind: 'join', size: Math.min(fs, len * 0.45) });
+    out.texts.push({ x: m[0] + ux * off, y: m[1] + uy * off, ang, text, kind, size: Math.min(fs, len * (kind === 'split' ? 0.3 : 0.45)) });
   };
   for (const j of plan.joins) {
     const t = tabs.get(j);
@@ -718,10 +820,19 @@ function drawList(L, place, { ids = false, numbers = true, fs = 3.2 } = {}) {
         const pc = pieceOf.get(s.p);
         const T = t.poly.map((q) => { const pl = place(pc); const c = Math.cos(pl.t), sn = Math.sin(pl.t); const r = rot(q, c, sn); return [r[0] + pl.dx, r[1] + pl.dy]; });
         out.tab.push(T);
+        out.tabsOf.push({ no: j.no, poly: T });
         out.tabFold.push([T[0], T[3]]);
         for (let i = 0; i < 3; i++) out.cut.push([T[i], T[i + 1]]);
       } else out.cut.push(side(s));
-      if (numbers) label(s, String(j.no));
+      if (!numbers) continue;
+      if (j.page && j.sno) {
+        // (a split to fit the sheets: S and its number, and the sheet of the other side)
+        const o = j.sides.find((x) => x !== s);
+        const op = o && L.pageOf ? L.pageOf.get(o.p) : null;
+        label(s, op != null && op !== page ? `S${j.sno} \u00b7 p${op + 1}` : `S${j.sno}`, 'split');
+        if (!out.splitKeys) out.splitFirst = { sno: j.sno, op: op != null && op !== page ? op : null };
+        out.splitKeys++;
+      } else label(s, String(j.no));
     }
   }
   if (ids) for (const { p, P } of out.faces) { const c = centroid(P); out.texts.push({ x: c[0], y: c[1], ang: 0, text: `P${p.no}`, kind: 'id', size: fs * 0.85 }); }
@@ -733,8 +844,42 @@ function drawList(L, place, { ids = false, numbers = true, fs = 3.2 } = {}) {
 const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 const f2 = (v) => (Math.round(v * 100) / 100).toString();
 
-// The SVG at the model's size (1 unit = 1 mm). opts: { numbers, ids, tabs,
-// title, art(p) }.
+// Segments that meet end to end, joined into runs (one path each).
+function chains(segs, tol = 1e-4) {
+  const key = (p) => `${Math.round(p[0] / tol)},${Math.round(p[1] / tol)}`;
+  const at = new Map();
+  segs.forEach((sg, i) => { for (const e of [0, 1]) { const k = key(sg[e]); if (!at.has(k)) at.set(k, []); at.get(k).push(i); } });
+  const used = new Set();
+  const out = [];
+  const step = (end, run) => {
+    for (;;) {
+      const k = key(end);
+      const i = (at.get(k) || []).find((x) => !used.has(x));
+      if (i == null) return;
+      used.add(i);
+      const sg = segs[i];
+      const nx = key(sg[0]) === k ? sg[1] : sg[0];
+      run.push(nx);
+      end = nx;
+    }
+  };
+  segs.forEach((sg, i) => {
+    if (used.has(i)) return;
+    used.add(i);
+    const run = [sg[0], sg[1]];
+    step(sg[1], run);
+    const back = [sg[0]];
+    step(sg[0], back);
+    out.push([...back.slice(1).reverse(), ...run]);
+  });
+  return out;
+}
+
+// The SVG at the model's size (1 unit = 1 mm: the size Preview shows the net
+// at), for editing: one layer each for the panels (a closed path per panel,
+// named P1, P2, …), the artwork, the glue tabs, the fold lines (a path per
+// fold, by kind), the cut outline (a path per run) and the labels.
+// opts: { numbers, ids, tabs, title, art(p) }.
 export function netSVGDoc(plan, opts = {}) {
   const L = netLayoutSVG(plan, { tabs: opts.tabs !== false });
   const fs = Math.max(2.5, Math.min(6, plan.shortest * 0.09));
@@ -749,12 +894,14 @@ export function netSVGDoc(plan, opts = {}) {
   const ox = (Wd - (b[2] - b[0])) / 2;
   const X = (p) => f2(p[0] - b[0] + ox), Y = (p) => f2(b[3] - p[1] + margin);
   const out = [];
+  const layer = (id, label, body) => out.push(`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${label}">${body}</g>`);
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
   out.push(`<title>${esc(opts.title || 'Net')}</title>`);
-  out.push(`<desc>Full size, units mm (the model's own size). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join).</desc>`);
-  out.push('<style>.cut{stroke:#000;stroke-width:0.3}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.fold{stroke:#555;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}.tabfold{stroke:#d4462a;stroke-width:0.25;stroke-dasharray:4 1.2 0.8 1.2}.tab{fill:#e4e4e4;stroke:none}path{fill:none;stroke-linecap:round}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.join{fill:#b3261e;font-weight:700}.id{fill:#555}.legend{fill:#333;text-anchor:start}</style>');
-  if (D.tab.length) out.push(`<g id="tabs">${D.tab.map((T) => `<polygon class="tab" points="${T.map((q) => `${X(q)},${Y(q)}`).join(' ')}"/>`).join('')}</g>`);
+  out.push(`<desc>Full size, units mm (the model's own size, as Preview shows the net). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork, Glue tabs, Folds (one path per fold), Cut (the outline), Labels.</desc>`);
+  out.push('<style>.panel{fill:#fff;stroke:none}.cut{stroke:#000;stroke-width:0.3;fill:none}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.fold{stroke:#555;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}.tabfold{stroke:#d4462a;stroke-width:0.25;stroke-dasharray:4 1.2 0.8 1.2}.tab{fill:#e4e4e4;stroke:none}path{fill:none;stroke-linecap:round;stroke-linejoin:round}path.panel,path.tab{stroke:none}path.panel{fill:#fff}path.tab{fill:#e4e4e4}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.join{fill:#b3261e;font-weight:700}.split{fill:#1e6ad4;font-weight:700}.id{fill:#555}.legend{fill:#333;text-anchor:start}</style>');
+  const poly = (P) => `M${P.map((q) => `${X(q)} ${Y(q)}`).join('L')}Z`;
+  layer('panels', 'Panels', D.faces.map(({ p, P }) => `<path id="P${p.no}" class="panel" d="${poly(P)}"/>`).join(''));
   if (opts.art) {
     const artOut = [];
     let n = 0;
@@ -764,31 +911,40 @@ export function netSVGDoc(plan, opts = {}) {
       const q = P.map((v) => [+X(v), +Y(v)]);
       artOut.push(artSVG(p, a, q, `art${n++}`));
     }
-    if (artOut.length) out.push(`<g id="artwork">${artOut.join('')}</g>`);
+    if (artOut.length) layer('artwork', 'Artwork', artOut.join(''));
   }
-  const path = (segs) => segs.map(([a, c]) => `M${X(a)} ${Y(a)}L${X(c)} ${Y(c)}`).join('');
-  for (const k of ['flat', 'fold', 'valley', 'mountain']) if (D[k].length) out.push(`<path id="${k}" class="${k}" d="${path(D[k])}"/>`);
-  if (D.tabFold.length) out.push(`<path id="tabfold" class="tabfold" d="${path(D.tabFold)}"/>`);
-  if (D.cut.length) out.push(`<path id="cut" class="cut" d="${path(D.cut)}"/>`);
+  if (D.tab.length) layer('tabs', 'Glue tabs', D.tabsOf.map((t, i) => `<path id="tab-${t.no}${D.tabsOf.findIndex((u) => u.no === t.no) === i ? '' : `-${i}`}" class="tab" d="${poly(t.poly)}"/>`).join(''));
+  const seg = ([a, c]) => `M${X(a)} ${Y(a)}L${X(c)} ${Y(c)}`;
+  const folds = [];
+  const ord = { flat: 0, fold: 1, valley: 2, mountain: 3 };
+  D.folds.slice().sort((x, y) => ord[x.kind] - ord[y.kind]).forEach((f) => folds.push(`<path id="fold-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`));
+  D.tabFold.forEach((sg, i) => folds.push(`<path id="tabfold-${i + 1}" class="tabfold" d="${seg(sg)}"/>`));
+  if (folds.length) layer('folds', 'Folds', folds.join(''));
+  const runs = chains(D.cut);
+  if (runs.length) layer('cut', 'Cut', runs.map((r, i) => {
+    const closed = r.length > 3 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-3;
+    const pts = closed ? r.slice(0, -1) : r;
+    return `<path id="cut-${i + 1}" class="cut" d="M${pts.map((q) => `${X(q)} ${Y(q)}`).join('L')}${closed ? 'Z' : ''}"/>`;
+  }).join(''));
   if (D.texts.length) {
-    out.push('<g id="labels">');
+    const tx = [];
     for (const t of D.texts) {
       const x = X([t.x, t.y]), y = Y([t.x, t.y]);
-      out.push(`<text class="${t.kind}" x="${x}" y="${y}" font-size="${f2(t.size)}" transform="rotate(${f2(-t.ang * 180 / Math.PI)} ${x} ${y})">${esc(t.text)}</text>`);
+      tx.push(`<text class="${t.kind}" x="${x}" y="${y}" font-size="${f2(t.size)}" transform="rotate(${f2(-t.ang * 180 / Math.PI)} ${x} ${y})">${esc(t.text)}</text>`);
     }
-    out.push('</g>');
+    layer('labels', 'Labels', tx.join(''));
   }
   const ly = Ht - legendH + 7, m = margin;
-  out.push('<g id="legend" font-size="3">');
-  out.push(`<path class="cut" d="M${m} ${f2(ly)}h8"/><text class="legend" x="${m + 10}" y="${f2(ly)}">cut</text>`);
-  out.push(`<path class="mountain" d="M${m + 22} ${f2(ly)}h8"/><text class="legend" x="${m + 32}" y="${f2(ly)}">mountain fold</text>`);
-  out.push(`<path class="valley" d="M${m + 58} ${f2(ly)}h8"/><text class="legend" x="${m + 68}" y="${f2(ly)}">valley fold</text>`);
-  out.push(`<rect class="tab" x="${m + 90}" y="${f2(ly - 2)}" width="8" height="4"/><text class="legend" x="${m + 100}" y="${f2(ly)}">glue tab</text>`);
-  out.push(`<text class="legend" x="${m}" y="${f2(ly + 7)}">Millimetres, 1:1 (the model's own size). Printed side = outside of the form. Equal numbers join.</text>`);
-  out.push('</g>');
+  const lg = [];
+  lg.push(`<path class="cut" d="M${m} ${f2(ly)}h8"/><text class="legend" x="${m + 10}" y="${f2(ly)}">cut</text>`);
+  lg.push(`<path class="mountain" d="M${m + 22} ${f2(ly)}h8"/><text class="legend" x="${m + 32}" y="${f2(ly)}">mountain fold</text>`);
+  lg.push(`<path class="valley" d="M${m + 58} ${f2(ly)}h8"/><text class="legend" x="${m + 68}" y="${f2(ly)}">valley fold</text>`);
+  lg.push(`<rect class="tab" x="${m + 90}" y="${f2(ly - 2)}" width="8" height="4"/><text class="legend" x="${m + 100}" y="${f2(ly)}">glue tab</text>`);
+  lg.push(`<text class="legend" x="${m}" y="${f2(ly + 7)}">Millimetres, 1:1 (the model's own size). Printed side = outside of the form. Equal numbers join.</text>`);
+  out.push(`<g id="legend" inkscape:groupmode="layer" inkscape:label="Legend" font-size="3">${lg.join('')}</g>`);
   out.push('</svg>');
   const count = (k) => D[k].length;
-  return { svg: out.join('\n'), width: Wd, height: Ht, pieces: L.plan.pieces.length, joins: L.plan.joins.length, splits: L.plan.splits || 0, tabs: D.tab.length, clashes: L.clashes, kept: L.kept, counts: { cut: count('cut'), mountain: count('mountain'), valley: count('valley'), fold: count('fold'), flat: count('flat') } };
+  return { svg: out.join('\n'), width: Wd, height: Ht, pieces: L.plan.pieces.length, joins: L.plan.joins.length, splits: L.plan.splits || 0, tabs: D.tab.length, clashes: L.clashes, kept: L.kept, panels: D.faces.length, cutRuns: runs.length, counts: { cut: count('cut'), mountain: count('mountain'), valley: count('valley'), fold: count('fold'), flat: count('flat') } };
 }
 
 // A face's artwork, clipped to the face, from its rest coordinates to the
@@ -932,7 +1088,95 @@ function stencil(m) {
   return s;
 }
 
-// A PDF of the A4 layout. meta: { name, ids, numbers, art(p) }. Returns bytes.
+// ------------------------------------------------- a sheet, PDF and preview
+
+const INK = [0, 0, 0], RED = [0.70, 0.15, 0.12], BLUE = [0.118, 0.416, 0.831], GREY = [0.25, 0.25, 0.25], DARK = [0.2, 0.2, 0.2];
+const LINES = {
+  cut: { rgb: [0, 0, 0], w: 0.3, dash: [] },
+  mountain: { rgb: [0.831, 0.275, 0.165], w: 0.25, dash: [4, 1.2, 0.8, 1.2] },
+  valley: { rgb: [0.118, 0.416, 0.831], w: 0.25, dash: [2.4, 1.6] },
+  fold: { rgb: [0.33, 0.33, 0.33], w: 0.25, dash: [2.4, 1.6] },
+  flat: { rgb: [0.6, 0.6, 0.6], w: 0.18, dash: [0.6, 1.2] },
+  tabFold: { rgb: [0.831, 0.275, 0.165], w: 0.2, dash: [4, 1.2, 0.8, 1.2] },
+};
+const TAB_RGB = [0.89, 0.89, 0.89];
+
+// Everything printed on sheet `pi` (mm, y up), the same for the PDF and the
+// preview: the drawing, the header (name, sheet, how to print, the scale)
+// and the footer (the 50 mm check line and the key).
+export function sheetOf(L, pi, meta = {}) {
+  const B = pageBox(L.orient ? L.orient[pi] : 'p');
+  const place = new Map(L.pages[pi].map((it) => [it.pc, it]));
+  const D = drawList(L, (pc) => place.get(pc) || null, { ids: !!meta.ids, numbers: meta.numbers !== false, fs: 3.2, page: pi });
+  const N = L.pages.length;
+  const m = A4.margin, top = B.h - m;
+  const texts = [], lines = [], rects = [];
+  const T = (t, x, y, size, o = {}) => texts.push({ t, x, y, size, bold: !!o.bold, rgb: o.rgb || INK, anchor: o.anchor || 'start' });
+  T(meta.name || 'Net', m, top - 5, 4.2, { bold: true });
+  T(`Page ${pi + 1} of ${N}${B.o === 'l' ? ' (landscape)' : ''}`, B.w - m, top - 5, 3.4, { anchor: 'end' });
+  T('Print at Actual size / 100% (turn off "Fit to page").', m, top - 10.5, 3.2, { bold: true, rgb: RED });
+  if (D.splitKeys) {
+    // (the key names this page's first split: its S, and the page of its other side)
+    const { sno, op } = D.splitFirst;
+    T(op != null ? `S${sno} \u00b7 p${op + 1}: split to fit; glue to S${sno} on page ${op + 1}` : `S${sno}: split to fit; glue to the other S${sno}`, B.w - m, top - 10.5, 2.6, { rgb: BLUE, anchor: 'end' });
+  }
+  T(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(Math.round(L.plan.shortest * 10) / 10)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside of the form. Cut the solid lines, fold the dashed ones, glue equal numbers.`, m, top - 15.5, 2.5, { rgb: GREY });
+  // footer: the 50 mm check line (square ends: exactly 50 mm), then the key
+  const land = B.o === 'l';
+  const fy = land ? m + 6 : m + 15, ly = land ? m + 6 : m + 5;
+  const h = 0.175;
+  lines.push({ a: [m, fy], b: [m + 50, fy], rgb: INK, w: 0.35, dash: [], cap: 0 });
+  lines.push({ a: [m + h, fy - 2], b: [m + h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
+  lines.push({ a: [m + 50 - h, fy - 2], b: [m + 50 - h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
+  T(land ? '50 mm check line' : '50 mm check line: it must measure exactly 50 mm.', m + 54, fy - 1, 3, { bold: true });
+  const x0 = land ? m + 90 : m;
+  const key = (x, k, label) => { const st = LINES[k]; lines.push({ a: [x, ly], b: [x + 9, ly], rgb: st.rgb, w: k === 'cut' ? 0.3 : 0.25, dash: st.dash }); T(label, x + 11, ly - 1, 2.6, { rgb: DARK }); };
+  key(x0, 'cut', 'cut');
+  key(x0 + 22, 'mountain', 'mountain fold');
+  key(x0 + 58, 'valley', 'valley fold');
+  rects.push({ x: x0 + 90, y: ly - 1.8, w: 9, h: 3.6, rgb: TAB_RGB });
+  T('glue tab', x0 + 101, ly - 1, 2.6, { rgb: DARK });
+  T('12', x0 + 125, ly - 1, 2.8, { bold: true, rgb: RED });
+  T('equal numbers join', x0 + 130, ly - 1, 2.6, { rgb: DARK });
+  if (D.flat.length) key(x0 + 158, 'flat', 'flat, no fold');
+  return { B, D, texts, lines, rects };
+}
+
+// A sheet as SVG for the preview (the viewBox in mm; y down). meta.art(p)
+// adds each face's artwork (left out for thumbnails).
+export function sheetSVG(L, pi, meta = {}) {
+  const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
+  const X = (p) => f2(p[0]), Y = (p) => f2(B.h - p[1]);
+  const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
+  const o = [];
+  o.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${B.w} ${B.h}" preserveAspectRatio="xMidYMid meet" font-family="Helvetica,Arial,sans-serif">`);
+  o.push(`<rect width="${B.w}" height="${B.h}" fill="#fff"/>`);
+  const fillP = (P, c) => `<path d="M${P.map((q) => `${X(q)} ${Y(q)}`).join('L')}Z" fill="${c}"/>`;
+  for (const T of D.tab) o.push(fillP(T, rgb(TAB_RGB)));
+  if (meta.art) {
+    let n = 0;
+    for (const { p, P } of D.faces) {
+      const a = meta.art(p);
+      if (!a || (!a.fill && !(a.tex && a.tex.src) && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
+      o.push(artSVG(p, a, P.map((v) => [+X(v), +Y(v)]), `${meta.idp || 'pp'}${pi}a${n++}`));
+    }
+  }
+  const segs = (list, st) => list.length ? `<path d="${list.map(([a, b]) => `M${X(a)} ${Y(a)}L${X(b)} ${Y(b)}`).join('')}" fill="none" stroke="${rgb(st.rgb)}" stroke-width="${st.w}" stroke-linecap="round"${st.dash.length ? ` stroke-dasharray="${st.dash.join(' ')}"` : ''}/>` : '';
+  for (const k of ['flat', 'fold', 'valley', 'mountain', 'tabFold', 'cut']) o.push(segs(D[k], LINES[k]));
+  for (const t of D.texts) {
+    const x = X([t.x, t.y]), y = Y([t.x, t.y]);
+    const c = t.kind === 'join' ? RED : t.kind === 'split' ? BLUE : [0.35, 0.35, 0.35];
+    o.push(`<text x="${x}" y="${y}" font-size="${f2(t.size)}" fill="${rgb(c)}"${t.kind !== 'id' ? ' font-weight="700"' : ''} text-anchor="middle" dominant-baseline="central" transform="rotate(${f2(-t.ang * 180 / Math.PI)} ${x} ${y})">${esc(t.text)}</text>`);
+  }
+  for (const r of rects) o.push(`<rect x="${f2(r.x)}" y="${f2(B.h - r.y - r.h)}" width="${f2(r.w)}" height="${f2(r.h)}" fill="${rgb(r.rgb)}"/>`);
+  for (const l of lines) o.push(`<path d="M${X(l.a)} ${Y(l.a)}L${X(l.b)} ${Y(l.b)}" stroke="${rgb(l.rgb)}" stroke-width="${l.w}" stroke-linecap="${l.cap === 0 ? 'butt' : 'round'}"${l.dash.length ? ` stroke-dasharray="${l.dash.join(' ')}"` : ''}/>`);
+  for (const t of texts) o.push(`<text x="${f2(t.x)}" y="${f2(B.h - t.y)}" font-size="${f2(t.size)}" fill="${rgb(t.rgb)}"${t.bold ? ' font-weight="700"' : ''}${t.anchor === 'end' ? ' text-anchor="end"' : ''}>${esc(t.t)}</text>`);
+  o.push('</svg>');
+  return o.join('');
+}
+
+// A PDF of the A4 layout, sheet for sheet as sheetSVG draws it. meta: { name,
+// ids, numbers, art(p), producer }. Returns bytes.
 export function netPDF(L, meta = {}) {
   const pages = L.pages;
   const N = pages.length;
@@ -942,18 +1186,18 @@ export function netPDF(L, meta = {}) {
   const pageNums = [];
   const contents = [];
   pages.forEach((items, pi) => {
-    const place = new Map(items.map((it) => [it.pc, it]));
-    const D = drawList(L, (pc) => place.get(pc) || null, { ids: !!meta.ids, numbers: meta.numbers !== false, fs: 3.2 });
+    const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
     const c = [];
     const gsUsed = new Map();
     const gs = (o) => { const k = n3(o); if (!gsUsed.has(k)) gsUsed.set(k, `GS${gsUsed.size + 1}`); return gsUsed.get(k); };
     const images = [];
     c.push('2.834646 0 0 2.834646 0 0 cm');   // millimetres from here on
     c.push('1 J 1 j');
+    const col = (v) => v.map(n3).join(' ');
     const line = (segs) => { for (const [a, b] of segs) c.push(`${n3(a[0])} ${n3(a[1])} m ${n3(b[0])} ${n3(b[1])} l S`); };
     const fillPoly = (P) => { c.push(`${n3(P[0][0])} ${n3(P[0][1])} m ${P.slice(1).map((q) => `${n3(q[0])} ${n3(q[1])} l`).join(' ')} h f`); };
     // glue tabs (light grey)
-    if (D.tab.length) { c.push('0.89 0.89 0.89 rg'); D.tab.forEach(fillPoly); }
+    if (D.tab.length) { c.push(`${col(TAB_RGB)} rg`); D.tab.forEach(fillPoly); }
     // artwork, each face's clipped to the face
     if (meta.art) {
       for (const { p, P } of D.faces) {
@@ -964,53 +1208,24 @@ export function netPDF(L, meta = {}) {
       if (gsUsed.size) c.push(`/${gs(1)} gs`);
     }
     // lines: no fold, fold, valley, mountain, tab folds, then cuts on top
-    const style = (rgb, w, dash) => c.push(`${rgb} RG ${w} w [${dash}] 0 d`);
-    if (D.flat.length) { style('0.6 0.6 0.6', 0.18, '0.6 1.2'); line(D.flat); }
-    if (D.fold.length) { style('0.33 0.33 0.33', 0.25, '2.4 1.6'); line(D.fold); }
-    if (D.valley.length) { style('0.118 0.416 0.831', 0.25, '2.4 1.6'); line(D.valley); }
-    if (D.mountain.length) { style('0.831 0.275 0.165', 0.25, '4 1.2 0.8 1.2'); line(D.mountain); }
-    if (D.tabFold.length) { style('0.831 0.275 0.165', 0.2, '4 1.2 0.8 1.2'); line(D.tabFold); }
-    if (D.cut.length) { style('0 0 0', 0.3, ''); line(D.cut); }
+    const style = (st) => c.push(`${col(st.rgb)} RG ${st.w} w [${st.dash.join(' ')}] 0 d`);
+    for (const k of ['flat', 'fold', 'valley', 'mountain', 'tabFold', 'cut']) if (D[k].length) { style(LINES[k]); line(D[k]); }
     // labels
-    const text = (t, x, y, size, ang = 0, bold = false, center = true) => {
+    const text = (t, x, y, size, ang = 0, bold = false, center = true, anchor = 'start') => {
       const w = center ? textW(t, size) : 0;
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ox = x - ca * w / 2 + sa * size * 0.35, oy = y - sa * w / 2 - ca * size * 0.35;
-      c.push(`BT /F${bold ? 2 : 1} ${n3(size)} Tf ${n3(ca)} ${n3(sa)} ${n3(-sa)} ${n3(ca)} ${n3(center ? ox : x)} ${n3(center ? oy : y)} Tm (${winAnsi(t)}) Tj ET`);
+      const sx = anchor === 'end' ? x - textW(t, size) : x;
+      c.push(`BT /F${bold ? 2 : 1} ${n3(size)} Tf ${n3(ca)} ${n3(sa)} ${n3(-sa)} ${n3(ca)} ${n3(center ? ox : sx)} ${n3(center ? oy : y)} Tm (${winAnsi(t)}) Tj ET`);
     };
     for (const t of D.texts) {
-      c.push(t.kind === 'join' ? '0.70 0.15 0.12 rg' : '0.35 0.35 0.35 rg');
-      text(t.text, t.x, t.y, t.size, t.ang, t.kind === 'join');
+      c.push(`${col(t.kind === 'join' ? RED : t.kind === 'split' ? BLUE : [0.35, 0.35, 0.35])} rg`);
+      text(t.text, t.x, t.y, t.size, t.ang, t.kind !== 'id');
     }
-    // header: name and page, how to print
-    const m = A4.margin, top = A4.h - m;
-    c.push('0 0 0 rg');
-    text(`${meta.name || 'Net'}`, m, top - 5, 4.2, 0, true, false);
-    text(`Page ${pi + 1} of ${N}`, A4.w - m - textW(`Page ${pi + 1} of ${N}`, 3.4), top - 5, 3.4, 0, false, false);
-    c.push('0.70 0.15 0.12 rg');
-    text('Print at Actual size / 100% (turn off "Fit to page").', m, top - 10.5, 3.2, 0, true, false);
-    c.push('0.25 0.25 0.25 rg');
-    text(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(Math.round(L.plan.shortest * 10) / 10)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside of the form. Cut the solid lines, fold the dashed ones, glue equal numbers.`, m, top - 15.5, 2.5, 0, false, false);
-    // footer: the 50 mm check line and the legend
-    const fy = m + 15;
-    c.push('0 0 0 RG 0.35 w [] 0 d 0 J');   // (square ends: the line is exactly 50 mm)
-    // (the end ticks sit just inside, so the whole mark is 50 mm from outer edge to outer edge)
-    const h = 0.175;
-    c.push(`${m} ${fy} m ${m + 50} ${fy} l S ${m + h} ${fy - 2} m ${m + h} ${fy + 2} l S ${m + 50 - h} ${fy - 2} m ${m + 50 - h} ${fy + 2} l S`);
-    c.push('0 0 0 rg');
-    text('50 mm check line: it must measure exactly 50 mm.', m + 54, fy - 1, 3, 0, true, false);
-    const ly = m + 5;
-    const key = (x, rgb, w, dash, label) => { c.push(`${rgb} RG ${w} w [${dash}] 0 d ${x} ${ly} m ${x + 9} ${ly} l S`); c.push('0.2 0.2 0.2 rg'); text(label, x + 11, ly - 1, 2.6, 0, false, false); };
-    key(m, '0 0 0', 0.3, '', 'cut');
-    key(m + 22, '0.831 0.275 0.165', 0.25, '4 1.2 0.8 1.2', 'mountain fold');
-    key(m + 58, '0.118 0.416 0.831', 0.25, '2.4 1.6', 'valley fold');
-    c.push(`0.89 0.89 0.89 rg ${m + 90} ${ly - 1.8} 9 3.6 re f`);
-    c.push('0.2 0.2 0.2 rg');
-    text('glue tab', m + 101, ly - 1, 2.6, 0, false, false);
-    c.push('0.70 0.15 0.12 rg');
-    text('12', m + 125, ly - 1, 2.8, 0, true, false);
-    c.push('0.2 0.2 0.2 rg');
-    text('equal numbers join', m + 130, ly - 1, 2.6, 0, false, false);
+    // header and footer
+    for (const r of rects) c.push(`${col(r.rgb)} rg ${n3(r.x)} ${n3(r.y)} ${n3(r.w)} ${n3(r.h)} re f`);
+    for (const l of lines) c.push(`${col(l.rgb)} RG ${l.w} w [${l.dash.join(' ')}] 0 d ${l.cap === 0 ? 0 : 1} J ${n3(l.a[0])} ${n3(l.a[1])} m ${n3(l.b[0])} ${n3(l.b[1])} l S`);
+    for (const t of texts) { c.push(`${col(t.rgb)} rg`); text(t.t, t.x, t.y, t.size, 0, t.bold, false, t.anchor); }
     const body = c.join('\n');
     const cn = next++, pn = next++;
     contents.push([cn, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`]);
@@ -1026,7 +1241,8 @@ export function netPDF(L, meta = {}) {
       return `/${im.name} ${n} 0 R`;
     });
     const ext = gsUsed.size ? ` /ExtGState << ${[...gsUsed].map(([o, k]) => `/${k} << /ca ${o} /CA ${o} >>`).join(' ')} >>` : '';
-    objects.push([pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.2756 841.8898] /Contents ${cn} 0 R /Resources << /Font << /F1 ${font} 0 R /F2 ${fontB} 0 R >>${ext}${xo.length ? ` /XObject << ${xo.join(' ')} >>` : ''} >> >>`]);
+    const mb = B.o === 'l' ? '[0 0 841.8898 595.2756]' : '[0 0 595.2756 841.8898]';
+    objects.push([pn, `<< /Type /Page /Parent 2 0 R /MediaBox ${mb} /Contents ${cn} 0 R /Resources << /Font << /F1 ${font} 0 R /F2 ${fontB} 0 R >>${ext}${xo.length ? ` /XObject << ${xo.join(' ')} >>` : ''} >> >>`]);
   });
   const info = next++;
   objects.push([1, '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>']);

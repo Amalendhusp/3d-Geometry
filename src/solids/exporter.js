@@ -220,7 +220,7 @@ export function netSVG(shell, opts = {}) {
       artOut.push(`<clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})">`);
       const op = (o) => (o != null && o < 1 ? ` opacity="${fmt(o)}"` : '');
       if (a.fill) artOut.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
-      // the painting (Import painting), placed by the map of its pixel grid
+      // the painting (Apply Artwork), placed by the map of its pixel grid
       if (a.tex && a.tex.src) {
         const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
         const x0 = +X(p0), y0 = +Y(p0);

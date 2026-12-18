@@ -5,12 +5,13 @@
 //
 //  nature - not one loop but parts that sound.js puts together as it plays,
 //           so the same stretch never comes round again: two beds of a
-//           quiet stream (a low murmur and small bubbles, no hiss and no
+//           gentle stream (a soft murmur, the water's babble in the middle
+//           range a phone speaker plays, and small bubbles; no hiss and no
 //           wind) of different lengths (21 s and 26 s), each a seamless
-//           loop, which sound.js blends and swells slowly; and a bank of
+//           loop, which sound.js blends and moves slowly; and a bank of
 //           twelve short bird calls (two-note whistles, rising chirps,
 //           trills, slurred rises, a thin seep and a warble, each in a
-//           soft space) that sound.js places at random.
+//           soft space) that sound.js places now and then, at random.
 //  dance  - a gentle instrumental beat at 100 BPM: soft kick, off-beat hats,
 //           a light clap, a pulsing bass, a warm pad (Am7, Fmaj7, Cmaj7, G6)
 //           and a mallet melody. 8 bars (19.2 s); the ringing at the end of
@@ -216,23 +217,33 @@ function makeNature(rate) {
   return { beds, calls, kinds: CALLS.map((c) => c.kind) };
 }
 
-// A stream bed: the water's murmur (low noise only, two lowpasses, no hiss
-// above about a kilohertz, each side its own, gently rippling) and the
-// flowing water itself (small low bubbles and gurgles, about a dozen a
-// second, a few more when it swells). Two beds play at once, so each has
-// a little over half the bubbles one stream had.
+// A stream bed: the water's murmur (low noise, each side its own, gently
+// rippling), its babble (noise in the middle range, 500 Hz to 2.5 kHz,
+// fluttering a few times a second as running water does: what a phone's
+// small speaker plays, so the stream is heard there too; nothing above
+// about 3 kHz, so no hiss) and the flowing water itself (small bubbles and
+// gurgles, low and middling, a dozen or so a second). The flow changes
+// only a little: there are no lulls. Two beds play at once.
 function buildStream(mix, seed) {
   const r = mix.rate, n = mix.L.length;
-  const flow = wander(0.85, 1, 21 + seed, 0.7);
-  const ripple = wander(0.8, 1, 23 + seed, 2.2);
+  const flow = wander(0.88, 1, 21 + seed, 0.7);
+  const ripple = wander(0.85, 1, 23 + seed, 2.2);
   for (let c = 0; c < 2; c++) {
     const out = c ? mix.R : mix.L;
     const bed = noise(11 + seed + c, n);
     const lp1 = new Biquad('lowpass', 760, 0.7, r), lp2 = new Biquad('lowpass', 980, 0.6, r), hp = new Biquad('highpass', 90, 0.7, r);
-    let g = 0;
+    // the babble: its own noise, a band in the middle, fluttering
+    const mid = noise(41 + seed + c, n);
+    const bp = new Biquad('bandpass', 1150, 0.55, r), lp3 = new Biquad('lowpass', 2600, 0.6, r), hp2 = new Biquad('highpass', 420, 0.6, r);
+    const flutter = [wander(0.35, 1, 51 + seed + c, 9), wander(0.5, 1, 57 + seed + c, 23), wander(0.6, 1, 63 + seed + c, 41)];
+    let g = 0, gm = 0;
     for (let i = 0; i < n; i++) {
-      if ((i & 63) === 0) { const t = i / r; g = 0.075 * flow(t) * ripple(t); }
-      out[i] += hp.run(lp2.run(lp1.run(bed[i]))) * g;
+      if ((i & 31) === 0) {
+        const t = i / r, f = flow(t);
+        g = 0.045 * f * ripple(t);
+        gm = MID * f * flutter[0](t) * flutter[1](t) * flutter[2](t);
+      }
+      out[i] += hp.run(lp2.run(lp1.run(bed[i]))) * g + hp2.run(lp3.run(bp.run(mid[i]))) * gm;
     }
   }
   const rnd = seeded(31 + seed);
@@ -240,15 +251,17 @@ function buildStream(mix, seed) {
   const end = n / r - 0.15;
   while (t < end) {
     const f = flow(t);
-    const hi = rnd() < 0.06;
-    const f0 = hi ? 900 + rnd() * 500 : 240 + rnd() * rnd() * 720;
+    const hi = rnd() < 0.12;
+    const f0 = hi ? 900 + rnd() * 600 : 260 + rnd() * rnd() * 900;
     const dur = 0.03 + rnd() * 0.07;
     const f1 = f0 * (1.15 + rnd() * 0.45), pan = (rnd() * 2 - 1) * 0.75;
-    const amp = (hi ? 0.008 : 0.014 + rnd() * rnd() * 0.03) * f;
+    const amp = (hi ? 0.009 : 0.014 + rnd() * rnd() * 0.03) * f;
     tone(mix, t, dur, f0, f1, amp, 0.004, pan);
-    t += -Math.log(1 - rnd() * 0.999) / (0.6 * (6 + 16 * f * f));
+    t += -Math.log(1 - rnd() * 0.999) / (0.6 * (7 + 16 * f * f));
   }
 }
+// (the babble's level against the murmur)
+const MID = 0.25;
 
 // The bird calls: the four kinds the earlier loop had, in a few voices each,
 // and two more gentle ones. sound.js picks among them, never the same one

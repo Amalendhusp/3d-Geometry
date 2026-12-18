@@ -1286,7 +1286,7 @@ function overlay(cx, o) {
     cx.globalAlpha = ta;
     cx.font = `700 ${fs}px ${font}`;
     const name = o.name;
-    const sub = outro > 0 ? 'Made in Paper Fold Studio' : 'Timelapse · Paper Fold Studio';
+    const sub = outro > 0 ? 'Made in Paper Fold Studio' : 'Making Replay · Paper Fold Studio';
     const tw = Math.min(stage.w, Math.max(cx.measureText(name).width, (cx.font = `600 ${fs2}px ${font}`, cx.measureText(sub).width)));
     const pw = tw + 48 * k, ph = fs * 1.25 + fs2 * 1.5 + 30 * k;
     const tx = Wd / 2 - pw / 2;

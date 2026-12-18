@@ -5,13 +5,15 @@
 // soundsynth.js; no recordings, nothing fetched): each is made once, in a
 // background worker where the browser allows one (else on the page), and
 // played at a low level. Light dance is a seamless loop. Nature is put
-// together as it plays, so it never comes round the same way: two stream
-// beds of different lengths, started at random points, drift slowly in
-// balance and fullness, with a soft lull now and then; bird calls are drawn
-// at random from a bank, never the same call twice running, each from its
-// own side and distance at a slightly different pitch, with gaps of a few
-// seconds, sometimes a quick answer from the other side and sometimes a
-// long quiet. One sound plays at a time; Silent stops it at once (a 30 ms
+// together as it plays, so it never comes round the same way: the stream
+// plays all the time (two beds of different lengths, started at random
+// points, drifting slowly and only a little in balance and fullness), and
+// now and then, at no fixed pace, a bird: a single call, a single distant
+// one (quieter and duller), or a brief pair, one answering from the other
+// side; between them anything from several seconds to most of a minute of
+// water alone. Calls come from a bank, never one of the last four, each at
+// its own side, distance and slightly different pitch. One sound plays at
+// a time; Silent stops it at once (a 30 ms
 // fade, so it ends without a click) and lets the audio device sleep. Sound
 // is separate from the theme.
 
@@ -21,6 +23,8 @@ export const SOUND_KEYS = ['silent', 'nature', 'dance'];
 export const SOUND_LABELS = { silent: 'Silent', nature: 'Nature', dance: 'Light dance' };
 // Each loop is made at the same loudness; this is how loud it plays (low).
 const LEVEL = { nature: 0.2, dance: 0.24 };
+// (the birds against the stream: a little above it, as heard outdoors)
+const BIRD = 2;
 
 export class Sound {
   constructor() {
@@ -112,63 +116,86 @@ export class Sound {
       return bg;
     });
     // Balance (an angle: both beds at equal power at 45°) and fullness wander
-    // to a new point every 4 to 10 s; now and then the stream softens into a
-    // lull of a few seconds and comes back.
-    let ang = 0.5 + rnd() * 0.6, full = 0.92;
+    // to a new point every 5 to 13 s, by a little: the stream is heard all
+    // the time, its flow only changing (no lulls).
+    let ang = 0.5 + rnd() * 0.6, full = 0.95;
     const level = (a, f) => [f * Math.cos(a), f * Math.sin(a)];
     level(ang, full).forEach((x, i) => { beds[i].gain.setValueAtTime(x, t); beds[i].src.playbackRate.setValueAtTime(1, t); });
-    let lull = false;
     const wander = (at) => {
-      let dur;
-      if (!lull && rnd() < 0.16) { lull = true; full = 0.48 + rnd() * 0.14; dur = 2.5 + rnd() * 1.5; }
-      else { lull = false; full = 0.82 + rnd() * 0.23; dur = 4 + rnd() * 6; }
-      ang = Math.min(1.35, Math.max(0.22, ang + (rnd() - 0.5) * 0.9));
+      const dur = 5 + rnd() * 8;
+      full = 0.88 + rnd() * 0.16;
+      ang = Math.min(1.25, Math.max(0.32, ang + (rnd() - 0.5) * 0.7));
       level(ang, full).forEach((x, i) => beds[i].gain.linearRampToValueAtTime(x, at + dur));
       // (each bed's speed drifts a few per cent too, too little to hear, so
       // its water never lines up with itself again)
       for (const b of beds) b.src.playbackRate.linearRampToValueAtTime(0.97 + rnd() * 0.06, at + dur);
       return at + dur;
     };
-    // The birds: one call at a time from the bank, never one of the last
-    // three; a gap of 2.5 to 7.5 s after it, or (about one call in five) a
-    // quick answer from the other side, or (about one gap in seven) a long
-    // quiet of 9 to 18 s. About five calls in half a minute, as before.
+    // The birds, now and then and at no fixed pace. Each time one of:
+    //  - a single call, near or middling (about half the time);
+    //  - a single distant call: quieter, duller, well to one side (a quarter);
+    //  - a brief pair: a call, and 0.5 to 2 s after it an answer from the
+    //    other side, often the same kind of call (a fifth or so).
+    // Then water alone: mostly 6 to 20 s (a long-tailed draw, so no two
+    // gaps alike), and about one time in six a long stretch of 25 to 45 s.
+    // A call is never one of the last four; its pitch varies a little.
     v.calls = [];
     const recent = [];
-    let answer = null;
     const n = set.calls.length;
-    const bird = (at) => {
-      let i;
-      if (answer && answer.same && rnd() < 0.6) {
-        const same = set.kinds.map((k, j) => j).filter((j) => set.kinds[j] === set.kinds[answer.i] && !recent.includes(j));
-        i = same.length ? same[Math.floor(rnd() * same.length)] : -1;
-      } else i = -1;
-      if (i < 0) do i = Math.floor(rnd() * n); while (recent.includes(i) && n > 3);
-      recent.unshift(i); recent.length = Math.min(recent.length, 3);
-      const pan = answer ? -Math.sign(answer.pan || 1) * (0.35 + rnd() * 0.45) : (rnd() * 2 - 1) * 0.8;
-      const near = 0.55 + rnd() * 0.45, rate = 0.95 + rnd() * 0.11;
+    const pick = (like = -1) => {
+      let i = -1;
+      if (like >= 0 && rnd() < 0.6) {
+        const same = set.kinds.map((k, j) => j).filter((j) => set.kinds[j] === set.kinds[like] && j !== like);
+        if (same.length) i = same[Math.floor(rnd() * same.length)];
+      }
+      if (i < 0) do i = Math.floor(rnd() * n); while (recent.includes(i) && n > 4);
+      recent.unshift(i); recent.length = Math.min(recent.length, 4);
+      return i;
+    };
+    const call = (at, i, pan, near, far, what) => {
+      const rate = 0.93 + rnd() * 0.14;
       const buf = set.calls[i];
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = rate;
       const cg = ctx.createGain();
-      cg.gain.value = near;
-      src.connect(cg);
+      cg.gain.value = near * BIRD;
+      let head = src;
+      // (a distant bird: its brightness lost on the way)
+      if (far && ctx.createBiquadFilter) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000 + rnd() * 900; lp.Q.value = 0.5; src.connect(lp); head = lp; }
+      head.connect(cg);
       let tail = cg;
       if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; cg.connect(p); tail = p; }
       tail.connect(v.gain);
-      src.onended = () => { v.sources.delete(src); try { src.disconnect(); cg.disconnect(); tail.disconnect(); } catch { /* gone */ } };
+      const nodes = [src, head, cg, tail];
+      src.onended = () => { v.sources.delete(src); for (const x of nodes) { try { x.disconnect(); } catch { /* gone */ } } };
       src.start(at);
       v.sources.add(src);
-      v.calls.push({ at: +at.toFixed(2), call: set.kinds[i] + ':' + i, pan: +pan.toFixed(2), near: +near.toFixed(2), rate: +rate.toFixed(3) });
+      v.calls.push({ at: +at.toFixed(2), call: set.kinds[i] + ':' + i, what, pan: +pan.toFixed(2), near: +near.toFixed(2), rate: +rate.toFixed(3) });
       if (v.calls.length > 60) v.calls.shift();
-      const len = buf.duration / rate - 1;   // (the call itself, not its echo)
-      let gap;
-      if (!answer && rnd() < 0.22) { gap = 1.2 + rnd() * 2; answer = { i, pan, same: rnd() < 0.5 }; }
-      else { answer = null; gap = rnd() < 0.14 ? 9 + rnd() * 9 : 2.5 + rnd() * 5; }
-      return at + len + gap;
+      return buf.duration / rate - 1;   // (the call itself, not its echo)
     };
-    let nextW = wander(t), nextB = t + 1.5 + rnd() * 2.5;
+    const side = () => (rnd() < 0.5 ? -1 : 1);
+    const bird = (at) => {
+      const u = rnd();
+      let end;
+      if (u < 0.27) {
+        // one distant call
+        end = at + call(at, pick(), side() * (0.5 + rnd() * 0.4), 0.24 + rnd() * 0.14, true, 'distant');
+      } else if (u < 0.47) {
+        // a brief pair: a call and an answer from the other side
+        const s = side(), i = pick();
+        const a = at + call(at, i, s * (0.25 + rnd() * 0.5), 0.5 + rnd() * 0.35, false, 'pair');
+        const b = a + 0.5 + rnd() * 1.5;
+        end = b + call(b, pick(i), -s * (0.3 + rnd() * 0.5), 0.35 + rnd() * 0.4, rnd() < 0.3, 'answer');
+      } else {
+        end = at + call(at, pick(), (rnd() * 2 - 1) * 0.8, 0.5 + rnd() * 0.45, false, 'single');
+      }
+      // then water alone, for a while
+      const gap = rnd() < 0.16 ? 25 + rnd() * 20 : 6 + Math.min(14, -Math.log(1 - rnd() * 0.999) * 5.5);
+      return end + gap;
+    };
+    let nextW = wander(t), nextB = t + 3 + rnd() * 6;
     // (planned a few seconds ahead on the audio clock; nothing moves while
     // the page is hidden, as the audio device is asleep then)
     const tick = () => {

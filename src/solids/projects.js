@@ -93,6 +93,16 @@ export const projects = {
     return write(list) ? out : null;
   },
 
+  // The UV maps kept with a saved project (Export → 3D Model), written into
+  // its stored copy without saving anything else of it. Returns true if kept.
+  setMaps(id, maps) {
+    const list = read();
+    const e = list.find((p) => p.id === id);
+    if (!e || !e.data) return false;
+    if (maps && maps.length) e.data.uvmaps = maps; else delete e.data.uvmaps;
+    return write(list);
+  },
+
   remove(id) { const list = read().filter((p) => p.id !== id); write(list); },
 
   latest() { return this.list()[0] || null; },
