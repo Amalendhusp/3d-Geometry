@@ -178,11 +178,11 @@ W.tlArtNote = function (id) {
   const prev = tl.art.get(id);
   const uvSame = prev && prev.fr.uv.length === fr.uv.length && prev.fr.uv.every((q, i) => Math.abs(q[0] - fr.uv[i][0]) < 1e-7 && Math.abs(q[1] - fr.uv[i][1]) < 1e-7);
   const g = a.g || [];
-  if (prev && uvSame && prev.a.f === a.f && prev.a.fo === a.fo && prev.a.r === a.r && prev.a.ref[0] === a.ref[0] && prev.a.ref[1] === a.ref[1]
+  if (prev && uvSame && prev.a.f === a.f && prev.a.fo === a.fo && prev.a.t === a.t && prev.a.r === a.r && prev.a.ref[0] === a.ref[0] && prev.a.ref[1] === a.ref[1]
     && prev.a.s.length === a.s.length && prev.a.s.every((s, i) => s === a.s[i]) && prev.a.g.length === g.length && prev.a.g.every((x, i) => x === g[i])) return;
   // (strokes and regions are never changed once made: a shallow copy keeps them)
   tl.art.set(id, {
-    a: { f: a.f, fo: a.fo, r: a.r || 0, ref: a.ref.slice(), s: a.s.slice(), g: g.slice() },
+    a: { f: a.f, fo: a.fo, ...(a.t ? { t: a.t } : {}), r: a.r || 0, ref: a.ref.slice(), s: a.s.slice(), g: g.slice() },
     fr: { uv: fr.uv.map((q) => [q[0], q[1]]), u0: fr.u0, u1: fr.u1, v0: fr.v0, v1: fr.v1, w: fr.w, h: fr.h },
   });
 };

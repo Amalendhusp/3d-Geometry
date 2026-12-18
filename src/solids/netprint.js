@@ -760,7 +760,7 @@ export function netSVGDoc(plan, opts = {}) {
     let n = 0;
     for (const { p, P } of D.faces) {
       const a = opts.art(p);
-      if (!a || (!a.fill && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
+      if (!a || (!a.fill && !(a.tex && a.tex.src) && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
       const q = P.map((v) => [+X(v), +Y(v)]);
       artOut.push(artSVG(p, a, q, `art${n++}`));
     }
@@ -803,6 +803,10 @@ function artSVG(p, a, q, id) {
   out.push(`<clipPath id="${id}"><polygon points="${pts}"/></clipPath><g clip-path="url(#${id})">`);
   const op = (o) => (o != null && o < 1 ? ` opacity="${f2(o)}"` : '');
   if (a.fill) out.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
+  if (a.tex && a.tex.src) {
+    const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
+    out.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${a.tex.src}"/>`);
+  }
   for (const g of a.regions || []) {
     const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
     out.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${g.src}"${op(g.o)}/>`);
@@ -867,6 +871,14 @@ function artPDF(p, a, P, gs, images) {
   const op = (o) => (o != null && o < 1 ? `/${gs(o)} gs` : `/${gs(1)} gs`);
   out.push('q', `${poly(P)} W n`);
   if (a.fill) out.push(`${op(a.fillO)} ${rgbOf(a.fill)} rg ${poly(P)} f`);
+  if (a.tex && a.tex.canvas && typeof atob === 'function') {
+    const name = `Im${images.length + 1}`;
+    images.push({ name, jpeg: atob(a.tex.canvas.toDataURL('image/jpeg', 0.92).split(',')[1]), w: a.tex.w, h: a.tex.h });
+    const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
+    const A = [pi[0] - p0[0], pi[1] - p0[1]], B = [pj[0] - p0[0], pj[1] - p0[1]];
+    const { w, h } = a.tex;
+    out.push(`q /${gs(1)} gs ${n3(w * A[0])} ${n3(w * A[1])} ${n3(-h * B[0])} ${n3(-h * B[1])} ${n3(p0[0] + h * B[0])} ${n3(p0[1] + h * B[1])} cm /${name} Do Q`);
+  }
   for (const g of a.regions || []) {
     if (!g.m || !g.m.w || !g.m.h) continue;
     const name = `Im${images.length + 1}`;
@@ -946,7 +958,7 @@ export function netPDF(L, meta = {}) {
     if (meta.art) {
       for (const { p, P } of D.faces) {
         const a = meta.art(p);
-        if (!a || (!a.fill && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
+        if (!a || (!a.fill && !(a.tex && a.tex.src) && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
         c.push(artPDF(p, a, P, gs, images));
       }
       if (gsUsed.size) c.push(`/${gs(1)} gs`);
@@ -1005,6 +1017,10 @@ export function netPDF(L, meta = {}) {
     pageNums.push(pn);
     const xo = images.map((im) => {
       const n = next++;
+      if (im.jpeg) {
+        contents.push([n, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Interpolate true /Length ${im.jpeg.length} >>\nstream\n${im.jpeg}\nendstream`]);
+        return `/${im.name} ${n} 0 R`;
+      }
       const data = stencil(im.m);
       contents.push([n, `<< /Type /XObject /Subtype /Image /Width ${im.m.w} /Height ${im.m.h} /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Interpolate true /Length ${data.length} >>\nstream\n${data}\nendstream`]);
       return `/${im.name} ${n} 0 R`;

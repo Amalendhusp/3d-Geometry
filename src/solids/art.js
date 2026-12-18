@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
 import { polyNormal } from './composition.js';
+import { texImage, texState, texOnChange } from './texstore.js';
 
 // Draw: Brush, Pen and Fill artwork on faces.
 //
@@ -19,6 +20,11 @@ import { polyNormal } from './composition.js';
 // A face's artwork, from the bottom up:
 //   f, fo   the face's background colour and its opacity (Fill on the
 //           background: "the face beneath the artwork");
+//   t       a painting brought back from a painting app (Import painting):
+//           { id, T, b, d }, the image kept by id (texstore.js), T the map
+//           from the image (0..1 across, 0..1 down) to the face's frame, b
+//           the part of the image the face covers, d its pixels per metre.
+//           A background Fill takes its place;
 //   g       enclosed regions filled by Fill, each a mask in the face's own
 //           frame with its colour and opacity (drawn under every stroke, so
 //           the outline that closes a region stays visible). A region takes
@@ -126,7 +132,7 @@ W.artEnsure = function (id) {
   return a;
 };
 
-W.artEmpty = function (a) { return !a || (!a.f && !a.s.length && !(a.g && a.g.length)); };
+W.artEmpty = function (a) { return !a || (!a.f && !a.t && !a.s.length && !(a.g && a.g.length)); };
 
 W.artTouch = function (ids) {
   this.comp.artRev++;
@@ -257,6 +263,7 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
   const X = (u) => VP[0] * u + VP[4], Y = (v) => VP[3] * v + VP[5];
   if (!walls) {
     if (a.f) { cx.save(); cx.globalAlpha = a.fo ?? 1; cx.fillStyle = a.f; cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height); cx.restore(); }
+    if (a.t) paintPainting(cx, a, fr, VP);
     if (a.g && a.g.length) {
       const VL = mul(VP, viewMat(a, fr));
       for (const g of a.g) {
@@ -294,12 +301,37 @@ W.artPaint = function (cx, a, fr, VP, opts = {}) {
   }
 };
 
-const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.e || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}`;
+// The painting (a.t) on the face: only the part of the image the face covers
+// is drawn, through the map image -> face frame -> canvas. Nothing while the
+// image is still loading (the face is drawn again once it is ready).
+const paintMat = (a, fr, im) => mul(viewMat(a, fr), mul(a.t.T, [1 / im.w, 0, 0, 1 / im.h, 0, 0]));
+const paintCrop = (a, im) => {
+  const b = a.t.b || [0, 0, 1, 1];
+  const x0 = Math.max(0, Math.floor(b[0] * im.w) - 2), y0 = Math.max(0, Math.floor(b[1] * im.h) - 2);
+  const x1 = Math.min(im.w, Math.ceil(b[2] * im.w) + 2), y1 = Math.min(im.h, Math.ceil(b[3] * im.h) + 2);
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+};
+function paintPainting(cx, a, fr, VP) {
+  const im = texImage(a.t.id);
+  if (!im) return;
+  const c = paintCrop(a, im);
+  if (!c) return;
+  cx.save();
+  cx.imageSmoothingEnabled = true;
+  cx.imageSmoothingQuality = 'high';
+  cx.setTransform(...mul(VP, paintMat(a, fr, im)));
+  cx.drawImage(im.img, c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3]);
+  cx.restore();
+}
+const paintKey = (a) => (a.t ? `${a.t.id}${texState(a.t.id)}:${a.t.T.join(',')}` : '');
+
+const artKey = (fr, a) => `${fr.uv.map((p) => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`).join(';')}|${a.f || ''}${a.fo ?? ''}|${a.r || 0}|${a.ref.join(',')}|${a.s.map((st) => `${st.k || ''}${st.e || ''}${st.o ?? ''}${st.c}${st.w}${st.p.length}:${st.p[st.p.length - 2]},${st.p[st.p.length - 1]}`).join('/')}|${(a.g || []).map((g) => `${g.c}${g.o ?? ''}${g.m.d.length}:${g.T.join(',')}`).join('/')}|${paintKey(a)}`;
 
 // A face's texture size (pixels) and the view -> canvas map, the same for its
 // artwork and for its paper's mask (so the two line up).
-const texSize = (fr) => {
-  const px = 2600;                                   // pixels per metre
+const texSize = (fr, a = null) => {
+  // pixels per metre (a painted face: as fine as its painting, within reason)
+  const px = a && a.t && Number.isFinite(a.t.d) ? Math.max(2600, Math.min(8000, a.t.d)) : 2600;
   const wpx = Math.min(1024, Math.max(48, Math.ceil(fr.w * px - 1e-6) + 2)), hpx = Math.min(1024, Math.max(48, Math.ceil(fr.h * px - 1e-6) + 2));
   const sc = wpx / fr.w, sy = hpx / fr.h;
   return { wpx, hpx, VP: [sc, 0, 0, -sy, -fr.u0 * sc, fr.v1 * sy] };
@@ -405,7 +437,8 @@ W.artTextureFor = function (id, a, opts = {}) {
   const key = opts.live ? null : artKey(fr, a);
   let t = key && this.artTex.get(key);
   if (t) { this.artTex.delete(key); this.artTex.set(key, t); return t; }
-  const { wpx, hpx, VP } = texSize(fr);
+  const { wpx, hpx, VP } = texSize(fr, a);
+  if (a.t && !this.artTexHook) this.artTexHook = texOnChange((tid) => this.artPaintingReady(tid));
   let cv, live = null;
   if (opts.live) {
     live = this.artLive && this.artLive.id === id && this.artLive.cv.width === wpx && this.artLive.cv.height === hpx ? this.artLive : null;
@@ -443,7 +476,7 @@ W.artTextureFor = function (id, a, opts = {}) {
 // A face's artwork painted onto a canvas of its own, for a frame recorded
 // earlier (the timelapse replays faces that may no longer exist).
 W.artCanvasOf = function (a, fr) {
-  const { wpx, hpx, VP } = texSize(fr);
+  const { wpx, hpx, VP } = texSize(fr, a);
   const cv = document.createElement('canvas');
   cv.width = wpx; cv.height = hpx;
   const cx = cv.getContext('2d');
@@ -590,7 +623,7 @@ W.artAddStroke = function (id, viewPts, colour, width, all, extra = {}) {
 // regions stay on top).
 W.artSetBackground = function (id, colour, o = 1, all = false) {
   const touched = [];
-  const doit = (fid) => { const a = this.artEnsure(fid); a.f = colour; if (o < 1) a.fo = o; else delete a.fo; touched.push(fid); };
+  const doit = (fid) => { const a = this.artEnsure(fid); a.f = colour; if (o < 1) a.fo = o; else delete a.fo; delete a.t; touched.push(fid); };
   doit(id);
   if (all) for (const sb of this.artSiblings(id)) doit(sb.id);
   this.artTouch(touched);
@@ -602,7 +635,7 @@ W.artSetFill = function (id, colour, all) {
   const cur = this.artOf(id);
   const clear = cur && cur.f === colour;
   const touched = [];
-  const doit = (fid) => { const a = this.artEnsure(fid); a.f = clear ? null : colour; delete a.fo; if (this.artEmpty(a)) this.comp.art.delete(fid); touched.push(fid); };
+  const doit = (fid) => { const a = this.artEnsure(fid); a.f = clear ? null : colour; delete a.fo; if (!clear) delete a.t; if (this.artEmpty(a)) this.comp.art.delete(fid); touched.push(fid); };
   doit(id);
   if (all) for (const sb of this.artSiblings(id)) doit(sb.id);
   this.artTouch(touched);
@@ -877,5 +910,27 @@ W.artForExport = function (P) {
     const img = maskCanvas(g);
     return { c: g.c, o: g.o ?? 1, w: g.m.w, h: g.m.h, m: g.m, src: img.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
   });
-  return { fill: a.f || null, fillO: a.fo ?? 1, regions, strokes };
+  // the painting: the part of the image the face covers, placed like a region
+  let tex = null;
+  if (a.t) {
+    const im = texImage(a.t.id);
+    const c = im && paintCrop(a, im);
+    if (c) {
+      const cv = document.createElement('canvas');
+      cv.width = c[2]; cv.height = c[3];
+      cv.getContext('2d').drawImage(im.img, c[0], c[1], c[2], c[3], 0, 0, c[2], c[3]);
+      const M = mul(paintMat(a, fr, im), [1, 0, 0, 1, c[0], c[1]]);
+      tex = { w: c[2], h: c[3], canvas: cv, src: cv.toDataURL('image/png'), p0: at(M[4], M[5]), pi: at(M[0] + M[4], M[1] + M[5]), pj: at(M[2] + M[4], M[3] + M[5]) };
+    } else tex = { missing: true };
+  }
+  return { fill: a.f || null, fillO: a.fo ?? 1, tex, regions, strokes };
+};
+
+// A painting finished loading: draw again every face that shows it.
+W.artPaintingReady = function (tid) {
+  const ids = [];
+  for (const [id, a] of this.comp.art) if (a.t && a.t.id === tid) ids.push(id);
+  if (!ids.length) return;
+  this.artSync(ids);
+  this.previewRefresh && this.previewIsOn && this.previewIsOn() && this.previewRefresh();
 };

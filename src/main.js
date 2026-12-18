@@ -64,6 +64,7 @@ import './solids/inspect.js'; // with Preview open, a tap on a face, edge or cor
 import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV map, its files, the maps kept with a project
+import './solids/uvtex.js'; // Import painting: a texture painted on that export, put back on the faces by the kept map
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

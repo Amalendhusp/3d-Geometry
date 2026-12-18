@@ -196,6 +196,7 @@ export class Composition {
         ...(a.f ? { f: a.f } : {}), ...(a.f && a.fo != null && a.fo < 1 ? { fo: r3(a.fo) } : {}), ...(a.r ? { r: r5(a.r) } : {}), ref: a.ref.map(r5),
         s: a.s.map((st) => ({ c: st.c, w: r5(st.w), p: st.p.map(r5), ...(st.k ? { k: st.k } : {}), ...(st.e ? { e: st.e } : {}), ...(st.o != null && st.o < 1 ? { o: r3(st.o) } : {}) })),
         ...(a.g && a.g.length ? { g: a.g.map((g) => ({ c: g.c, ...(g.o != null && g.o < 1 ? { o: r3(g.o) } : {}), m: { w: g.m.w, h: g.m.h, d: g.m.d.slice() }, T: g.T.map(r9) })) } : {}),
+        ...(a.t ? { t: { id: a.t.id, T: a.t.T.map(r9), b: a.t.b.map(r5), ...(a.t.d ? { d: Math.round(a.t.d) } : {}), ...(a.t.m ? { m: a.t.m } : {}) } } : {}),
       }]);
     }
     return out;
@@ -251,6 +252,14 @@ export class Composition {
         const rec = { f: typeof a.f === 'string' ? a.f : null, r: Math.abs(rs - rq) < 2e-5 ? rq : rs, ref: a.ref.slice(), s };
         if (rec.f && op(a.fo)) rec.fo = a.fo;
         if (g.length) rec.g = g;
+        // a painting (Import painting): the image's id, its map to the face, the part it covers
+        const t = a.t;
+        if (t && typeof t.id === 'string' && /^t[0-9a-f]{8}[0-9a-f]{1,10}$/.test(t.id) && Array.isArray(t.T) && t.T.length === 6 && t.T.every(Number.isFinite)
+          && Array.isArray(t.b) && t.b.length === 4 && t.b.every(Number.isFinite)) {
+          rec.t = { id: t.id, T: t.T.slice(), b: t.b.slice() };
+          if (Number.isFinite(t.d) && t.d > 0) rec.t.d = t.d;
+          if (typeof t.m === 'string') rec.t.m = t.m.slice(0, 40);
+        }
         this.art.set(k, rec);
       }
     }

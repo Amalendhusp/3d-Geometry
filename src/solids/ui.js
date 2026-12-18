@@ -294,11 +294,11 @@ export class SolidsUI {
     try { b = await makeBackup(BUILD.version); } catch (err) { this.app.toast(`The backup could not be made (${err && err.message ? err.message : err}).`, 8000); return null; }
     const text = JSON.stringify(b);
     const name = `Paper Fold Studio backup ${this.stamp()}.json`;
-    this.lastBackup = { name, projects: b.count, timelapses: b.timelapses, bytes: text.length };
+    this.lastBackup = { name, projects: b.count, timelapses: b.timelapses, paintings: b.paintingCount || 0, bytes: text.length };
     if (!(await this.download(new Blob([text], { type: 'application/json' }), name, { toast: true }))) return null;
     const info = this.ws.projectInfo();
     const unsaved = this.ws.isDirty() && this.ws.changes ? ` “${info.name}” has changes that are not saved: Save (Studio), then back up again to include them.` : '';
-    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}. ☰ → Restore puts them back in the Studio.${unsaved}`, 8000);
+    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}${b.paintingCount ? `, ${b.paintingCount} imported painting${b.paintingCount === 1 ? '' : 's'}` : ''}${b.paintingsMissing ? ` (${b.paintingsMissing} painting${b.paintingsMissing === 1 ? ' is' : 's are'} no longer in this browser and could not be included)` : ''}. ☰ → Restore puts them back in the Studio.${unsaved}`, 8000);
     return this.lastBackup;
   }
 
@@ -310,12 +310,13 @@ export class SolidsUI {
     try { obj = JSON.parse(await f.text()); } catch { obj = null; }
     const r = obj && readBackup(obj, f.name);
     if (!r || !r.items.length) { app.toast(`Not restored: ${f.name} is not a Paper Fold Studio backup or project file.`, 7000); return null; }
-    const res = await restoreBackup(r.items);
+    const res = await restoreBackup(r.items, r.paintings);
     if (!res) { app.toast('Not restored: the browser storage is full or blocked. Delete a project you no longer need, then try again.', 9000); return null; }
-    this.lastRestore = { file: f.name, kind: r.kind, added: res.added.map((e) => e.name), same: res.same.length, renamed: res.renamed, timelapses: res.timelapses, skipped: r.skipped };
+    this.lastRestore = { file: f.name, kind: r.kind, added: res.added.map((e) => e.name), same: res.same.length, renamed: res.renamed, timelapses: res.timelapses, paintings: res.paintings, skipped: r.skipped };
     const k = res.added.length;
     const parts = [k ? `Restored ${k} project${k === 1 ? '' : 's'} from “${f.name}”` : `Nothing new in “${f.name}”`];
     if (res.timelapses) parts.push(`${res.timelapses} with ${res.timelapses === 1 ? 'its' : 'their'} timelapse`);
+    if (res.paintings) parts.push(`${res.paintings} imported painting${res.paintings === 1 ? '' : 's'}`);
     if (res.same.length) parts.push(`${res.same.length} already here`);
     if (res.renamed) parts.push(`${res.renamed} kept beside a save of the same name, marked “(restored)”`);
     if (r.skipped) parts.push(`${r.skipped} could not be read`);
