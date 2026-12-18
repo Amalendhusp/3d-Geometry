@@ -333,7 +333,7 @@ export function paintableOBJ(panels, layout, { name = 'model', files, header = [
     for (const [a, b, c] of convexTriangles(pts, n)) { fL.push(`f ${corner[a]} ${corner[b]} ${corner[c]}`); tris++; }
   }
   const lines = [
-    '# Paper Fold Studio: 3D model for painting (OBJ – Paintable / UV Mapped)',
+    '# Paper Fold Studio: paint-ready 3D model (OBJ with UV map)',
     ...header.map((h) => `# ${h}`),
     '# Units: millimetres (1 unit = 1 mm). Y is up. The assembled form.',
     '# Exterior shell only, as one surface: internal and joining faces removed.',
