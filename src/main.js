@@ -308,7 +308,7 @@ class App {
     this.notify();
   }
 
-  // Sound: Silent, Nature or Light dance (one loop at a time).
+  // Sound: Silent, Nature or Light dance (one at a time).
   setSound(mode) {
     this.sound.set(mode);
     this.toast(`Sound: ${SOUND_LABELS[mode]}.`);
