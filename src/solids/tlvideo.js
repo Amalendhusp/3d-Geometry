@@ -3,7 +3,11 @@
 // The model is replayed on the table (the same scenery, light and colours),
 // face by face as it was, with the toolbars drawn over it the way they sit on
 // this screen: a tool lights up when it was tapped, and what Info said shows
-// as a glass caption below the model. Idle time is skipped, long movements
+// as a glass caption below the model. The controls look as they did at each
+// moment (greyed-out buttons, the project's name, the round control), and
+// the scenery changes when it did: the Scenery panel opens, its choices
+// light up as they were tapped, the theme, work surface and scene view
+// change, and the panel closes again. Idle time is skipped, long movements
 // are sped up (a ×N chip says so), and taps, captions and blocked attempts
 // are held long enough to read. Out comes an H.264 MP4 (WebCodecs), or, where
 // a browser cannot encode, what its recorder makes (MP4 or WebM).
@@ -13,6 +17,7 @@ import { SolidsWorkspace } from './workspace.js';
 import { findH264, h264Writer } from './mp4mux.js';
 import { tlKey } from './timelapse.js';
 import { brushSampleShape } from '../ui2.js';
+import { THEMES } from '../themes.js';
 
 const W = SolidsWorkspace.prototype;
 
@@ -482,7 +487,7 @@ const visible = (el) => { if (!el || el.hidden) return false; const r = el.getBo
 function captureBars() {
   const groups = [];
   const seen = new Set();
-  const sels = ['#wsMenuBar', '#wsTop', '#wsGhostBar', '#wsSceneBar', '#wsSession', '#wsLeft .glass', '#wsRight .glass', '#wsCorner .glass'];
+  const sels = ['#wsMenuBar', '#wsTop', '#wsGhostBar', '#wsSceneBar', '#wsSession', '#wsLeft .glass', '#wsRight .glass', '#wsUndoRow', '#wsCorner .glass'];
   for (const sel of sels) {
     for (const el of document.querySelectorAll(sel)) {
       if (seen.has(el) || !visible(el)) continue;
@@ -506,8 +511,21 @@ function captureBars() {
         const b = svg.closest('button, [role="button"]');
         g.icons.push({ id: (u?.getAttribute('href') || '').replace(/^#/, ''), key: b ? tlKey(b) : null, x: ir.left, y: ir.top, w: ir.width, h: ir.height });
       }
+      // (the project's name and its "unsaved" mark are drawn as they were then)
+      const nm = el.querySelector('#wsName');
+      if (nm && visible(nm)) {
+        const ns = getComputedStyle(nm);
+        const tn = [...nm.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+        let nr = nm.getBoundingClientRect();
+        if (tn) { const rg = document.createRange(); rg.selectNodeContents(tn); nr = rg.getBoundingClientRect(); }
+        g.texts.push({ role: 'name', text: tn ? tn.textContent.trim() : '', key: null, x: nr.left, y: nr.top, w: Math.max(nr.width, 160), h: nr.height, size: parseFloat(ns.fontSize) || 15, weight: ns.fontWeight || '600', color: ns.color });
+        const d = nm.querySelector('.dirty');
+        const dr = d && visible(d) ? d.getBoundingClientRect() : null;
+        g.texts.push({ role: 'dirty', text: 'unsaved', key: null, x: dr ? dr.left : nr.right + 6, y: dr ? dr.top : nr.top + 2, w: dr ? dr.width : 52, h: dr ? dr.height : nr.height - 2, size: 12, weight: '500', color: SAFFRON, after: !dr });
+      }
       for (const t of el.querySelectorAll('span, b')) {
         if (t.classList.contains('sr') || t.children.length || !visible(t)) continue;
+        if (t.closest('#wsName')) continue;
         const txt = (t.textContent || '').trim();
         if (!txt) continue;
         const tr = t.getBoundingClientRect();
@@ -534,6 +552,110 @@ function captureRound() {
     if (r.width < 2) return null;
     return { x: r.left, y: r.top, w: r.width, h: r.height, rad: r.width / 2 };
   } finally { els.forEach((el, i) => { el.hidden = was[i]; }); }
+}
+
+// The Scenery panel as it sits under its button (opened for a moment to
+// measure it if it is closed): its glass, the group labels and rows, and each
+// choice with its icon, swatch or tile and its name.
+const SC_KINDS = ['theme', 'surface', 'env', 'sound'];
+function captureScenery() {
+  const pnl = document.getElementById('wsSceneryPanel');
+  if (!pnl) return null;
+  const ui = window.app && window.app.ui2;
+  const was = pnl.hidden;
+  try {
+    if (was) { pnl.hidden = false; ui && ui.placeScenery && ui.placeScenery(); }
+    const r = pnl.getBoundingClientRect();
+    if (r.width < 2) return null;
+    const box = (el) => { const q = el.getBoundingClientRect(); return { x: q.left, y: q.top, w: q.width, h: q.height }; };
+    const out = { ...box(pnl), rad: parseFloat(getComputedStyle(pnl).borderTopLeftRadius) || 16, labels: [], rows: [], buttons: [] };
+    for (const l of pnl.querySelectorAll('.sc-label')) {
+      const ls = getComputedStyle(l);
+      const tn = [...l.childNodes].find((n) => n.nodeType === 3);
+      const rg = document.createRange(); rg.selectNodeContents(tn || l);
+      const q = rg.getBoundingClientRect();
+      const cur = l.querySelector('.sc-cur');
+      out.labels.push({ text: (tn ? tn.textContent : l.textContent).trim().toUpperCase(), x: q.left, y: q.top, w: q.width, h: q.height, size: parseFloat(ls.fontSize) || 10.5, weight: ls.fontWeight || '600', theme: !!(cur && getComputedStyle(cur).display !== 'none') });
+    }
+    for (const row of pnl.querySelectorAll('.sc-row')) out.rows.push({ ...box(row), rad: parseFloat(getComputedStyle(row).borderTopLeftRadius) || 11 });
+    for (const b of pnl.querySelectorAll('button')) {
+      const kind = SC_KINDS.find((k) => b.dataset[k]);
+      if (!kind) continue;
+      const bs = getComputedStyle(b);
+      const t = b.querySelector('.sc-t'), u = b.querySelector('svg.i use'), sw = b.querySelector('.ws-sw'), ic = b.querySelector('.sc-ic');
+      const tb = t && t.getBoundingClientRect();
+      out.buttons.push({
+        key: `sc:${kind}:${b.dataset[kind]}`, kind, val: b.dataset[kind], ...box(b), rad: parseFloat(bs.borderTopLeftRadius) || 8,
+        text: t && tb.width > 2 && tb.height > 2 ? { text: t.textContent.trim(), x: tb.left, y: tb.top, w: tb.width, h: tb.height, size: parseFloat(bs.fontSize) || 12.5 } : null,
+        icon: u ? { id: (u.getAttribute('href') || '').replace(/^#/, ''), ...box(u.closest('svg')) } : null,
+        sw: sw ? { ...box(sw), cols: ['--sw-a', '--sw-b', '--sw-c'].map((v) => sw.style.getPropertyValue(v) || '#888') } : null,
+        tile: ic ? { ...box(ic), type: ic.classList.contains('sc-ic-mat') ? 'mat' : ic.classList.contains('sc-ic-wood') ? 'wood' : 'none' } : null,
+      });
+    }
+    return out;
+  } finally { if (was) pnl.hidden = true; }
+}
+
+// The Scenery panel as it was: the choice made in each group lit saffron.
+function drawScenery(cx, frost, icons, sp, sc, kx, ky, k, font) {
+  const [theme, surface, env, sound] = sc.split('|');
+  const cur = { theme, surface, env, sound };
+  const T = THEMES[theme] || THEMES.green;
+  glass(cx, frost, sp.x * kx, sp.y * ky, sp.w * kx, sp.h * ky, sp.rad * k, { tint: 0.78, k });
+  cx.save();
+  for (const r of sp.rows) { rrect(cx, r.x * kx, r.y * ky, r.w * kx, r.h * ky, r.rad * k); cx.fillStyle = 'rgba(255, 255, 255, 0.06)'; cx.fill(); }
+  cx.textBaseline = 'middle';
+  for (const l of sp.labels) {
+    cx.font = `${l.weight} ${Math.round(l.size * k)}px ${font}`;
+    if ('letterSpacing' in cx) cx.letterSpacing = `${(0.08 * l.size * k).toFixed(2)}px`;
+    cx.fillStyle = 'rgba(246, 243, 234, 0.74)';
+    cx.fillText(l.text, l.x * kx, (l.y + l.h / 2) * ky);
+    const lw = cx.measureText(l.text).width;
+    if ('letterSpacing' in cx) cx.letterSpacing = '0px';
+    if (l.theme) { cx.font = `600 ${Math.round(l.size * k)}px ${font}`; cx.fillStyle = 'rgba(246, 243, 234, 0.6)'; cx.fillText(' · ', l.x * kx + lw, (l.y + l.h / 2) * ky); cx.fillStyle = WASHI; cx.fillText(T.label || '', l.x * kx + lw + cx.measureText(' · ').width, (l.y + l.h / 2) * ky); }
+  }
+  for (const b of sp.buttons) {
+    const on = cur[b.kind] === b.val;
+    if (on) { cx.save(); cx.shadowColor = 'rgba(0,0,0,0.25)'; cx.shadowBlur = 4 * k; cx.shadowOffsetY = 1 * k; rrect(cx, b.x * kx, b.y * ky, b.w * kx, b.h * ky, b.rad * k); cx.fillStyle = SAFFRON; cx.fill(); cx.restore(); }
+    const col = on ? INK : WASHI;
+    if (b.icon) { const img = icons.get(`${b.icon.id}|${col}`); if (img) cx.drawImage(img, b.icon.x * kx, b.icon.y * ky, b.icon.w * kx, b.icon.h * ky); }
+    if (b.sw) {
+      const x = b.sw.x * kx, y = b.sw.y * ky, d = Math.min(b.sw.w * kx, b.sw.h * ky), rr = d / 2;
+      cx.save(); cx.beginPath(); cx.arc(x + rr, y + rr, rr, 0, Math.PI * 2); cx.clip();
+      cx.fillStyle = b.sw.cols[1]; cx.fillRect(x, y, rr, d);
+      cx.fillStyle = b.sw.cols[2]; cx.fillRect(x + rr, y, rr, d);
+      cx.fillStyle = b.sw.cols[0]; cx.fillRect(x, y, d, rr);
+      cx.restore();
+      cx.beginPath(); cx.arc(x + rr, y + rr, rr + (on ? 0.75 : 0.5) * k, 0, Math.PI * 2); cx.lineWidth = (on ? 1.5 : 1) * k; cx.strokeStyle = on ? INK : 'rgba(0, 0, 0, 0.28)'; cx.stroke();
+    }
+    if (b.tile) {
+      const x = b.tile.x * kx, y = b.tile.y * ky, w = b.tile.w * kx, h = b.tile.h * ky;
+      if (b.tile.type === 'none') { cx.save(); cx.setLineDash([3 * k, 2 * k]); cx.lineWidth = 1.5 * k; cx.strokeStyle = col; cx.globalAlpha = 0.85; rrect(cx, x, y, w, h, 3 * k); cx.stroke(); cx.restore(); }
+      else {
+        rrect(cx, x, y, w, h, 3 * k); cx.fillStyle = b.tile.type === 'mat' ? T.mat.base : T.table.plain; cx.fill();
+        if (b.tile.type === 'mat') { cx.save(); rrect(cx, x, y, w, h, 3 * k); cx.clip(); cx.strokeStyle = 'rgba(255, 255, 255, 0.34)'; cx.lineWidth = Math.max(1, k); for (let gx = x; gx < x + w; gx += 5 * k) { cx.beginPath(); cx.moveTo(gx + 0.5, y); cx.lineTo(gx + 0.5, y + h); cx.stroke(); } for (let gy = y + h; gy > y; gy -= 5 * k) { cx.beginPath(); cx.moveTo(x, gy - 0.5); cx.lineTo(x + w, gy - 0.5); cx.stroke(); } cx.restore(); }
+        rrect(cx, x, y, w, h, 3 * k); cx.lineWidth = k; cx.strokeStyle = on ? 'rgba(24, 28, 56, 0.55)' : 'rgba(255, 255, 255, 0.3)'; cx.stroke();
+      }
+    }
+    if (b.text) {
+      cx.font = `${on ? 700 : 500} ${Math.round(b.text.size * k)}px ${font}`;
+      cx.fillStyle = col;
+      cx.fillText(b.text.text, b.text.x * kx, (b.text.y + b.text.h / 2) * ky, (b.x + b.w - b.text.x) * kx - 4 * k);
+    }
+  }
+  cx.restore();
+}
+
+// The scene the record was in at that moment (theme, work surface, scene
+// view): set on the app for the frames that show it, without a message or
+// keeping the choice. The sound is not part of the video.
+function applyScene(app, sc, cur) {
+  if (!sc || sc === cur.sc) return;
+  const [theme, surface, env] = sc.split('|');
+  if (theme && THEMES[theme] && app.themeKey !== theme) app.setTheme(theme, { quiet: true, keep: false });
+  if (surface && app.state.surface !== surface) { app.state.surface = surface; app.applySurfaceStyle(); }
+  if (env && app.environments && app.environments.current !== env) app.environments.set(env);
+  cur.sc = sc;
 }
 
 // The round control as it was: the tool's switch (saffron when on, its icon,
@@ -825,11 +947,18 @@ W.tlExport = async function (opts = {}) {
   for (const s of tl.samples) { const ic = (s.bar || '').split('|')[1]; if (ic) for (const id of ic.split(',')) if (id) iconIds.add(id); }
   for (const s of tl.samples) if (s.rd && s.rd.startsWith('mode|')) iconIds.add(s.rd.split('|')[1]);
   const round = captureRound();
+  const scenery = tl.samples.some((x) => x.sc && x.sc.endsWith('|1')) ? captureScenery() : null;
+  if (scenery) for (const b of scenery.buttons) if (b.icon) iconIds.add(b.icon.id);
   const icons = await iconImages([...iconIds], [WASHI, INK], Math.round(24 * Math.max(kx, ky) * 2));
   const btnAt = new Map();
   for (const g of bars) for (const b of g.buttons) if (b.key && !btnAt.has(b.key)) btnAt.set(b.key, { ...b, g });
   // (a tap on the round control lights it where it sits)
   if (round) for (const key of ['wsMode', 'wsInk', 'wsJoy']) btnAt.set(key, { key, ...round });
+  // (a choice in the Scenery panel lights where it sits in the panel)
+  if (scenery) for (const b of scenery.buttons) btnAt.set(b.key, b);
+  // the scene as it is now, put back at the end
+  const scene0 = { theme: app.themeKey, surface: app.state.surface, env: app.environments && app.environments.current };
+  const sceneNow = { sc: ws.tlSceneState() };
   // the toolbars' shadows never move: drawn once
   const shadows = document.createElement('canvas');
   shadows.width = Wd; shadows.height = Hd;
@@ -886,6 +1015,7 @@ W.tlExport = async function (opts = {}) {
       const R = realAt(plan, v);
       const st = sampleAt(tl, plan, R);
       let t0 = performance.now();
+      applyScene(app, (st.B && st.s > 0.5 ? st.B.sc : st.A.sc) || '', sceneNow);
       replay.show(st, box);
       look.copy(box);
       for (let q = st.i; q < boxes.length && sv[q] <= v + LOOK; q++) if (boxes[q]) look.union(boxes[q]);
@@ -898,7 +1028,7 @@ W.tlExport = async function (opts = {}) {
       t0 = lap('render', t0);
       frost.from(comp);
       t0 = lap('frost', t0);
-      overlay(cx, { frost, shadows, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand, round, name: opts.name || 'Untitled' });
+      overlay(cx, { frost, shadows, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand, round, scenery, name: opts.name || 'Untitled' });
       t0 = lap('overlay', t0);
       if (opts.onFrame) opts.onFrame(f, comp, st);   // (checks: each finished frame)
       if (writer) { await writer.add(comp); lap('encode', t0); }
@@ -925,6 +1055,10 @@ W.tlExport = async function (opts = {}) {
     throw e;
   } finally {
     replay.dispose();
+    // (the scene as it was before the export)
+    if (scene0.theme && app.themeKey !== scene0.theme) app.setTheme(scene0.theme, { quiet: true, keep: false });
+    if (scene0.surface && app.state.surface !== scene0.surface) { app.state.surface = scene0.surface; app.applySurfaceStyle(); }
+    if (scene0.env && app.environments && app.environments.current !== scene0.env) app.environments.set(scene0.env);
     for (const [o, vis] of hidden) o.visible = vis;
     r.setPixelRatio(pr0);
     r.setSize(size0.x, size0.y, false);
@@ -980,9 +1114,16 @@ function overlay(cx, o) {
   const { frost, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand } = o;
   const k = Math.min(kx, ky);
   const barKey = (st.B && st.s > 0.5 ? st.B.bar : st.A.bar) || '';
-  const [onStr, icStr] = barKey.split('|');
+  const [onStr, icStr, disStr, nameStr, dirtyStr] = barKey.split('|');
   const on = new Set((onStr || '').split(',').filter(Boolean));
+  const dis = new Set((disStr || '').split(',').filter(Boolean));
   const pickIcons = (icStr || '').split(',');
+  // (records made before 0.25.0-preview.3 hold no name: the one captured now)
+  const nameThen = nameStr === undefined ? null : decodeURIComponent(nameStr);
+  const sc = (st.B && st.s > 0.5 ? st.B.sc : st.A.sc) || '';
+  const scOpen = !!o.scenery && sc.endsWith('|1');
+  // (the Scenery button looks pressed while its panel is open)
+  if (scOpen) on.add('wsScenery');
   const icon = (id, col, x, y, w, h) => { const img = icons.get(`${id}|${col}`); if (img) cx.drawImage(img, x, y, w, h); };
   // the toolbars
   if (o.shadows) cx.drawImage(o.shadows, 0, 0);
@@ -1001,13 +1142,28 @@ function overlay(cx, o) {
       if (ic.key === 'wsPicker' && pickIcons[0]) id = pickIcons[0];
       if (ic.key === 'wsPicker3d' && pickIcons[1]) id = pickIcons[1];
       const pressed = ic.key && on.has(ic.key);
-      if (!pressed) { cx.save(); cx.shadowColor = 'rgba(0,0,0,0.5)'; cx.shadowBlur = 1.5 * k; cx.shadowOffsetY = 1 * k; }
+      cx.save();
+      // (a button greyed out then, Undo with nothing to undo)
+      if (ic.key && dis.has(ic.key)) cx.globalAlpha = 0.36;
+      if (!pressed) { cx.shadowColor = 'rgba(0,0,0,0.5)'; cx.shadowBlur = 1.5 * k; cx.shadowOffsetY = 1 * k; }
       icon(id, pressed ? INK : WASHI, ic.x * kx, ic.y * ky, ic.w * kx, ic.h * ky);
-      if (!pressed) cx.restore();
+      cx.restore();
     }
-    for (const t of g.texts) {
+    for (const t0 of g.texts) {
+      let t = t0;
+      if (t.role === 'name' && nameThen !== null) t = { ...t, text: nameThen };
+      if (t.role === 'dirty') {
+        if (dirtyStr !== undefined ? dirtyStr !== '1' : t.after) continue;
+        if (nameThen !== null) {
+          // (just after the name as it was then)
+          const nt = g.texts.find((x) => x.role === 'name');
+          if (nt) { cx.save(); cx.font = `${nt.weight} ${Math.round(nt.size * k)}px ${font}`; const nw = cx.measureText(nameThen).width / kx; cx.restore(); t = { ...t, x: nt.x + nw + 6 }; }
+        }
+      }
       const pressed = t.key && on.has(t.key);
       cx.save();
+      if (t.key && dis.has(t.key)) cx.globalAlpha = 0.36;
+      if (t.role === 'dirty') { cx.font = `${t.weight} ${Math.round(t.size * k)}px ${font}`; cx.textBaseline = 'middle'; cx.fillStyle = SAFFRON; cx.fillText(t.text, t.x * kx, (t.y + t.h / 2) * ky); cx.restore(); continue; }
       cx.font = `${t.weight} ${Math.round(t.size * k)}px ${font}`;
       cx.textBaseline = 'middle';
       cx.fillStyle = pressed ? INK : WASHI;
@@ -1016,6 +1172,8 @@ function overlay(cx, o) {
       cx.restore();
     }
   }
+  // the Scenery panel, while it was open
+  if (scOpen) drawScenery(cx, frost, icons, o.scenery, sc, kx, ky, k, font);
   // the round control, as it was then
   {
     const rd = (st.B && st.s > 0.5 ? st.B.rd : st.A.rd) || '';

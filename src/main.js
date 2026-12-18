@@ -291,11 +291,13 @@ class App {
   // Theme: the scenery, the lights, the table and mat and the paper of
   // unpainted panels change at once; the form, its paint and the tool in
   // use stay as they are. The choice is kept for the next visit.
-  setTheme(key, { quiet = false } = {}) {
+  // (keep: false, as the timelapse replays an earlier theme, leaves the
+  // kept choice alone)
+  setTheme(key, { quiet = false, keep = true } = {}) {
     if (!THEMES[key]) return;
     this.themeKey = key;
     document.body.dataset.wsTheme = key;
-    saveTheme(key);
+    if (keep) saveTheme(key);
     this.environments.setTheme(key);
     this.applyThemeLights();
     this.matKey = null;
