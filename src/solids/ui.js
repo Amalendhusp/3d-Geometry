@@ -45,6 +45,7 @@ export class SolidsUI {
     // this visit). Paper Pattern's PDF and Making Replay show a preview first.
     this.exFmt = { model: 'uv', net: 'pdf' };
     this.exUV = { res: 4096, mtl: true };
+    this.exUSDZ = { res: 4096 };
     this.pp = { open: false, edge: DEFAULT_SHORTEST, budget: PAGE_BUDGET, page: 0, key: null, keep: null };
     $$('#exportDialog [data-ex]').forEach((b) => b.addEventListener('click', () => this.exportKind(b.dataset.ex)));
     $$('#exportDialog [data-fmt]').forEach((b) => b.addEventListener('click', () => {
@@ -58,13 +59,27 @@ export class SolidsUI {
       if (k === 'net' && f !== 'pdf') this.pp.open = false;
       this.renderExport();
     }));
+    $$('#usdzRes [data-res]').forEach((b) => b.addEventListener('click', () => {
+      if (this.tlBusy || this.exBusy) return;
+      this.exUSDZ.res = +b.dataset.res;
+      this.renderExport();
+    }));
+    $('#usdzRes').addEventListener('keydown', (e) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(e.key in keys)) return;
+      e.preventDefault();
+      const opts = [...$$('#usdzRes [data-res]')];
+      const i = Math.max(0, opts.indexOf(document.activeElement));
+      const b = opts[(i + keys[e.key] + opts.length) % opts.length];
+      b.click(); b.focus();
+    });
     on('#uvShowBtn', () => this.showUVIssue());
     on('#uvSplitBtn', async () => {
       if (this.exBusy || this.tlBusy) return;
       this.clearExportMsg();
       this.exBusy = 'model';
       this.renderExport();
-      try { await this.exportPaintable({ split: true }); } finally { this.exBusy = null; this.renderExport(); }
+      try { await this.exportPaintable({ split: true, fmt: this.exFmt.model === 'usdz' ? 'usdz' : 'uv' }); } finally { this.exBusy = null; this.renderExport(); }
     });
     $('#exportDialog .ex-grid').addEventListener('keydown', (e) => {
       const r = e.target.closest('[role="radiogroup"]');
@@ -443,7 +458,7 @@ export class SolidsUI {
     else {
       sub.net = this.exFmt.net === 'svg' ? this.renderSVGLine() : this.renderNet();
       const painted = !!(ws.artCount && ws.artCount());
-      sub.model = { glb: 'GLB, with face colours', obj: 'Standard OBJ, in millimetres' }[this.exFmt.model] || (painted ? 'Paint-ready OBJ, with your artwork' : 'Paint-ready OBJ, white texture');
+      sub.model = { glb: 'GLB, with face colours', obj: 'Standard OBJ, in millimetres', usdz: 'USDZ · Paint in Procreate' }[this.exFmt.model] || (painted ? 'Paint-ready OBJ, with your artwork' : 'Paint-ready OBJ, white texture');
     }
     const v = this.renderVideo();
     sub.video = v.sub;
@@ -465,11 +480,23 @@ export class SolidsUI {
     }
     $('#exFmt-video').textContent = (this.tlExt() || 'mp4').toUpperCase();
     // (the note gives way while the A4 preview or the replay is open)
-    const uvOn = this.exFmt.model === 'uv' && !empty && !this.pp.open && !this.rpOpen;
+    const usdz = this.exFmt.model === 'usdz';
+    const uvOn = (this.exFmt.model === 'uv' || usdz) && !empty && !this.pp.open && !this.rpOpen;
     $('#uvOpts').hidden = !uvOn;
+    $('#usdzRes').hidden = !(uvOn && usdz);
     if (uvOn) {
       const painted = !!(ws.artCount && ws.artCount());
-      $('#uvNote').textContent = `The model, its material and a ${this.exUV.res} × ${this.exUV.res} colour texture (${painted ? 'the artwork now on the model' : 'white, ready to paint'}) in one .zip folder for Procreate, mapped from the model's own net. Standard OBJ and GLB are the other choices.`;
+      const art = painted ? 'the artwork now on the model, white elsewhere' : 'white, ready to paint';
+      $('#uvOptsTitle').textContent = usdz ? 'USDZ · Paint in Procreate' : 'Paint-ready OBJ';
+      $('#uvNote').textContent = usdz
+        ? `One .usdz file: the model at its true size and a ${this.exUSDZ.res} × ${this.exUSDZ.res} colour texture (${art}), mapped from the model's own net. Open it in Procreate to paint.`
+        : `The model, its material and a ${this.exUV.res} × ${this.exUV.res} colour texture (${art}) in one .zip folder for Procreate, mapped from the model's own net. Standard OBJ and GLB are the other choices.`;
+      for (const b of $$('#usdzRes [data-res]')) {
+        const on = +b.dataset.res === this.exUSDZ.res;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+        b.setAttribute('aria-disabled', String(busy || !!this.exBusy));
+      }
     }
     this.renderNetOffer();
     this.renderUVOffer();
@@ -484,7 +511,7 @@ export class SolidsUI {
   // and, for an overlapping net only, the cut that parts it.
   renderUVOffer() {
     let o = this.uvOffer;
-    if (o && (o.key !== this.netKey() || this.exFmt.model !== 'uv')) o = this.uvOffer = null;
+    if (o && (o.key !== this.netKey() || this.exFmt.model !== (o.fmt || 'uv'))) o = this.uvOffer = null;
     $('#uvIssue').hidden = !o;
     if (!o) return;
     $('#uvIssue').classList.toggle('note-only', !!o.saved);
@@ -507,7 +534,8 @@ export class SolidsUI {
   // 3D Model → paint-ready OBJ: the UV map from the net, checked first; then
   // a .zip folder (OBJ, MTL, the colour texture, white or with the artwork
   // now on the model, a picture of the map and a short how-to).
-  async exportPaintable({ split = false } = {}) {
+  async exportPaintable({ split = false, fmt = 'uv' } = {}) {
+    if (fmt === 'usdz') return this.exportUSDZ({ split });
     const ws = this.ws;
     const n = this.netCache();
     const { res, mtl } = this.exUV;
@@ -1196,6 +1224,65 @@ export class SolidsUI {
     this.note(`Pattern saved: ${name}, ${mm(r.width)} × ${mm(r.height)} mm at the model's own size, to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers.${tape}${folded}`);
   }
 
+  // 3D Model → USDZ · Paint in Procreate: the same checked UV map (faces
+  // that stop it shown on the model first), then one .usdz with the model
+  // and its colour texture (white, or with the artwork now on the model).
+  async exportUSDZ({ split = false } = {}) {
+    const ws = this.ws;
+    const n = this.netCache();
+    const { res } = this.exUSDZ;
+    const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText()];
+    this.uvOffer = null;
+    let r;
+    try {
+      r = await ws.usdzExport({ res, split, title: ws.projectInfo().name || 'Untitled', header, plan: n.plan });
+    } catch (e) {
+      this.note(`Not saved: the USDZ could not be made (${e && e.message ? e.message : e}).`, true);
+      return;
+    }
+    const L = r.layout;
+    const lines = (list) => list.map((x) => x.text).join(' ');
+    const ids = (list) => [...new Set(list.flatMap((x) => x.panels || []))];
+    if (!r.ok) {
+      const block = L.problems.filter((x) => x.block);
+      const ov = block.length === 1 && block[0].kind === 'overlap' ? block[0].cuts : 0;
+      this.uvOffer = { fmt: 'usdz', key: n.key, text: `The USDZ was not saved: its UV map has a problem. ${lines(block)}`, panels: ids(block), cuts: ov };
+      this.lastModel = { kind: 'usdz', ok: false, problems: block.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })) };
+      this.renderUVOffer();
+      // the faces at fault, red and numbered on the model at once
+      if (this.uvOffer.panels.length) ws.focusIds(this.uvOffer.panels.map((p) => p.id));
+      this.note(ov ? 'Not saved: the net overlaps itself. See above: show the faces, or export with the cut.' : 'Not saved: the UV map has a problem. See above.', true);
+      return;
+    }
+    const st = r.stats;
+    const size = st.sizeMM.toArray().map((x) => x.toFixed(1)).join(' × ');
+    const isl = L.islands.length;
+    const tr = r.texRes;
+    const tex = r.painted ? `a ${tr} × ${tr} colour texture with the artwork on ${r.painted.faces} face${r.painted.faces === 1 ? '' : 's'}` : `a white ${tr} × ${tr} texture`;
+    const info = ws.projectInfo();
+    const keep = r.map.saved ? ` Its UV map is kept with the saved project “${info.name}”, for Apply Artwork.`
+      : ` Save the project (☰ → Save) to keep its UV map for Apply Artwork.`;
+    const lost = r.painted && r.painted.missing.length ? ` ${r.painted.missing.length === 1 ? 'One painting' : `${r.painted.missing.length} paintings`} brought back earlier ${r.painted.missing.length === 1 ? 'is' : 'are'} not in this browser any more and could not be included.` : '';
+    const smaller = tr < res ? ` (this browser could not make ${res} × ${res}, so the texture is ${tr} × ${tr})` : '';
+    const notes = L.problems.filter((x) => !x.block);
+    this.lastModel = {
+      kind: 'usdz', ok: true, name: r.fileName, res, texRes: tr, split, islands: isl, scale: L.scale, triangles: st.triangles, faces: st.faces,
+      points: st.points, st: st.st, sizeMM: st.sizeMM.toArray(), bytes: r.blob.size, map: r.map.id, mapSaved: r.map.saved, reused: r.reused, painted: r.painted,
+      usda: r.usda, entries: r.entries, pngBytes: st.pngBytes,
+      notes: notes.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })),
+    };
+    const done = `USDZ saved: ${r.fileName}, one file with the model and ${tex}${smaller}. Open it in Procreate to paint. ${st.faces} faces as ${st.triangles} triangles, ${size} mm; UV map from the net: ${isl} island${isl === 1 ? '' : 's'} at one scale, ${(L.scale * tr).toFixed(2)} texels per mm${L.cuts ? `, ${L.cuts} cut${L.cuts === 1 ? '' : 's'} added` : ''}.${keep}${lost}`;
+    if (notes.length) this.uvOffer = { fmt: 'usdz', key: n.key, saved: true, text: `Saved, with a note: ${lines(notes)}`, panels: ids(notes), cuts: 0 };
+    if (await this.download(r.blob, r.fileName, { quiet: ['rejected_extension', 'extension_not_enabled'] })) { this.note(done); this.renderUVOffer(); return; }
+    this.uvOffer = null;
+    const err = this.lastDownload && this.lastDownload.error;
+    if (err === 'rejected_extension' || err === 'extension_not_enabled') {
+      this.note('Not saved: this view cannot save .usdz files.', true);
+      $('#exWebExt').textContent = '.usdz';
+      $('#exWeb').hidden = false;
+    }
+  }
+
   // 3D model → one .obj (millimetres) or .glb file, from the panels
   // themselves (never the scene) in the assembled form. The Claude viewer
   // does not save these types: there, the web app's address is offered.
@@ -1203,6 +1290,7 @@ export class SolidsUI {
     const ws = this.ws;
     if (!ws.shell.panels.length) { this.note('There is nothing on the table to export yet.', true); return; }
     if (fmt === 'uv') return this.exportPaintable();
+    if (fmt === 'usdz') return this.exportUSDZ();
     const pose = 'assembled';
     const base = this.fileBase();
     const header = [`Paper Fold Studio ${BUILD.version} (${BUILD.commit})`, ws.solidsText(), `${ws.shell.panels.length} panels`];

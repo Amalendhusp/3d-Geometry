@@ -14,6 +14,7 @@ import { zipFiles, crc32 } from '../zip.js';
 import { fileBase } from './netprint.js';
 import { projects } from './projects.js';
 import { texGet, decodeImage } from './texstore.js';
+import { usdzLayer, usdzPackage, pngFromRGBA, pngWhite } from './usdz.js';
 
 const W = SolidsWorkspace.prototype;
 const KEEP = 8;
@@ -195,8 +196,9 @@ function grow(P, d) {
 // drawn into the face's place on the map (the reverse of Apply Artwork, so a
 // painting brought back from Procreate goes out again as it came in), on
 // white paper. Resolves { png, w, faces, missing } or null when nothing on
-// the model is painted.
-W.uvBakeTexture = async function (layout, res) {
+// the model is painted; with pixels, { rgba, w, faces, missing } (the
+// canvas's own pixels, for a PNG made without its alpha).
+W.uvBakeTexture = async function (layout, res, { pixels = false } = {}) {
   const art = this.comp.art;
   const items = [];
   for (const p of this.shell.panels) {
@@ -258,6 +260,11 @@ W.uvBakeTexture = async function (layout, res) {
   // face within its own outline: white where it is not painted
   for (const it of items) if (it.a) draw(it, grow(it.im, bleed), false);
   for (const it of items) draw(it, it.im, true);
+  if (pixels) {
+    const d = cx.getImageData(0, 0, res, res).data;
+    cv.width = 0; cv.height = 0;
+    return { rgba: d, w: res, faces: items.filter((it) => it.a).length, missing };
+  }
   const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
   cv.width = 0; cv.height = 0;
   if (!blob) throw new Error(`this browser could not save a ${res} × ${res} picture`);
@@ -335,4 +342,36 @@ W.uvExport = async function ({ res = 4096, mtl = true, split = false, title = 'U
   const map = this.uvKeep(layout, mapId, res, base, panels);
   this.app.notify?.();
   return { ok: true, layout, blob, fileName, kind, stats: r, map, obj: r.obj, mtl: r.mtl, gapPx: UV_GAP_PX * res / 2048, painted: painted ? { faces: painted.faces, missing: painted.missing } : null, texRes, reused: !!same };
+};
+
+// ------------------------------------------------------------ USDZ
+
+// USDZ · Paint in Procreate: the same checked map, model and texture as the
+// paint-ready OBJ, as one .usdz (usdz.js). opts: { res, split, title, header,
+// plan }. Resolves { ok, layout, blob, fileName, kind: 'usdz', stats, map,
+// painted, texRes, usda, png, entries } or { ok: false, layout }.
+W.usdzExport = async function ({ res = 4096, split = false, title = 'Untitled', header = [], plan = null } = {}) {
+  if (!UV_RES.includes(res)) res = 4096;
+  const layout = this.uvPlan({ res, split, plan });
+  if (layout.blocked) return { ok: false, layout };
+  const base = safeName(title);
+  const panels = this.uvRecord(layout);
+  const same = this.uvSameMap(panels);
+  const mapId = same ? same.id : newMapId();
+  const tex = `textures/${base}_basecolor.png`;
+  let painted = null, texRes = res;
+  try { painted = await this.uvBakeTexture(layout, res, { pixels: true }); } catch (e) {
+    // (a phone may not make a picture this large: the same texture at 2048)
+    if (res > 2048) { texRes = 2048; painted = await this.uvBakeTexture(layout, 2048, { pixels: true }); } else throw e;
+  }
+  const png = painted ? await pngFromRGBA(painted.rgba, texRes, texRes, crc32) : await pngWhite(texRes, texRes, crc32);
+  if (painted) painted.rgba = null;
+  const r = usdzLayer(this.shell.panels, layout, { name: base, tex, mapId, title, header: [...header, `${this.shell.panels.length} panels, texture ${texRes} x ${texRes}`] });
+  const entries = [{ name: `${base}.usda`, data: r.usda }, { name: tex, data: png }];
+  const bytes = usdzPackage(entries, crc32);
+  const blob = new Blob([bytes], { type: 'model/vnd.usdz+zip' });
+  const map = this.uvKeep(layout, mapId, texRes, base, panels);
+  this.app.notify?.();
+  r.pngBytes = png.length;
+  return { ok: true, layout, blob, fileName: `${base}.usdz`, kind: 'usdz', stats: r, map, usda: r.usda, png, entries: entries.map((e) => e.name), painted: painted ? { faces: painted.faces, missing: painted.missing } : null, texRes, reused: !!same, gapPx: UV_GAP_PX * texRes / 2048 };
 };

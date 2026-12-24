@@ -76,9 +76,11 @@ export function pickFiles(files) {
   const dec = new TextDecoder();
   const notes = [];
   const imgs = files.filter((f) => IMG.test(f.name) && sniff(f.data) && !/(^|\/)__MACOSX\//.test(f.name) && !/(^|\/)\._/.test(f.name));
-  const objF = files.find((f) => /\.obj$/i.test(f.name) && !/(^|\/)__MACOSX\//.test(f.name));
+  // (a .usdz shared back: its text root layer names the map as the OBJ does)
+  const objF = files.find((f) => /\.obj$/i.test(f.name) && !/(^|\/)__MACOSX\//.test(f.name)) || files.find((f) => /\.usda$/i.test(f.name));
   const mtlF = files.filter((f) => /\.mtl$/i.test(f.name) && !/(^|\/)__MACOSX\//.test(f.name));
   const obj = objF ? readOBJ(dec.decode(objF.data)) : null;
+  if (obj) obj.from = /\.usda$/i.test(objF.name) ? 'USDZ' : 'OBJ';
   let image = null;
   const named = mtlF.flatMap((f) => readMTL(dec.decode(f.data)));
   for (const n of named) {
@@ -160,7 +162,7 @@ export function chooseMap(maps, obj, fit = null) {
   if (!maps || !maps.length) return { why: NO_MAP };
   if (obj && obj.mapId) {
     const m = maps.find((x) => x.id === obj.mapId);
-    if (m) return { map: m, how: `the map named in the OBJ (${m.id})`, flip: false };
+    if (m) return { map: m, how: `the map named in the ${obj.from || 'OBJ'} (${m.id})`, flip: false };
   }
   if (obj && obj.vt.length) {
     let best = null;
