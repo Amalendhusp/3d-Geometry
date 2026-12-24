@@ -628,6 +628,8 @@ class App {
 
   // Called when panels open, close or resize.
   layoutChanged() {
+    // (Help opens the toolbars for a moment: the view keeps still meanwhile)
+    if (document.body.classList.contains('help-on')) return;
     const dock = document.querySelector(this.space === 'solids' ? '#solidsDock' : '#paperDock');
     if (dock && !dock.hidden) document.documentElement.style.setProperty('--dock-h', `${Math.round(dock.getBoundingClientRect().height)}px`);
     this.updateViewOffset();

@@ -4,6 +4,7 @@ import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
 import { PRESETS } from './solids/presets.js';
 import { themeSwatch } from './themes.js';
+import { HelpLabels } from './helplabels.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -246,6 +247,8 @@ export class WorkspaceUI {
     this.initInk();
     this.initJoy();
     this.initMode();
+    // Help (?): each control's name inside it (helplabels.js)
+    this.help = new HelpLabels(this);
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Preview: the ghost at the top right. A view toggle only: Edit, Fold or

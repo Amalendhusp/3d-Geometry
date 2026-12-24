@@ -128,7 +128,7 @@
   @keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
   @media (prefers-reduced-motion: reduce) { #bootScreen .boot-bar i { animation: none; width: 100%; opacity: 0.6; } #bootScreen { transition: none; } }
   /* The workspace's own bars belong to the workspace only. */
-  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsSceneryPanel, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors, #wsPlaceOpts, #wsInkSize) { display: none !important; }
+  body:not(.ws) :is(.ws-col, .ws-top, .ws-lift, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, .ws-session, .ws-more, #wsLeft, #wsRight, #wsTop, #wsTopRight, #wsSceneryPanel, #wsCorner, #wsMenuBar, #wsInfo, #wsErrors, #wsPlaceOpts, #wsInkSize) { display: none !important; }
   body {
     background: var(--scene);
     color: var(--washi);
@@ -471,21 +471,21 @@
   /* The tool panels in the workspace: a lighter glass (translucent, a soft blur, a fine light border),
      icons with a faint shadow so they read over the bright table and the darker scenery alike;
      the active tool stays solid saffron. Pop-ups (menus, Info, pickers) keep the denser glass. */
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46);
     border: 1px solid rgba(255, 255, 255, 0.24);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
     -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
   }
   /* (the Light theme's pale table and sky: the same panels a little denser, so the white icons keep their contrast) */
-  body.ws[data-ws-theme="light"] :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
+  body.ws[data-ws-theme="light"] :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7);
   }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
-  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
-  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #foldBar, #pvAltBar).glass :is(.i, .ws-pick-tag, .ws-pv-tag, .ws-act-tag, .ws-name) { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5)); }
+  @media (hover: hover) { body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, #wsPlaceBar, #foldBar, #editStyleBar, #pvAltBar).glass button:not([aria-pressed="true"]):not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+  body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, #wsPlaceBar, #foldBar, #pvAltBar).glass button[aria-pressed="true"] :is(.i, .ws-pick-tag, .ws-pv-tag) { filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
+    body.ws :is(.ws-col, .ws-top, .ws-session, .ws-ghostbar, .ws-scenebar, .ws-helpbar, .ws-menubar, .ws-more, .ws-lift, #wsPlaceBar, #wsPlaceOpts, #wsInkSize, #pvAltBar, #pvAltBtn).glass { background: rgba(22, 26, 52, 0.84); }
   }
   .glass button { background: transparent; }
   .glass button:hover { background: rgba(255, 255, 255, 0.09); }
@@ -979,12 +979,79 @@
     #wsSessionBtn .ws-chev { width: 10px; height: 10px; }
     .ws-topright { right: 8px; gap: 3px; }
     .ws-top { padding: 3px; gap: 1px; }
-    .ws-ghostbar, .ws-session, .ws-scenebar { padding: 3px; }
-    .ws-scenebar button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+    .ws-ghostbar, .ws-session, .ws-scenebar, .ws-helpbar { padding: 3px; }
+    .ws-scenebar button, .ws-helpbar button { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
     .ws-scenery { right: 8px; width: calc(100vw - 16px); padding: 3px 6px 6px; }
     .sc-row button { padding: 0 5px; gap: 5px; font-size: 12px; }
     .sc-tiles button { font-size: 11px; }
   }
+  /* Help (?): a round glass button under the view mode (placed by helplabels.js), saffron while the labels show */
+  .ws-helpbar { position: fixed; z-index: 7; top: calc(env(safe-area-inset-top, 0px) + 62px); right: var(--gap); display: flex; padding: 4px; border-radius: 999px; }
+  .ws-helpbar button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--washi); }
+  .ws-helpbar button svg.i { width: 22px; height: 22px; stroke-width: 2.1; }
+  .ws-helpbar button[aria-pressed="true"] { background: var(--saffron); color: var(--ink); }
+  /* Help open (helplabels.js): each control's label inside it, beside its icon. The glass panels
+     grow toward the middle (left column to the right, right column and Info to the left, Undo and
+     Redo upward); the icons keep their places. The round control becomes a pill. */
+  :root { --bw: 44px; }
+  .hl { display: none; }
+  body.ws.help-on .hl { display: block; font-size: 12px; font-weight: 600; line-height: 1.18; letter-spacing: 0.005em; white-space: nowrap; text-align: left; }
+  body.ws.help-wrap .hl:not(.hl-pill), body.ws.help-wrap .hl-pill .hl-line { white-space: normal; max-width: var(--hl-max); }
+  body.ws.help-on .hl-line { display: block; }
+  body.ws.help-on .hl-tick { color: var(--saffron); font-weight: 800; margin-left: 5px; }
+  body.ws.help-on #wsLeft { width: var(--hl-left-w); }
+  body.ws.help-on #wsLeft > .ws-col { align-self: flex-start; width: max-content; }
+  body.ws.help-on #wsLeft > .ws-lift { align-self: flex-start; margin-left: var(--lx, 0px); }
+  body.ws.help-on #wsLeft .ws-col button:not(.ws-more) { justify-content: flex-start; padding: 0 12px 0 calc((var(--bw) - 22px) / 2); gap: 9px; }
+  body.ws.help-on .ws-inkbtn .ink-chip { right: auto; left: calc(var(--bw) - 16px); }
+  body.ws.help-on .ws-pick .ws-pick-tag { right: auto; left: calc(var(--bw) - 2px); transform: translateX(-100%); }
+  body.ws.help-on .ws-pick > .hl { align-self: flex-start; margin-top: 6px; white-space: nowrap; max-width: none; }
+  body.ws.help-on .ws-pickcol > .ws-more { left: var(--more-x); border-radius: 10px; }
+  body.ws.help-on .ws-more > .hl { position: absolute; left: calc(100% + 8px); bottom: 6px; white-space: nowrap; max-width: none; color: var(--washi); }
+  body.ws.help-on .ws-more > .hl::before { content: "\203A\00a0"; font-weight: 800; }
+  body.ws.help-on .ws-more[aria-expanded="true"] > .hl { color: var(--washi); }
+  body.ws.help-on .ws-lift:has(> .hl) { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-color: transparent; overflow: visible; }
+  body.ws.help-on .ws-lift > .hl-pill {
+    position: absolute; left: calc(100% - 1px); top: -1px; bottom: -1px; width: max-content; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+    padding: 0 16px 0 6px; border-radius: 0 999px 999px 0; pointer-events: auto; text-align: left; color: var(--washi);
+    font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.22; border: 1px solid rgba(255, 255, 255, 0.24); border-left: 0;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46); -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+  }
+  body.ws.help-on .ws-lift[aria-pressed="true"] > .hl-pill { background: var(--saffron); color: var(--ink); border-color: transparent; }
+  body.ws.help-on .ws-lift[aria-pressed="true"] .hl-tick { color: var(--ink); }
+  body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button { justify-content: flex-end; padding: 0 calc((var(--bw) - 22px) / 2) 0 12px; gap: 9px; }
+  body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button > .hl { order: -1; text-align: right; }
+  body.ws.help-on .ws-undorow { align-items: flex-end; }
+  body.ws.help-on .ws-undorow button { flex-direction: column; justify-content: flex-end; gap: 3px; padding: 6px 4px calc((var(--bw) - 22px) / 2); }
+  body.ws.help-on .ws-undorow button > .hl { order: -1; text-align: center; font-size: 11px; }
+  body.ws.help-on #wsHelpTips { width: auto; padding: 0 9px 0 13px; border-radius: 999px; display: flex; gap: 6px; }
+  body.ws.help-on #wsHelpTips > .hl { order: -1; }
+  /* the top row where it has room: beside the icons, the top-right group opening toward the centre */
+  body.ws.help-wide #wsMenuBtn { justify-content: flex-start; padding: 0 12px 0 10px; gap: 8px; }
+  body.ws.help-wide .ws-top .lbl { display: inline; }
+  body.ws.help-wide :is(#wsPreview, #wsScenery, #wsSessionBtn) > .hl { order: -1; }
+  body.ws.help-wide #wsPreview { padding: 0 10px 0 12px; gap: 8px; }
+  body.ws.help-wide #wsPreview .ws-pv-tag { left: auto; right: 0; width: 40px; }
+  body.ws.help-wide #wsScenery { width: auto; padding: 0 9px 0 12px; gap: 8px; border-radius: 999px; }
+  body.ws.help-wide #wsSessionBtn { padding-left: 12px; }
+  body.ws.help-wide #wsSessionBtn > .hl { margin-right: 7px; }
+  /* where it has not: under the icons (menu, Unfold, Refold), or small inside the button (top right) */
+  body.ws.help-narrow #wsMenuBtn { flex-direction: column; justify-content: flex-start; width: 40px; min-width: 40px; padding: 10px 0 5px; gap: 3px; }
+  body.ws.help-narrow #wsMenuBtn > .hl { text-align: center; font-size: 9.5px; line-height: 1.1; white-space: normal; max-width: 40px; }
+  body.ws.help-narrow :is(#wsPreview, #wsScenery, #wsSessionBtn) { position: relative; }
+  body.ws.help-narrow :is(#wsPreview, #wsScenery, #wsSessionBtn) > .hl { position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; font-size: 7.5px; font-weight: 800; letter-spacing: 0.01em; line-height: 1; white-space: nowrap; max-width: none; overflow: hidden; }
+  body.ws.help-narrow #wsPreview .ws-pv-tag { display: none; }
+  body.ws.help-narrow :is(#wsScenery, #wsSessionBtn) svg { margin-top: -8px; }
+  @media (max-width: 640px) {
+    :root { --bw: 42px; }
+    body.ws.help-on .hl, body.ws.help-on .ws-lift > .hl-pill { font-size: 11px; }
+    body.ws.help-on .ws-undorow button > .hl { font-size: 10.5px; }
+    body.ws.help-narrow .ws-top button { flex-direction: column; justify-content: flex-start; padding-top: 6px; padding-bottom: 4px; gap: 0; }
+    body.ws.help-narrow .ws-top button svg.i { margin-top: 0; }
+    body.ws.help-narrow .ws-top .ws-act-tag { bottom: auto; top: 29px; }
+    body.ws.help-narrow .ws-top .lbl { display: block; margin-top: 13px; font-size: 10px; font-weight: 600; line-height: 1.1; }
+  }
+  @media (max-width: 359px) { body.ws.help-on #wsHelpTips { padding: 0 7px 0 11px; } }
   @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel, .ws-scenery { animation: none; } }
 </style>
 <script type="importmap">
@@ -1018,6 +1085,7 @@
   <symbol id="i-backup" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6"/><path d="M5 12v6c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6v-6"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5"/></symbol>
   <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 14V3M8 7l4-4 4 4"/><path d="M4 17v3h16v-3"/></symbol>
+  <symbol id="i-qmark" viewBox="0 0 24 24"><path d="M8.7 8.8a3.4 3.4 0 1 1 4.8 3.1c-1 .45-1.5 1.15-1.5 2.15v.75"/><path d="M12 18.3h.01"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-sheet" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
   <symbol id="i-landscape" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.3"/><path d="M3.6 15.2 8.6 9.8l3.4 3.7 2.4-2.6 5.9 5.4"/><circle cx="15.7" cy="7.7" r="1.5"/></symbol>
@@ -1196,6 +1264,9 @@
   <div class="glass ws-session" id="wsSession" role="group" aria-label="View mode">
     <button type="button" id="wsSessionBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="wsSessionMenu" title="View mode: Web (this screen). Tap to choose Web, AR or VR"><svg class="i" id="wsSessionIcon"><use href="#w-web"/></svg><svg class="i ws-chev" aria-hidden="true"><use href="#i-chev"/></svg><span class="sr" id="wsSessionName">View mode: Web</span></button>
   </div>
+</div>
+<div class="glass ws-helpbar" id="wsHelpBar">
+  <button type="button" id="wsHelpTips" aria-pressed="false" aria-label="Help: show what each control does" title="Help: show each control's name (for 5 seconds, or until the next tap)"><svg class="i"><use href="#i-qmark"/></svg></button>
 </div>
 <div class="glass ws-menu ws-sessmenu pop" id="wsSessionMenu" role="menu" aria-label="View mode" hidden>
   <button type="button" role="menuitemradio" aria-checked="true" data-session="web" title="Web: this screen (phone or desktop)"><svg class="i"><use href="#w-web"/></svg><span class="sm-name">Web</span><span class="sm-note">This screen</span><span class="sm-tick" aria-hidden="true">✓</span></button>
@@ -1676,7 +1747,7 @@
     <p>Build flat nets and 3D forms on one table, fold and unfold them, paint them, and export the result.</p>
     <dl>
       <dt>The screen</dt>
-      <dd>☰ (top left): New, Open (Studio), Save (Studio), Export, Backup and Restore, then this Help. Top centre: the petal (2D, Unfold) and the flower (3D, Refold). Top right: the ghost (Preview) and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR). Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them, and Undo and Redo side by side at the bottom left. Right: Edit, Recess, Fold and Delete, then Move, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
+      <dd>☰ (top left): New, Open (Studio), Save (Studio), Export, Backup and Restore, then this Help. Top centre: the petal (2D, Unfold) and the flower (3D, Refold). Top right: the ghost (Preview), Scenery and the view mode (the current one's icon with a small arrow: tap it to choose Web, AR or VR), with ? (Help) under it: a tap opens the toolbars so each control shows its name beside its icon (the icons stay where they are), and the round control says what its next tap does. They close after 5 seconds, on a second tap of ?, or on any other tap, which still does what it does (a tap on a name is a tap on its control); ? leaves the tool or picker you are using on. Left: Shapes (2D) and 3D Objects (the small arrow, or a long press, opens each catalogue), Brush and Fill, the round control below them, and Undo and Redo side by side at the bottom left. Right: Edit, Recess, Fold and Delete, then Move, Cut &amp; Join and Mirror. Bottom right: Info and Error.</dd>
       <dt>Scenery: surface, view, theme and sound</dt>
       <dd>The round landscape button at the top right opens a small panel; it stays open while you try one choice after another, and the button, a tap outside it or Esc closes it. The tool you are using stays on, and the model and the camera stay where they are. <em>Work surface</em> is what is under the model: <em>On Cutting mat</em>, <em>On Table</em> or <em>No table</em> (the table and mat are hidden; the tools still work on the same plane). <em>Scene view</em> is what is around it: <em>Mountain terrace</em> or <em>Studio</em>. <em>Theme</em> recolours the scenery, the light, the table and mat, and the paper of panels you have not painted: <em>Green</em> (the default, its green cutting mat), <em>Indigo</em> (cool blue light, an indigo mat), <em>Lavender</em> (royal violet, a violet mat with gold lines), <em>Bold</em> (deeper colours, stronger contrast), <em>Dark</em> (a dusk terrace with a lit work table) and <em>Light</em> (bright daylight, pale materials). Your painting, highlights, guides and net lines keep their colours, and your form and Undo history stay as they are. The theme is remembered in this browser. <em>Sound</em> plays one quiet sound: <em>Silent</em>, <em>Nature</em> (a gentle stream that never stops, its flow changing a little, with a bird now and then above it: a single call, a distant one, a brief pair, or a long stretch of water alone. It is put together as it plays, so the calls and the pauses between them come differently each time and it does not repeat) or <em>Light dance</em> (a gentle instrumental beat, a loop). Every visit starts Silent, and Silent stops the sound at once. Both sounds are original, made in the app itself. On an iPhone, the silent (ring) switch also mutes them.</dd>
       <dt>Tools on and off</dt>
