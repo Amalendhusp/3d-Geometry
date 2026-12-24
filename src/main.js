@@ -60,6 +60,7 @@ import './solids/recesssurf.js'; // Recess: several flat faces selected and drag
 import './solids/recessguide.js'; // Recess: guides (midpoint marks) in the round control
 import './solids/dragnote.js'; // Edit and Recess: a blocked drag shows its blocker in red and one short Info line
 import './solids/toolset.js'; // the simplified toolbar and its round control
+import './solids/restframe.js'; // a closed solid turned as a whole after Earlier Edit stays usable by Recess
 import './solids/inspect.js'; // with Preview open, a tap on a face, edge or corner lights it on both views
 import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
