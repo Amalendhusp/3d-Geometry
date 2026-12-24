@@ -787,7 +787,16 @@
   /* The small arrow beside the picker opens the catalogue (so does a long press). */
   .ws-pickcol { position: relative; }
   .ws-col button.ws-more { position: absolute; left: calc(100% + 4px); top: 4px; min-width: 0; min-height: 0; width: 26px; height: 44px; border-radius: 0 12px 12px 0; padding: 0; color: var(--washi); background: var(--glass-strong); border: 1px solid var(--glass-edge); }
-  .ws-col button.ws-more:hover { background: rgba(48, 54, 96, 0.92); }
+  /* (a slightly darker tint of the glass around it, with no blue of its own; the chevron stays white).
+     The picker panel draws its glass in a layer behind itself: a panel that blurs what is behind it
+     keeps the arrow from blurring the scene, and the arrow would then show the mat behind it bare. */
+  body.ws #wsLeft > .ws-pickcol.glass { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; isolation: isolate; }
+  body.ws #wsLeft > .ws-pickcol.glass::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46); -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%); }
+  body.ws[data-ws-theme="light"] #wsLeft > .ws-pickcol.glass::before { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7); }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { body.ws #wsLeft > .ws-pickcol.glass::before { background: rgba(22, 26, 52, 0.84); } }
+  body.ws .ws-pickcol > :is(#wsPickerMore, #wsPicker3dMore).glass { background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.01)), rgba(40, 30, 25, 0.58); color: #fff; }
+  body.ws[data-ws-theme="light"] .ws-pickcol > :is(#wsPickerMore, #wsPicker3dMore).glass { background: linear-gradient(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.16)), linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7); }
+  body.ws .ws-pickcol > :is(#wsPickerMore, #wsPicker3dMore).glass[aria-expanded="true"] { background: var(--saffron); color: var(--ink); }
   .ws-col button.ws-more svg.i { width: 16px; height: 16px; transform: rotate(90deg); }
   .ws-col button.ws-more[aria-expanded="true"] { background: var(--saffron); color: var(--ink); }
   .ws-badge { position: absolute; right: 2px; top: 2px; min-width: 16px; height: 16px; border-radius: 8px; background: #3f9b5a; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; }
@@ -1002,35 +1011,62 @@
   body.ws.help-on #wsLeft { width: var(--hl-left-w); }
   body.ws.help-on #wsLeft > .ws-col { align-self: flex-start; width: max-content; }
   body.ws.help-on #wsLeft > .ws-lift { align-self: flex-start; margin-left: var(--lx, 0px); }
-  body.ws.help-on #wsLeft .ws-col button:not(.ws-more) { justify-content: flex-start; padding: 0 12px 0 calc((var(--bw) - 22px) / 2); gap: 9px; }
+  body.ws.help-on #wsLeft .ws-col button:not(.ws-more) { justify-content: flex-start; padding: 0 12px 0 calc((var(--bw) - 22px) / 2); gap: calc(var(--bw) / 2 - 5px); }
   body.ws.help-on .ws-inkbtn .ink-chip { right: auto; left: calc(var(--bw) - 16px); }
   body.ws.help-on .ws-pick .ws-pick-tag { right: auto; left: calc(var(--bw) - 2px); transform: translateX(-100%); }
   body.ws.help-on .ws-pick > .hl { align-self: flex-start; margin-top: 6px; white-space: nowrap; max-width: none; }
   body.ws.help-on .ws-pickcol > .ws-more { left: var(--more-x); border-radius: 10px; }
+  /* (inside the column it would lay its navy over the column's: there it is only a little darker) */
+  body.ws.help-on .ws-pickcol > :is(#wsPickerMore, #wsPicker3dMore).glass:not([aria-expanded="true"]) { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0)), rgba(0, 0, 0, 0.17); border-color: rgba(255, 255, 255, 0.2); -webkit-backdrop-filter: none; backdrop-filter: none; }
   body.ws.help-on .ws-more > .hl { position: absolute; left: calc(100% + 8px); bottom: 6px; white-space: nowrap; max-width: none; color: var(--washi); }
   body.ws.help-on .ws-more > .hl::before { content: "\203A\00a0"; font-weight: 800; }
   body.ws.help-on .ws-more[aria-expanded="true"] > .hl { color: var(--washi); }
-  body.ws.help-on .ws-lift:has(> .hl) { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-color: transparent; overflow: visible; }
-  body.ws.help-on .ws-lift > .hl-pill {
-    position: absolute; left: calc(100% - 1px); top: -1px; bottom: -1px; width: max-content; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
-    padding: 0 16px 0 6px; border-radius: 0 999px 999px 0; pointer-events: auto; text-align: left; color: var(--washi);
-    font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.22; border: 1px solid rgba(255, 255, 255, 0.24); border-left: 0;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46); -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+  /* The round control: its circle stays whole (saffron while on) and the glass pill comes out from behind it.
+     The circle is drawn by ::before, so that the pill can pass under it and the icon over it. */
+  body.ws.help-on .ws-lift:has(> .hl-pill) { overflow: visible; }
+  body.ws.help-on :is(#wsMode, #wsInk, #wsJoy).ws-lift:has(> .hl-pill) { background: transparent; border-color: transparent; box-shadow: none; }
+  body.ws.help-on .ws-lift:has(> .hl-pill)::before {
+    content: ''; position: absolute; inset: -1px; z-index: 0; border-radius: 50%; pointer-events: none; border: 1px solid rgba(255, 255, 255, 0.24);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(8, 10, 26, 0.2);
   }
-  body.ws.help-on .ws-lift[aria-pressed="true"] > .hl-pill { background: var(--saffron); color: var(--ink); border-color: transparent; }
-  body.ws.help-on .ws-lift[aria-pressed="true"] .hl-tick { color: var(--ink); }
-  body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button { justify-content: flex-end; padding: 0 calc((var(--bw) - 22px) / 2) 0 12px; gap: 9px; }
+  body.ws[data-ws-theme="light"].help-on .ws-lift:has(> .hl-pill)::before { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7); }
+  body.ws.help-on .ws-lift[aria-pressed="true"]:has(> .hl-pill)::before { background: var(--saffron); border-color: var(--saffron); box-shadow: 0 0 0 3px rgba(255, 196, 80, 0.35); }
+  body.ws.help-on .ws-lift:has(> .hl-pill) > :not(.hl-pill) { z-index: 1; }
+  body.ws.help-on .ws-mode:has(> .hl-pill) > :not(.hl-pill), body.ws.help-on .ws-ink:has(> .hl-pill) > .ink-disc { position: relative; }
+  body.ws.help-on .ws-lift > .hl-pill {
+    position: absolute; z-index: -1; left: 50%; top: -1px; bottom: -1px; width: max-content; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+    padding: 0 14px 0 32px; border-radius: 999px; pointer-events: auto; text-align: left; color: var(--washi);
+    font-size: 12px; font-weight: 600; letter-spacing: 0; line-height: 1.22; border: 1px solid rgba(255, 255, 255, 0.24);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02)), rgba(22, 26, 52, 0.46); -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+    /* (none of it under the circle, which would show it through its glass) */
+    -webkit-mask-image: radial-gradient(circle at 0 50%, transparent 25.5px, #000 26.5px); mask-image: radial-gradient(circle at 0 50%, transparent 25.5px, #000 26.5px);
+  }
+  body.ws[data-ws-theme="light"].help-on .ws-lift > .hl-pill { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(22, 26, 52, 0.7); }
+  /* An active control keeps its saffron around its icon only; its label sits on the panel's glass. */
+  body.ws.help-on :is(.ws-col, .ws-helpbar).glass button[aria-pressed="true"]:has(> .hl),
+  body.ws.help-wide .ws-ghostbar.glass button[aria-pressed="true"]:has(> .hl) { background: transparent; color: var(--washi); box-shadow: none; position: relative; isolation: isolate; }
+  body.ws.help-on :is(.ws-col, .ws-helpbar).glass button[aria-pressed="true"]:has(> .hl)::before,
+  body.ws.help-wide .ws-ghostbar.glass button[aria-pressed="true"]:has(> .hl)::before {
+    content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: 0; width: var(--bw); border-radius: inherit; background: var(--saffron); pointer-events: none;
+  }
+  body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button[aria-pressed="true"]:has(> .hl)::before { left: auto; right: 0; }
+  body.ws.help-on .ws-inkbtn[aria-pressed="true"]:has(> .hl)::before { box-shadow: inset 0 0 0 2px rgba(20, 24, 44, 0.35); }
+  body.ws.help-on .ws-helpbar.glass button[aria-pressed="true"]:has(> .hl)::before { left: auto; right: 0; width: 40px; border-radius: 50%; }
+  body.ws.help-wide .ws-ghostbar.glass button[aria-pressed="true"]:has(> .hl)::before { left: auto; right: 0; width: 40px; }
+  body.ws.help-on :is(.ws-col, .ws-helpbar).glass button[aria-pressed="true"]:has(> .hl) > :is(svg.i, .ws-pick-tag),
+  body.ws.help-wide .ws-ghostbar.glass button[aria-pressed="true"]:has(> .hl) > :is(svg.i, .ws-pv-tag) { color: var(--ink); filter: none; }
+  body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button { justify-content: flex-end; padding: 0 calc((var(--bw) - 22px) / 2) 0 12px; gap: calc(var(--bw) / 2 - 5px); }
   body.ws.help-on :is(#wsRight, #wsCorner) .ws-col button > .hl { order: -1; text-align: right; }
   body.ws.help-on .ws-undorow { align-items: flex-end; }
   body.ws.help-on .ws-undorow button { flex-direction: column; justify-content: flex-end; gap: 3px; padding: 6px 4px calc((var(--bw) - 22px) / 2); }
   body.ws.help-on .ws-undorow button > .hl { order: -1; text-align: center; font-size: 11px; }
-  body.ws.help-on #wsHelpTips { width: auto; padding: 0 9px 0 13px; border-radius: 999px; display: flex; gap: 6px; }
+  body.ws.help-on #wsHelpTips { width: auto; padding: 0 9px 0 13px; border-radius: 999px; display: flex; gap: 15px; }
   body.ws.help-on #wsHelpTips > .hl { order: -1; }
   /* the top row where it has room: beside the icons, the top-right group opening toward the centre */
   body.ws.help-wide #wsMenuBtn { justify-content: flex-start; padding: 0 12px 0 10px; gap: 8px; }
   body.ws.help-wide .ws-top .lbl { display: inline; }
   body.ws.help-wide :is(#wsPreview, #wsScenery, #wsSessionBtn) > .hl { order: -1; }
-  body.ws.help-wide #wsPreview { padding: 0 10px 0 12px; gap: 8px; }
+  body.ws.help-wide #wsPreview { padding: 0 10px 0 12px; gap: 14px; }
   body.ws.help-wide #wsPreview .ws-pv-tag { left: auto; right: 0; width: 40px; }
   body.ws.help-wide #wsScenery { width: auto; padding: 0 9px 0 12px; gap: 8px; border-radius: 999px; }
   body.ws.help-wide #wsSessionBtn { padding-left: 12px; }
@@ -1051,7 +1087,7 @@
     body.ws.help-narrow .ws-top .ws-act-tag { bottom: auto; top: 29px; }
     body.ws.help-narrow .ws-top .lbl { display: block; margin-top: 13px; font-size: 10px; font-weight: 600; line-height: 1.1; }
   }
-  @media (max-width: 359px) { body.ws.help-on #wsHelpTips { padding: 0 7px 0 11px; } }
+  @media (max-width: 359px) { body.ws.help-on #wsHelpTips { padding: 0 7px 0 11px; gap: 13px; } body.ws.help-on .ws-helpbar.glass button[aria-pressed="true"]:has(> .hl)::before { width: 36px; } }
   @media (prefers-reduced-motion: reduce) { .ws-menu, .ws-pop, .ws-pickerpanel, .ws-scenery { animation: none; } }
 </style>
 <script type="importmap">
