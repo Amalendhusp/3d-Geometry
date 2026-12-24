@@ -203,7 +203,7 @@ class App {
       e.preventDefault();
       this.glLost++;
       this.glDown = true;
-      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000, { urgent: true });
+      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (Project menu) and reload the page.', 12000, { urgent: true });
       this.notify?.();
     });
     r.domElement.addEventListener('webglcontextrestored', () => {

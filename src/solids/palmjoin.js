@@ -270,6 +270,13 @@ W.palmPickB = function (B) {
   this.app.notify?.();
 };
 
+// Is the green copy seated where it can join? (The Cut & Join button then
+// shows a solid seam.)
+W.joinReady = function () {
+  const pv = this.palm;
+  return !!(pv && pv.stage === 'show' && pv.seated && pv.cur && !pv.cur.bad);
+};
+
 // Draw the moving solid where it would go (the model itself stays put).
 W.palmRender = function () {
   const pv = this.palm;
@@ -282,6 +289,7 @@ W.palmRender = function () {
   const show = L ? L.clone().multiply(M) : M;
   const state = c ? (c.bad ? 'overlap' : 'snap') : 'moving';
   pv.view = { ids: pv.ids, M: show, liftIds: L ? pv.targetIds : null, L, state };
+  if (pv.readyShown !== (state === 'snap')) { pv.readyShown = state === 'snap'; this.app.notify?.(); }
   for (const k of ['band', 'bandA', 'ghost']) if (pv[k]) { dropObj(this, pv[k]); pv[k] = null; }
   // The solid itself goes there unseen (a tap or a drag there finds it);
   // what shows is a copy in green (red where something is in the way, pale

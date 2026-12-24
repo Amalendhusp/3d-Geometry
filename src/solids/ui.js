@@ -204,6 +204,9 @@ export class SolidsUI {
     on('#newCancel', () => { $('#newDialog').hidden = true; });
     on('#saveCancel', () => { $('#saveDialog').hidden = true; this.afterSave = null; });
     on('#saveConfirm', () => this.confirmSave());
+    on('#renameCancel', () => { $('#renameDialog').hidden = true; });
+    on('#renameConfirm', () => this.confirmRename());
+    $('#renameName').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.confirmRename(); if (e.key === 'Escape') $('#renameDialog').hidden = true; });
     $('#saveName').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.confirmSave(); });
     on('#confirmCancel', () => this.answerConfirm('cancel'));
     on('#confirmDiscard', () => this.answerConfirm('discard'));
@@ -280,6 +283,20 @@ export class SolidsUI {
     inp.focus(); inp.select();
   }
 
+  // Rename: the project's name (beside the menu, or Rename in it).
+  openRename() {
+    const inp = $('#renameName');
+    inp.value = this.ws.projectInfo().name;
+    $('#renameDialog').hidden = false;
+    inp.focus(); inp.select();
+  }
+
+  confirmRename() {
+    const name = $('#renameName').value.trim();
+    if (!name) { $('#renameName').focus(); return; }
+    if (this.ws.renameProject(name)) $('#renameDialog').hidden = true;
+  }
+
   confirmSave() {
     const name = $('#saveName').value.trim() || this.ws.autoName();
     $('#saveDialog').hidden = true;
@@ -310,7 +327,7 @@ export class SolidsUI {
     if (!(await this.download(new Blob([text], { type: 'application/json' }), name, { toast: true }))) return null;
     const info = this.ws.projectInfo();
     const unsaved = this.ws.isDirty() && this.ws.changes ? ` “${info.name}” has changes that are not saved: Save (Studio), then back up again to include them.` : '';
-    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}${b.paintingCount ? `, ${b.paintingCount} imported painting${b.paintingCount === 1 ? '' : 's'}` : ''}${b.paintingsMissing ? ` (${b.paintingsMissing} painting${b.paintingsMissing === 1 ? ' is' : 's are'} no longer in this browser and could not be included)` : ''}. ☰ → Restore puts them back in the Studio.${unsaved}`, 8000);
+    this.app.toast(`Backup saved: ${name}, ${b.count} project${b.count === 1 ? '' : 's'}${b.timelapses ? `, ${b.timelapses} with ${b.timelapses === 1 ? 'its' : 'their'} timelapse` : ''}${b.paintingCount ? `, ${b.paintingCount} imported painting${b.paintingCount === 1 ? '' : 's'}` : ''}${b.paintingsMissing ? ` (${b.paintingsMissing} painting${b.paintingsMissing === 1 ? ' is' : 's are'} no longer in this browser and could not be included)` : ''}. Project menu → Restore puts them back in the Studio.${unsaved}`, 8000);
     return this.lastBackup;
   }
 
@@ -664,7 +681,7 @@ export class SolidsUI {
       : 'the OBJ alone (no material or texture)';
     const info = ws.projectInfo();
     const keep = r.map.saved ? ` Its UV map is kept with the saved project “${info.name}”, for Apply Artwork.`
-      : ` Save the project (☰ → Save) to keep its UV map for Apply Artwork.`;
+      : ` Save the project (Project menu → Save) to keep its UV map for Apply Artwork.`;
     const lost = r.painted && r.painted.missing.length ? ` ${r.painted.missing.length === 1 ? 'One painting' : `${r.painted.missing.length} paintings`} brought back earlier ${r.painted.missing.length === 1 ? 'is' : 'are'} not in this browser any more and could not be included.` : '';
     const notes = L.problems.filter((x) => !x.block);
     this.lastModel = {
@@ -1337,7 +1354,7 @@ export class SolidsUI {
     const tex = r.painted ? `a ${tr} × ${tr} colour texture with the artwork on ${r.painted.faces} face${r.painted.faces === 1 ? '' : 's'}` : `a white ${tr} × ${tr} texture`;
     const info = ws.projectInfo();
     const keep = r.map.saved ? ` Its UV map is kept with the saved project “${info.name}”, for Apply Artwork.`
-      : ` Save the project (☰ → Save) to keep its UV map for Apply Artwork.`;
+      : ` Save the project (Project menu → Save) to keep its UV map for Apply Artwork.`;
     const lost = r.painted && r.painted.missing.length ? ` ${r.painted.missing.length === 1 ? 'One painting' : `${r.painted.missing.length} paintings`} brought back earlier ${r.painted.missing.length === 1 ? 'is' : 'are'} not in this browser any more and could not be included.` : '';
     const smaller = tr < res ? ` (this browser could not make ${res} × ${res}, so the texture is ${tr} × ${tr})` : '';
     const notes = L.problems.filter((x) => !x.block);

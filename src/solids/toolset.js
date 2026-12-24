@@ -48,8 +48,8 @@ const useKey = (p, i) => `${p.id}#${i}`;
   set('modify', 'Drag a corner or an edge. The leaf at the left switches the style: off is Earlier Edit (corners and edges of flat panels; a tap on an edge switches hinge and cut), on is Edit with folds (grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again)');
   set('fold', 'Tap a panel to fold it toward 3D (the tortoise at the left on, its shell raised) or unfold it toward flat (off). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
   set('remove', 'Tap what to delete: it turns green; tap it again to delete it. With the pentagon at the left on, a tap selects one face of a 3D model and the second tap takes it away, leaving an opening');
-  set('rotate', 'the swirl at the left is on: drag an object to turn it in any direction, and drag the swirl up or down to raise or lower it. Tap the swirl to slide the object along the table instead');
-  set('move', 'the swirl at the left is off: drag an object to slide it along the table; near a matching free edge of another piece it snaps on and joins. Tap the swirl to turn and lift it again');
+  set('rotate', 'the round control at the left is on (a turning arrow): drag an object to turn it in any direction, and drag the round control up or down to raise or lower it. Tap it to slide the object along the table instead');
+  set('move', 'the round control at the left is off (four arrows): drag an object to slide it along the table; near a matching free edge of another piece it snaps on and joins. Tap it to turn and lift it again');
 }
 
 // Which round control shows at the left now: 'edit', 'fold', 'delete',
@@ -126,7 +126,7 @@ W.setSwirl = function (on) {
   this.swirling = true;
   try { setModeTool0.call(this, on ? 'rotate' : 'move'); } finally { this.swirling = false; }
   if (keep && keep.size) { this.selComp = keep; this.refreshStyles(); }
-  this.note(on ? 'Swirl on: drag the object to turn it; drag the swirl up or down to raise or lower it.' : 'Swirl off: drag the object to slide it along the table.');
+  this.note(on ? 'Turn and lift: drag the object to turn it; drag the round control up or down to raise or lower it.' : 'Slide: drag the object to slide it along the table.');
   this.app.notify?.();
 };
 

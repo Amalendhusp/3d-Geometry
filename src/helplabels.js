@@ -31,7 +31,7 @@ const FIXED = [
   ['#wsFill', 'Fill with colour', 'Fill'],
   ['#wsUndo', 'Undo', 'Undo'],
   ['#wsRedo', 'Redo', 'Redo'],
-  ['#wsInfoBtn', 'More instructions', 'Info'],
+  ['#wsInfoBtn', 'Workspace info', 'Info'],
   ['#wsErrBtn', 'Show errors', 'Errors'],
 ];
 const TOOLS = {
