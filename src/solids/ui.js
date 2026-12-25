@@ -822,7 +822,7 @@ export class SolidsUI {
     const say = (t) => { const q = document.createElement('p'); q.textContent = t; box.replaceChildren(q); };
     if (n.plan.error) { say(n.plan.error); return; }
     try {
-      const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: true, title: '' });
+      const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: false, title: this.ws.projectInfo().name });
       box.innerHTML = r.svg;
       const el = box.querySelector('svg');
       if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); }
@@ -895,9 +895,9 @@ export class SolidsUI {
     if (!this.svgSz || this.svgSz.key !== n.key) {
       let text = 'At true size';
       try {
-        const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: true, title: '' });
+        const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: false, title: '' });
         const mm = (v) => Math.round(v);
-        text = `${mm(r.width)} × ${mm(r.height)} mm`;
+        text = `1:1 · ${mm(r.patternW)} × ${mm(r.patternH)} mm`;
       } catch { /* (the size is only a detail) */ }
       this.svgSz = { key: n.key, text };
     }
@@ -1158,7 +1158,9 @@ export class SolidsUI {
     const ws = this.ws;
     const show = this.exKind === 'net' && this.exFmt.net === 'pdf' && ws.shell.panels.length > 0;
     $('#ppPanel').hidden = !show;
-    if (!show) return;
+    // (the size slider and the A4 choices are the PDF's: the SVG is 1:1)
+    $('#ppCtl').hidden = !show;
+    if (!show) { $('#ppChoice').hidden = true; return; }
     const n = this.netCache();
     const pp = this.pp;
     const busy = !!this.exBusy || !!this.tlBusy;
@@ -1578,14 +1580,13 @@ export class SolidsUI {
       this.renderNetOffer();
       return;
     }
-    const r = netSVGDoc(plan, { numbers: true, ids: false, tabs: true, title: ws.projectInfo().name, art: this.ppArt() });
+    const r = netSVGDoc(plan, { numbers: true, ids: false, tabs: false, title: ws.projectInfo().name, art: this.ppArt() });
     const name = `${this.fileBase()}.svg`;
-    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
+    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, patternW: r.patternW, patternH: r.patternH, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
     if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
     const mm = (v) => (Math.round(v * 10) / 10).toString();
     const folded = plan.sources.includes('folded') ? ' It was opened out on a copy: the model stays as it is on the table.' : '';
-    const tape = r.clashes ? ` ${r.clashes} join${r.clashes === 1 ? ' has' : 's have'} no room for a glue tab.` : '';
-    this.note(`Saved ${name}.`, false, `Pattern saved: ${name}, ${mm(r.width)} × ${mm(r.height)} mm at the model's own size, to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers.${tape}${folded}`);
+    this.note(`Saved ${name}.`, false, `Pattern saved: ${name}, the pattern ${mm(r.patternW)} × ${mm(r.patternH)} mm, 1:1 in millimetres (the model's own size), to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers, with the legend below it.${folded}`);
   }
 
   // 3D Model → USDZ · Paint in Procreate: the same checked UV map (faces
