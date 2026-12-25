@@ -43,6 +43,18 @@ const lengthText = (sec) => {
   return m ? `${part(m, 'minute')}${s ? ` ${part(s, 'second')}` : ''}` : part(s, 'second');
 };
 
+// When a project was saved, briefly: today at a time, else the date.
+function savedWhen(t) {
+  const d = new Date(t);
+  if (!Number.isFinite(d.getTime())) return '';
+  const now = new Date();
+  const same = d.toDateString() === now.toDateString();
+  try {
+    return same ? `Today, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  } catch { return d.toLocaleDateString(); }
+}
+
 export class SolidsUI {
   constructor(app) {
     this.app = app;
@@ -386,10 +398,11 @@ export class SolidsUI {
     const adding = mode === 'add';
     $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open (Studio)';
     const note = document.querySelector('#galleryDialog .gnote');
-    if (note) note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : 'Tap a project to open it. If the open one has unsaved changes you are asked first.');
+    if (note) note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : 'Swipe or scroll sideways for more; tap a project to open it. If the open one has unsaved changes you are asked first.');
     $('#galleryImport').hidden = adding;
     const cards = $('#galleryCards');
     cards.replaceChildren();
+    cards.scrollLeft = 0;
     const list = ws.projectList();
     if (!list.length) {
       const p = document.createElement('p');
@@ -403,6 +416,7 @@ export class SolidsUI {
     for (const e of list) {
       const card = document.createElement('div');
       card.className = 'card';
+      card.setAttribute('role', 'listitem');
       card.dataset.id = e.id;
       if (mark && mark.has(e.id)) card.classList.add('marked');
       if (e.id === cur) card.classList.add('current');
@@ -417,7 +431,9 @@ export class SolidsUI {
       if (e.thumb) th.style.backgroundImage = `url(${e.thumb})`;
       if (!e.thumb || e.thumbV !== THUMB_V) { th.classList.add('pending'); redo.push({ e, th }); }
       const b = document.createElement('b'); b.textContent = e.name;
-      go.append(th, b);
+      const w = document.createElement('span'); w.className = 'gwhen';
+      w.textContent = savedWhen(e.savedAt);
+      go.append(th, b, w);
       if (adding) go.addEventListener('click', () => { $('#galleryDialog').hidden = true; ws.addFromSaved && ws.addFromSaved(e.data, e.name); });
       else go.addEventListener('click', () => { $('#galleryDialog').hidden = true; this.protect(() => { if (this.app.space !== 'solids') this.app.setSpace('solids'); ws.openProject(e.id); }); });
       card.appendChild(go);
@@ -427,13 +443,24 @@ export class SolidsUI {
         del.className = 'gdel';
         del.title = `Delete “${e.name}” from this browser`;
         del.setAttribute('aria-label', `Delete ${e.name}`);
-        del.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>';
-        del.addEventListener('click', () => { if (window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) { ws.deleteProject(e.id); this.openGallery(mode); } });
+        del.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span>';
+        del.addEventListener('click', () => {
+          if (!window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) return;
+          const keep = cards.scrollLeft;
+          ws.deleteProject(e.id);
+          this.openGallery(mode);
+          $('#galleryCards').scrollLeft = keep;
+          this.galleryNav();
+        });
         card.appendChild(del);
       }
       cards.appendChild(card);
     }
     $('#galleryDialog').hidden = false;
+    // (the open project's card in view)
+    const curCard = cards.querySelector('.card.current');
+    if (curCard) cards.scrollLeft = Math.max(0, curCard.offsetLeft - cards.offsetLeft - 8);
+    this.galleryNav();
     // Thumbnails from before the Studio view: drawn again from the saved
     // model, one per frame, and kept with the project.
     const run = this.thumbRun = {};
@@ -450,6 +477,44 @@ export class SolidsUI {
       requestAnimationFrame(next);
     };
     if (redo.length) requestAnimationFrame(next);
+  }
+
+  // The Studio row: the arrows show where there is more to see (computer);
+  // a mouse wheel turns into a sideways scroll; Left and Right move between
+  // cards.
+  galleryNav() {
+    const row = $('#galleryCards');
+    const wrap = $('#galleryRow');
+    if (!row || !wrap) return;
+    if (!this.galleryWired) {
+      this.galleryWired = true;
+      const step = (dir) => row.scrollBy({ left: dir * Math.max(160, row.clientWidth * 0.8), behavior: 'smooth' });
+      $('#galleryPrev').addEventListener('click', () => step(-1));
+      $('#galleryNext').addEventListener('click', () => step(1));
+      row.addEventListener('scroll', () => this.galleryNav(), { passive: true });
+      row.addEventListener('wheel', (ev) => {
+        if (row.scrollWidth <= row.clientWidth + 1 || ev.ctrlKey) return;
+        if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+        ev.preventDefault();
+        row.scrollLeft += ev.deltaY * (ev.deltaMode === 1 ? 32 : 1);
+      }, { passive: false });
+      row.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft' && ev.key !== 'Home' && ev.key !== 'End') return;
+        const opens = [...row.querySelectorAll('.gopen')];
+        if (!opens.length) return;
+        const at = opens.indexOf(document.activeElement.closest('.card')?.querySelector('.gopen'));
+        let i = ev.key === 'Home' ? 0 : ev.key === 'End' ? opens.length - 1 : (at < 0 ? 0 : at + (ev.key === 'ArrowRight' ? 1 : -1));
+        i = Math.max(0, Math.min(opens.length - 1, i));
+        ev.preventDefault();
+        opens[i].focus({ preventScroll: true });
+        opens[i].closest('.card').scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      });
+      window.addEventListener('resize', () => { if (!$('#galleryDialog').hidden) this.galleryNav(); });
+    }
+    const more = row.scrollWidth > row.clientWidth + 2;
+    wrap.classList.toggle('more', more);
+    $('#galleryPrev').disabled = !more || row.scrollLeft <= 2;
+    $('#galleryNext').disabled = !more || row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
   }
 
   clearExportMsg() {
