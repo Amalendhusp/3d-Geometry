@@ -344,6 +344,26 @@ W.uvExport = async function ({ res = 4096, mtl = true, split = false, title = 'U
   return { ok: true, layout, blob, fileName, kind, stats: r, map, obj: r.obj, mtl: r.mtl, gapPx: UV_GAP_PX * res / 2048, painted: painted ? { faces: painted.faces, missing: painted.missing } : null, texRes, reused: !!same };
 };
 
+// ------------------------------------------------------------ GLB
+
+// GLB · View in 3D/VR: the colours and artwork as one texture on the net's
+// UV map (cut where the net would overlap itself). Resolves { png, uv, res,
+// faces, missing, split } or null when nothing is painted; { blocked } when
+// no map can be made.
+W.glbTexture = async function ({ res = 4096, plan = null } = {}) {
+  if (!UV_RES.includes(res)) res = 4096;
+  let layout = this.uvPlan({ res, split: false, plan });
+  let split = false;
+  if (layout.blocked) { layout = this.uvPlan({ res, split: true, plan }); split = true; }
+  if (layout.blocked) return { blocked: true, problems: layout.problems || [] };
+  let painted = null, texRes = res;
+  try { painted = await this.uvBakeTexture(layout, res); } catch (e) {
+    if (res > 2048) { texRes = 2048; painted = await this.uvBakeTexture(layout, 2048); } else throw e;
+  }
+  if (!painted) return null;
+  return { png: painted.png, uv: layout.uv, res: texRes, faces: painted.faces, missing: painted.missing, split, islands: layout.islands.length };
+};
+
 // ------------------------------------------------------------ USDZ
 
 // USDZ · Paint in Procreate: the same checked map, model and texture as the

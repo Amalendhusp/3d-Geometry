@@ -20,7 +20,7 @@ const EX_DESC = {
   'model:usdz': 'Paint in Procreate',
   'model:uv': 'Paint-ready OBJ with its UV map: paint in 3D apps',
   'model:obj': 'Geometry only',
-  'model:glb': 'Share a 3D model, in colour',
+  'model:glb': 'View in 3D/VR',
   'net:pdf': 'Print, cut and fold',
   'net:svg': 'Edit the flat pattern',
   video: 'Replay your process',
@@ -86,7 +86,7 @@ export class SolidsUI {
     // The choices stay for this visit (3D Model, paint-ready OBJ and A4 PDF
     // to begin with).
     this.exKind = 'model';
-    this.exFmt = { model: 'uv', net: 'pdf', video: 'mp4' };
+    this.exFmt = { model: 'usdz', net: 'pdf', video: 'mp4' };
     // Making Replay's length: Full, ½ or ¼
     this.tlPace = 1;
     this.exUV = { res: 4096, mtl: true };
@@ -679,7 +679,7 @@ export class SolidsUI {
       t.hidden = !L;
       b.setAttribute('aria-label', L ? `${PACE_WORDS[f]}, ${lengthText(L.sec)}` : PACE_WORDS[f]);
     }
-    const tex = this.exFmt.model === 'usdz' || this.exFmt.model === 'uv';
+    const tex = this.exFmt.model === 'usdz' || this.exFmt.model === 'uv' || this.exFmt.model === 'glb';
     $('#texRes').hidden = !tex;
     for (const b of $$('#texRes [data-res]')) {
       const on = +b.dataset.res === this.exTexRes();
@@ -1778,11 +1778,15 @@ export class SolidsUI {
     const size = (v) => v.toArray().map((x) => x.toFixed(1)).join(' × ');
     let blob, name, done;
     if (fmt === 'glb') {
-      const r = exportGLB(ws.shell, ws.comp, { pose, generator: `Paper Fold Studio ${BUILD.version}`, meta: { solids: ws.solidsText(), build: BUILD.commit } });
+      // the colours and artwork as one texture (the size chosen: 2K or 4K)
+      let tex = null, texNote = '';
+      try { tex = await ws.glbTexture({ res: this.exTexRes(), plan: this.netCache().plan }); } catch (e) { tex = null; texNote = ` The artwork could not be drawn (${e && e.message ? e.message : e}), so the file has white paper only.`; }
+      if (tex && tex.blocked) { texNote = ' The artwork is not included: the net could not be laid out as a texture map without overlaps.'; tex = null; }
+      const r = exportGLB(ws.shell, ws.comp, { pose, tex, generator: `Paper Fold Studio ${BUILD.version}`, meta: { solids: ws.solidsText(), build: BUILD.commit } });
       name = `${base}.glb`;
       blob = new Blob([r.bytes], { type: 'model/gltf-binary' });
-      this.lastModel = { kind: 'glb', pose, parts: r.parts, panels: r.panels, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name, bytes: r.bytes.length };
-      done = `3D model saved: ${name}, the assembled form, ${r.parts} part${r.parts === 1 ? '' : 's'}, ${r.triangles} triangles, ${size(r.sizeMM)} mm. One file, with the face colours (artwork is not included in GLB).`;
+      this.lastModel = { kind: 'glb', pose, parts: r.parts, panels: r.panels, triangles: r.triangles, sizeMM: r.sizeMM.toArray(), name, bytes: r.bytes.length, texRes: tex ? tex.res : 0, painted: tex ? tex.faces : 0, split: tex ? tex.split : false };
+      done = `3D model saved: ${name}, the assembled form, ${r.parts} part${r.parts === 1 ? '' : 's'}, ${r.triangles} triangles, ${size(r.sizeMM)} mm. One file to view in 3D or VR${tex ? `, with the colours and artwork as a ${tex.res} × ${tex.res} texture (${tex.faces} painted face${tex.faces === 1 ? '' : 's'})` : ', in white paper (nothing is painted)'}.${texNote}`;
     } else {
       const r = exportOBJ(ws.shell, ws.comp, { pose, name: base, header });
       name = `${base}.obj`;
