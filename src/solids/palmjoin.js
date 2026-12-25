@@ -270,6 +270,13 @@ W.palmPickB = function (B) {
   this.app.notify?.();
 };
 
+// Is the green copy seated where it can join? (The Cut & Join button then
+// shows a solid seam.)
+W.joinReady = function () {
+  const pv = this.palm;
+  return !!(pv && pv.stage === 'show' && pv.seated && pv.cur && !pv.cur.bad);
+};
+
 // Draw the moving solid where it would go (the model itself stays put).
 W.palmRender = function () {
   const pv = this.palm;
@@ -282,6 +289,7 @@ W.palmRender = function () {
   const show = L ? L.clone().multiply(M) : M;
   const state = c ? (c.bad ? 'overlap' : 'snap') : 'moving';
   pv.view = { ids: pv.ids, M: show, liftIds: L ? pv.targetIds : null, L, state };
+  if (pv.readyShown !== (state === 'snap')) { pv.readyShown = state === 'snap'; this.app.notify?.(); }
   for (const k of ['band', 'bandA', 'ghost']) if (pv[k]) { dropObj(this, pv[k]); pv[k] = null; }
   // The solid itself goes there unseen (a tap or a drag there finds it);
   // what shows is a copy in green (red where something is in the way, pale
@@ -316,28 +324,105 @@ W.palmRender = function () {
   this.refreshStyles();
 };
 
-// Join as shown.
-W.palmCommit = function () {
+// Join as shown. The tap is checked with the same test that coloured the
+// preview (snapProblem, on the model as it is now) and joins the solid in
+// exactly the pose drawn: no second, different test after the move. If the
+// join cannot be made, nothing changes and the preview stays where it was,
+// red, with the face in the way outlined and a short reason in Info, so it
+// can be turned to another position (or another face tapped).
+W.palmCommit = function (again = false) {
   const pv = this.palm;
   const c = pv && pv.stage === 'show' && pv.seated ? pv.cur : null;
   if (!c || c.bad) {
-    const free = pv && pv.cands ? pv.cands.some((x) => !x.bad) : false;
-    this.app.toast(c ? `Not joined: ${c.bad}. ${free ? `Drag the ${pv.name} to a green position` : 'No position is free here: tap another face'}, or tap empty space to cancel.` : 'Not joined: turn it until it settles where the faces match.', 7000);
+    this.palmLast = { ok: false, why: c ? c.bad : 'not seated', stage: 'preview' };
+    if (c) this.palmSayBlocked(c);
+    else this.app.toast('Not joined: turn it until it settles where the faces match.', 7000);
     return false;
   }
+  // The model was rebuilt since the preview was drawn (the same faces, as new
+  // objects): draw the preview again for them, in the same position, and go on.
+  const stale = pv.job.comp.some((p) => this.shell.panelById.get(p.id) !== p) || this.shell.panelById.get(pv.B.id) !== pv.B;
+  if (stale) {
+    if (again || !this.palmReshow(pv.aId, pv.bId, pv.theta)) { this.palmLast = { ok: false, why: 'the faces are gone', stage: 'stale' }; this.palmCancel(); return false; }
+    return this.palmCommit(true);
+  }
   const { job } = pv;
-  // (the model must be as it was when the preview was made)
-  if (job.comp.some((p) => this.shell.panelById.get(p.id) !== p) || this.shell.panelById.get(pv.B.id) !== pv.B) { this.palmCancel(); return false; }
+  // The preview's own test, again, on the model as it is now.
+  const bad = this.snapProblem(job, c.T, { below: false });
+  if (bad) {
+    c.bad = bad;
+    c.blocker = job.blocker;
+    job.blocker = null;
+    this.palmRender();
+    this.palmLast = { ok: false, why: bad, stage: 'check', blocker: c.blocker ? c.blocker.no : null };
+    this.palmSayBlocked(c);
+    return false;
+  }
+  const keep = { aId: pv.aId, bId: pv.bId, theta: pv.theta };
   const snap = { A: pv.A, B: pv.B, T: c.T, lift: c.lift, targetIds: pv.targetIds, bad: null, blocker: null };
   this.palmClearView();
   this.palm = { stage: 'A' };
   const before = this.snapshot();
-  const ok = this.commitSnap(job, snap, before);
+  this.snapFail = null;
+  const ok = this.commitSnap(job, snap, before, '', { checked: true, quiet: true });
   this.detach = null;
+  if (ok) {
+    this.palmLast = { ok: true };
+    this.selComp = null;
+    this.refreshStyles();
+    this.app.notify?.();
+    return true;
+  }
+  // Not joined (the model is back as it was): the preview again, red, with
+  // what stopped it.
+  const fail = this.snapFail || { why: 'the faces did not join' };
+  this.snapFail = null;
   this.selComp = null;
-  this.refreshStyles();
+  this.palmLast = { ok: false, why: fail.why, stage: 'join', blocker: null };
+  if (this.palmReshow(keep.aId, keep.bId, keep.theta)) {
+    const p2 = this.palm, c2 = p2.cur;
+    c2.bad = fail.why;
+    c2.blocker = (fail.blockerId && this.shell.panelById.get(fail.blockerId)) || p2.B;
+    this.palmRender();
+    this.palmLast.blocker = c2.blocker ? c2.blocker.no : null;
+    this.palmSayBlocked(c2);
+  } else {
+    this.refreshStyles();
+    this.app.toast(`Not joined: ${fail.why}. Nothing was changed.`, 7000);
+  }
   this.app.notify?.();
-  return ok;
+  return false;
+};
+
+// Info, when a tap on the preview does not join.
+W.palmSayBlocked = function (c) {
+  const pv = this.palm;
+  const free = pv.cands.some((x) => !x.bad);
+  this.app.toast(`Not joined: ${c.bad}. Nothing was changed: the preview stays; ${free ? `turn the ${pv.name} to a green position and tap it` : 'no position is free on this face, so tap another face'}, or tap empty space to cancel.`, 8000);
+  this.app.notify?.();
+};
+
+// The preview of the same two faces drawn again (after the model was
+// rebuilt, or a join that did not go through), in the matching position
+// nearest to theta. Quiet: what it says on the way is not repeated.
+W.palmReshow = function (aId, bId, theta) {
+  const sh = this.shell, A = sh.panelById.get(aId), B = sh.panelById.get(bId);
+  if (!A || !B) return false;
+  const say = this.app.toast;
+  this.app.toast = () => {};
+  try {
+    this.palmClearView();
+    this.palm = { stage: 'A' };
+    this.palmPickA(A);
+    if (!this.palm || this.palm.stage !== 'B') return false;
+    this.palmPickB(sh.panelById.get(bId));
+  } finally { this.app.toast = say; }
+  const pv = this.palm;
+  if (!pv || pv.stage !== 'show') return false;
+  const { c } = nearestCand(pv, theta);
+  pv.cur = c; pv.theta = c.theta; pv.seated = true;
+  this.palmRender();
+  return true;
 };
 
 // What a pointer reads as a turn about the joining axis.

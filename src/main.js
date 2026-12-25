@@ -60,11 +60,15 @@ import './solids/recesssurf.js'; // Recess: several flat faces selected and drag
 import './solids/recessguide.js'; // Recess: guides (midpoint marks) in the round control
 import './solids/dragnote.js'; // Edit and Recess: a blocked drag shows its blocker in red and one short Info line
 import './solids/toolset.js'; // the simplified toolbar and its round control
+import './solids/restframe.js'; // a closed solid turned as a whole after Earlier Edit stays usable by Recess
 import './solids/inspect.js'; // with Preview open, a tap on a face, edge or corner lights it on both views
 import './solids/paintseam.js'; // one Brush stroke runs on across seams and onto touching objects
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV map, its files, the maps kept with a project
 import './solids/uvtex.js'; // Apply Artwork: a texture painted on that export, put back on the faces by the kept map
+import './solids/pvhold.js'; // Preview holds steady: its kind, your camera; no-tool taps inspect in both views
+import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no longer swings the panel
+import './notips.js'; // no hover tooltips: controls keep their names; ? shows the short labels
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
@@ -202,7 +206,7 @@ class App {
       e.preventDefault();
       this.glLost++;
       this.glDown = true;
-      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (☰ menu) and reload the page.', 12000, { urgent: true });
+      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (Project menu) and reload the page.', 12000, { urgent: true });
       this.notify?.();
     });
     r.domElement.addEventListener('webglcontextrestored', () => {
@@ -628,6 +632,8 @@ class App {
 
   // Called when panels open, close or resize.
   layoutChanged() {
+    // (Help opens the toolbars for a moment: the view keeps still meanwhile)
+    if (document.body.classList.contains('help-on')) return;
     const dock = document.querySelector(this.space === 'solids' ? '#solidsDock' : '#paperDock');
     if (dock && !dock.hidden) document.documentElement.style.setProperty('--dock-h', `${Math.round(dock.getBoundingClientRect().height)}px`);
     this.updateViewOffset();

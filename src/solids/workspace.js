@@ -459,6 +459,19 @@ export class SolidsWorkspace {
     return entry;
   }
 
+  // A new name. A project saved in the Studio is renamed there too, its
+  // saved contents left as they were; an unsaved one keeps the name for its
+  // first save and for exported files.
+  renameProject(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return false;
+    const p = this.project || (this.project = { id: null, name: 'Untitled', savedAt: null, savedChanges: 0 });
+    if (p.id && !projects.rename(p.id, name)) { this.app.toast('Not renamed: the browser storage refused. Try again, or Export a file.', 6000); return false; }
+    p.name = name;
+    this.app.notify?.();
+    return true;
+  }
+
   projectList() { return projects.list(); }
 
   deleteProject(id) {

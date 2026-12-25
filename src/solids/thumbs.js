@@ -67,7 +67,7 @@ export function modelFromData(data) {
 
 // The thumbnail (a JPEG data URL) of a model: `ws` lends its artwork
 // painters; comp and shell are the workspace's own or built from data.
-export function studioThumb(ws, comp, shell) {
+export function studioThumb(ws, comp, shell, opts = {}) {
   if (typeof document === 'undefined' || !shell || !shell.panels.length) return null;
   const R = getRig();
   const W = Object.getPrototypeOf(ws);
@@ -173,12 +173,15 @@ export function studioThumb(ws, comp, shell) {
     cam.position.copy(aim).addScaledVector(dir, dist);
     cam.lookAt(aim);
     cam.updateProjectionMatrix();
+    // (pixelRatio 2: a sharper picture, for Export's preview)
+    if (opts.pixelRatio && opts.pixelRatio !== 1) R.renderer.setPixelRatio(opts.pixelRatio);
     R.renderer.render(R.scene, cam);
-    return R.canvas.toDataURL('image/jpeg', 0.82);
+    return R.canvas.toDataURL('image/jpeg', opts.pixelRatio && opts.pixelRatio !== 1 ? 0.88 : 0.82);
   } catch (err) {
     console.warn('thumbnail', err);
     return null;
   } finally {
+    if (opts.pixelRatio && opts.pixelRatio !== 1) R.renderer.setPixelRatio(1);
     R.scene.remove(group);
     for (const t of trash) t.dispose && t.dispose();
   }

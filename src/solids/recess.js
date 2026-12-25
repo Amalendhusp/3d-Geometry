@@ -294,7 +294,7 @@ W.recessTo = function (job, t) {
     out = { mesh: r.res.mesh, kind: r.res.kind, t: r.res.t, reason: r.reason, merged: r.res.merged, mergedKeys: r.res.mergedKeys };
   } else {
     const r = cutDrag(job.mesh, job.plan, t, 'cap', job.cache);
-    out = r.res ? { mesh: r.res.mesh, kind: 'cut', t: r.res.depth, reason: r.reason } : { mesh: job.mesh, kind: 'none', t: 0, reason: t > 0 ? r.reason : null, wantIn: !(t > 0) };
+    out = r.res ? { mesh: r.res.mesh, kind: 'cut', t: r.res.depth, reason: r.reason, meet: !!r.res.meet } : { mesh: job.mesh, kind: 'none', t: 0, reason: t > 0 ? r.reason : null, wantIn: !(t > 0) };
   }
   out.asked = t;
   job.res = out;
@@ -324,7 +324,7 @@ W.recessText = function (job) {
     }
   }
   if (r.kind === 'none') return r.wantIn ? `Push the ${job.kind === 'edge' ? 'edge' : 'corner'} in to cut it` : 'Drag further in';
-  return `${job.kind === 'edge' ? 'Bevel' : 'Corner cut'} ${mm(r.t)} mm deep`;
+  return `${job.kind === 'edge' ? 'Bevel' : 'Corner cut'} ${mm(r.t)} mm deep${r.meet ? ' · meets the next corner exactly' : ''}`;
 };
 
 // ------------------------------------------------------------ overlay
@@ -352,6 +352,9 @@ W.recessMaterials = function () {
     fill: keep(new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
     guide: keep(new THREE.MeshBasicMaterial({ color: GUIDE, depthTest: false, transparent: true, opacity: 0.9 })),
     dot: keep(new THREE.MeshBasicMaterial({ color: GUIDE, depthTest: false, transparent: true, opacity: 0.95 })),
+    meet: keep(new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.98 })),
+    met: keep(new THREE.MeshBasicMaterial({ color: 0x2fbf71, depthTest: false, transparent: true, opacity: 0.98 })),
+    rim: keep(new THREE.MeshBasicMaterial({ color: 0x1d1f2b, depthTest: false, transparent: true, opacity: 0.85 })),
   };
   return this.recessMat;
 };
@@ -431,6 +434,17 @@ W.recessOverlay = function (job, opts = {}) {
       for (const gr of ev.groups) dots.push([gr.reduce((a, i) => a.add(ev.P[i]), new THREE.Vector3()).divideScalar(gr.length), Math.max(L * 0.03, px * 3.5), M.dot]);
     }
   }
+  // where a cut meets the next corner (the tip of the cut beside it, or a
+  // corner): shown while dragging, green once the cut snaps there
+  const meet = job.kind !== 'face' && r && job.cache && job.cache.meet;
+  if (meet) {
+    const hit = r.kind === 'cut' && r.meet;
+    for (const e of meet.ends) {
+      const rad = hit ? Math.max(L * 0.03, px * 6) : Math.max(L * 0.022, px * 4.5);
+      dots.push([e.p, rad * 1.3, M.rim, 'meet-rim']);
+      dots.push([e.p, rad, hit ? M.met : M.meet, hit ? 'meet-reached' : 'meet-point']);
+    }
+  }
   const inst = (list, radius, mat) => {
     if (!list.length) return;
     const m = new THREE.InstancedMesh(rod, mat, list.length);
@@ -442,12 +456,13 @@ W.recessOverlay = function (job, opts = {}) {
   };
   inst(dashes, Math.max(L * 0.007, px * 1.3), M.guide);
   inst(lines, Math.max(L * 0.014, px * 1.8), M.line);
-  for (const [p, rad, mat] of dots) {
+  for (const [p, rad, mat, name] of dots) {
     const s = new THREE.Mesh(ball, mat);
     s.scale.setScalar(rad);
     s.position.copy(p);
-    s.renderOrder = 14;
+    s.renderOrder = name === 'meet-rim' ? 15 : name ? 16 : 14;
     s.userData.ui = true;
+    if (name) s.name = name;
     g.add(s);
   }
   if (fill && fill.length >= 3) {
@@ -517,6 +532,7 @@ W.recessCommit = function (job, before) {
   } else {
     msg = `Corner sliced off: a new face${capNo ? ` P${capNo}` : ''}, with equal setbacks along its edges.`;
   }
+  if (job.kind !== 'face' && r.meet) msg += ' It meets the next corner exactly: one shared corner, no short edge left between.';
   this.app.toast(`${msg}${stop} The net is made again from its ${nFaces} faces. Undo puts it back.`, 6000);
 };
 

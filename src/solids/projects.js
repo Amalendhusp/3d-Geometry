@@ -66,6 +66,15 @@ export const projects = {
     return entry;
   },
 
+  // A new name for a saved project (nothing else changes).
+  rename(id, name) {
+    const list = read();
+    const e = list.find((p) => p.id === id);
+    if (!e) return false;
+    e.name = name;
+    return write(list);
+  },
+
   // A new thumbnail for a saved project (nothing else changes).
   setThumb(id, thumb, thumbV) {
     const list = read();

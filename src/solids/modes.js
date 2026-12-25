@@ -2147,7 +2147,11 @@ W.showSnap = function (snap) {
 };
 
 // Release over a valid target: move and attach as one undoable step.
-W.commitSnap = function (job, snap, before, prefix = '') {
+// opts.checked: the pose was just checked with the preview's own test
+// (snapProblem), so the join is made as shown without a second, different
+// test. opts.quiet: when it cannot be made, say nothing; this.snapFail
+// holds why (and the face in the way), for the caller to show.
+W.commitSnap = function (job, snap, before, prefix = '', { checked = false, quiet = false } = {}) {
   const sh = this.shell;
   const ids = job.ids;
   if (snap.A) {
@@ -2170,11 +2174,13 @@ W.commitSnap = function (job, snap, before, prefix = '') {
       const low = this.lowestY(joinedNow);
       if (low < -this.edgeLen * 1e-6) { this.transformComponent(joinedNow, new THREE.Matrix4().makeTranslation(0, -low, 0)); mine = new Set(sh.panels.filter((p) => ids.has(p.id))); }
     }
-    const bad = this.overlapsWith(mine);
+    const bad = checked ? null : this.overlapsWith(mine);
     const together = mine.size && this.componentOf([...mine][0]).some((p) => targetIds.has(p.id));
     if (bad || !together) {
+      const why = bad ? `it would pass through face P${bad.no}` : `faces P${snap.A.no} and P${Bno} did not join up edge to edge`;
+      this.snapFail = { why, blockerId: bad ? bad.id : snap.B.id };
       this.restoreSnapshot(before);
-      this.app.toast(bad ? `Not attached: it would pass through face P${bad.no}. It stays where it was.` : 'Not attached: the faces did not join. It stays where it was.', 5000);
+      if (!quiet) this.app.toast(`Not attached: ${why}. It stays where it was.`, 5000);
       return false;
     }
     this.pushHistory(before);

@@ -327,9 +327,11 @@ W.hidePlacePreview = function () {
   return hide0.call(this);
 };
 
-// Hover (mouse) while adding: the same preview a press shows.
+// Hover (mouse) while adding: the same preview a press shows. (A solid is
+// not shown off the mat: a click there ends adding.)
 const preview0 = W.previewPlacement;
 W.previewPlacement = function (ptr, hit) {
+  if (this.placing && this.placing.kind === 'solid' && ptr && !(hit && hit.panel) && !this.onMatAt(ptr)) { this.hidePlacePreview(); return; }
   if (!this.placing || this.placing.kind !== 'shape') return preview0.call(this, ptr, hit);
   if (this.placeConfirm) return;            // keep the seam that waits for a yes
   // (a finger lifting leaves no hover: the red refusal stays for its moment)
@@ -499,12 +501,34 @@ function pointInPoly(pt, w) {
   return inside;
 }
 
-// A tap that no press took (the empty table, or a solid being added).
+// Is the pointer on the mat, as it is drawn now? While adding, the mat is
+// exactly the placement area. Its own rectangle is tested where the
+// pointer's ray meets it, so the camera's angle and zoom are taken as they
+// are; previews (the translucent shape or solid) play no part. Without the
+// mat (plain table, hidden table), the outlined placement area.
+W.onMatAt = function (ptr) {
+  if (!ptr || !ptr.ray) return false;
+  const mat = this.app.mat;
+  if (!mat || !mat.visible || !mat.parent || !mat.parent.visible) return this.inPlaceZone(this.surfaceAt(ptr));
+  mat.updateWorldMatrix(true, false);
+  const inv = mat.matrixWorld.clone().invert();
+  const o = ptr.ray.origin.clone().applyMatrix4(inv);
+  const d = ptr.ray.origin.clone().add(ptr.ray.direction).applyMatrix4(inv).sub(o);
+  // (the mat is a unit plane in its own x, y; its scale gives its size)
+  if (Math.abs(d.z) < 1e-12) return false;
+  const t = -o.z / d.z;
+  if (!(t > 0)) return false;
+  return Math.abs(o.x + d.x * t) <= 0.5 + 1e-6 && Math.abs(o.y + d.y * t) <= 0.5 + 1e-6;
+};
+
+// A tap that no press took (the empty table, or a solid being added). Off
+// the mat, and on no object, it ends adding: what was placed stays.
 W.placeTap = function (ptr) {
   const hit = ptr.pick();
   const plan = this.placing.kind === 'solid' ? this.planPlacement(ptr, hit) : this.shapePlanAt(ptr, hit);
-  if (this.placing.kind === 'solid' && plan && !plan.error && !(hit && hit.panel) && !this.inPlaceZone(this.surfaceAt(ptr))) {
-    this.setPlaceMsg('Outside the placement area (the outlined part of the table)', 'miss');
+  const onObject = !!(hit && hit.panel) || !!(plan && !plan.miss && plan.target);
+  if (!onObject && !this.onMatAt(ptr)) {
+    this.cancelPlacing(' (tapped outside the mat)');
     return false;
   }
   return this.placeFromPlan(plan);

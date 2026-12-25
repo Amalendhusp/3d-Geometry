@@ -369,14 +369,15 @@ W.tlTap = function (b) {
     const k = this.roundKind?.(), next = !this.roundOn?.();
     const NAMES = {
       edit: next ? 'Edit with folds' : 'Earlier Edit',
-      fold: next ? 'Tortoise on: fold toward 3D' : 'Tortoise off: unfold toward flat',
+      fold: next ? 'Fold: toward 3D' : 'Unfold: toward flat',
       delete: next ? 'Delete one face' : 'Normal deletion',
-      move: next ? 'Swirl on: turn and lift' : 'Swirl off: slide',
+      move: next ? 'Turn and lift' : 'Slide',
       recess: next ? 'Guides on: midpoints' : 'Guides off',
       layouts: 'Next layout',
     };
     if (k && NAMES[k]) label = NAMES[k];
-    if (k === 'fold') icon = next ? 't-tortoise' : 't-tortoise-flat';
+    if (k === 'fold') icon = next ? 't-foldup' : 't-unfold';
+    if (k === 'move') icon = next ? 't-rotlift' : 't-slidemode';
   } else if (b.id === 'wsInk') {
     // (a drag on it sets the size or opacity: no tap)
     if (performance.now() - ((this.app.ui2 && this.app.ui2.inkDragEnd) || -1e9) < 450) return;

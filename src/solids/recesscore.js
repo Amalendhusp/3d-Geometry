@@ -744,11 +744,38 @@ export function cutMarks(mesh, plan) {
   return out;
 }
 
-// Cut as deep toward `depth` as stays valid.
+// Where the cut first reaches the far end of an edge it runs along: the tip
+// of a cut beside it (two corner cuts on a shared edge), or a corner. There
+// the two meet at one shared corner, with no edge left between them. Just
+// short of it the edge left would be shorter than 5 mm, and past it the cut
+// would take that corner too, so a drag would stop 5 mm short; within
+// `gap` of it (the length of edge still left between the tips) the drag
+// snaps there instead, if the solid is valid there.
+// -> { d, ends: [{ v, w, p, len }], zone, res } or null
+export function cutMeet(mesh, plan, capKey = 'cap', gap = SNAP) {
+  const marks = cutMarks(mesh, plan);
+  if (!marks.length) return null;
+  const d = Math.min(...marks.map((mk) => mk.dEnd));
+  if (!(d > 1e-6) || !Number.isFinite(d)) return null;
+  const r = cutAt(mesh, plan, d, capKey);
+  if (r.error || validate(r.mesh, { changed: r.changed, start: mesh })) return null;
+  const ends = marks.filter((mk) => mk.dEnd - d <= 1e-9).map((mk) => ({ v: mk.v, w: mk.w, p: mk.end.clone(), len: mesh.pts[mk.v].distanceTo(mk.end) }));
+  // the gap between the tips shrinks in proportion to the depth (len at 0,
+  // none at d); snap once it is within `gap`, and always within 5 mm (a
+  // third of the edge at most, so the midpoint mark stays reachable)
+  const len = Math.min(...ends.map((e) => e.len));
+  const g = Math.max(MIN_EDGE * 1.05, Math.min(gap, len / 3));
+  return { d, ends, zone: d * Math.min(1, g / len), res: { mesh: r.mesh, depth: d, changed: r.changed, meet: true } };
+}
+
+// Cut as deep toward `depth` as stays valid; near where it meets the end of
+// an edge it runs along, there exactly (cutMeet).
 export function cutDrag(mesh, plan, depth, capKey = 'cap', cache = {}) {
   if (!('dmin' in cache)) cache.dmin = cutMinDepth(mesh, plan);
-  const dmin = cache.dmin;
-  if (!(depth >= dmin * 0.5)) return { res: null, reason: { code: 'shallow' }, dmin };
+  if (!('meet' in cache)) cache.meet = cutMeet(mesh, plan, capKey);
+  const dmin = cache.dmin, meet = cache.meet;
+  if (!(depth >= dmin * 0.5)) return { res: null, reason: { code: 'shallow' }, dmin, meet };
+  if (meet && depth > meet.d - meet.zone) return { res: { ...meet.res }, reason: null, dmin, meet };
   const d = Math.max(depth, dmin);
   const attempt = (x) => {
     const r = cutAt(mesh, plan, x, capKey);
@@ -757,14 +784,14 @@ export function cutDrag(mesh, plan, depth, capKey = 'cap', cache = {}) {
     return why ? { ok: false, why } : { ok: true, res: { mesh: r.mesh, depth: x, changed: r.changed } };
   };
   const full = attempt(d);
-  if (full.ok) return { res: full.res, reason: null, dmin };
+  if (full.ok) return { res: full.res, reason: null, dmin, meet };
   const first = attempt(dmin);
-  if (!first.ok) return { res: null, reason: first.why, dmin };
+  if (!first.ok) return { res: null, reason: first.why, dmin, meet };
   let lo = dmin, hi = d, best = first.res, why = full.why;
   for (let it = 0; it < 18; it++) {
     const mid = (lo + hi) / 2;
     const a = attempt(mid);
     if (a.ok) { lo = mid; best = a.res; } else { hi = mid; why = a.why; }
   }
-  return { res: best, reason: why, dmin };
+  return { res: best, reason: why, dmin, meet };
 }

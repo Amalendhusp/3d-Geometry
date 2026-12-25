@@ -33,7 +33,7 @@ export const PRESETS = [
       for (const [x, z] of [[0, -E], [0, 0], [0, E], [0, 2 * E], [-E, 0], [E, 0]]) ws.comp.addPiece(4, square(x - E / 2, z - E));
     },
     tool: 'fold',
-    say: 'A cube net: tap an arm to fold it; tap the middle square, then near the lit hinge you want. Fold is on with the tortoise at the left on (shell raised: toward 3D). Turn the tortoise off (shell flat) and tap a folded panel to lay it flat. A drag still swings a panel to any angle.',
+    say: 'A cube net: tap an arm to fold it; tap the middle square, then near the lit hinge you want. The round control at the left is set to Fold (toward 3D). Tap it for Unfold and tap a folded panel to lay it flat. A drag still swings a panel to any angle.',
   },
   {
     key: 'move', name: 'Slide, turn and lift (one object)',

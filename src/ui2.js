@@ -4,6 +4,7 @@ import { TEMPLATES } from './solids/polyhedra.js';
 import { checkImport } from './solids/importcheck.js';
 import { PRESETS } from './solids/presets.js';
 import { themeSwatch } from './themes.js';
+import { HelpLabels } from './helplabels.js';
 
 // The workspace interface: menu (top left), net tools (top), Web / AR / VR
 // (top right), the Shapes and 3D Objects pickers with From Gallery and
@@ -161,6 +162,10 @@ export class WorkspaceUI {
     });
     const item = (sel, fn) => on(sel, () => { setMenu(false); fn(); });
     const sui = app.solidsUI;
+    // The project's name, beside the menu: a tap renames it (Rename in the
+    // menu too, where the name is hidden on a phone).
+    on('#wsName', () => { setMenu(false); sui.openRename(); });
+    item('#wsRename', () => sui.openRename());
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
     // (test scenes, each in a new workspace: kept out of the menu; the test
@@ -246,6 +251,8 @@ export class WorkspaceUI {
     this.initInk();
     this.initJoy();
     this.initMode();
+    // Help (?): each control's name inside it (helplabels.js)
+    this.help = new HelpLabels(this);
     on('#wsUndo', () => app.actions.undo());
     on('#wsRedo', () => app.actions.redo());
     // Preview: the ghost at the top right. A view toggle only: Edit, Fold or
@@ -448,7 +455,7 @@ export class WorkspaceUI {
       if (!held.lift) {
         if (Math.abs(dy) < 8) return;
         if (ws.roundKind?.() !== 'move') { held.moved = true; return; }
-        if (!ws.roundOn?.()) { held.moved = true; if (!held.said) { held.said = true; this.note('Turn the swirl on (tap it) to raise or lower the object by dragging it.', true); } return; }
+        if (!ws.roundOn?.()) { held.moved = true; if (!held.said) { held.said = true; this.note('Tap the round control (it shows a turning arrow) to raise or lower the object by dragging it.', true); } return; }
         if (!ws.joyStart?.()) { held.moved = true; return; }
         held.lift = true;
         box.classList.add('lifting');
@@ -489,17 +496,20 @@ export class WorkspaceUI {
     box.hidden = !k;
     if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
     const on = !!ws.roundOn?.();
-    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 's-pent', move: 't-swirl', recess: 't-guides', layouts: 'a-alt' };
+    // (Move: a turning arrow with ↕ while a drag on it lifts; four arrows to slide)
+    const ICON = { edit: 't-leaf', fold: on ? 't-foldup' : 't-unfold', delete: 't-delface', move: on ? 't-rotlift' : 't-slidemode', recess: 't-guides', layouts: 'a-alt' };
     const NAME = {
       edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
-      fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
+      fold: on ? 'Fold: a tap folds a panel up toward 3D. Tap for Unfold' : 'Unfold: a tap opens a panel toward flat. Tap for Fold',
       delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
-      move: on ? 'Swirl on (as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Swirl off: drag the object to slide it along the table. Tap to turn and lift it again',
+      move: on ? 'Turn and lift (on, as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Slide (off): drag the object to slide it along the table. Tap to turn and lift it again',
       recess: on ? 'Guides on: dashed lines show the edges a drag slides along; a cut snaps to marks at their midpoints and ends. Tap to turn the guides off' : 'Guides off. Tap to show the edges a drag slides along (dashed), with marks a cut snaps to',
       layouts: 'Next layout of the selected net',
     };
     const use = box.querySelector('use');
     if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
+    // (Fold's two panels are wide and low: drawn larger)
+    box.classList.toggle('k-fold', k === 'fold');
     const n = k === 'layouts' ? ws.layoutLabel() : '';
     const nEl = box.querySelector('.ws-mode-n');
     if (nEl.dataset.n !== n) {
@@ -515,7 +525,7 @@ export class WorkspaceUI {
     box.classList.toggle('swirl', k === 'move');
     if (box.getAttribute('aria-pressed') !== String(on)) box.setAttribute('aria-pressed', String(on));
     const label = k === 'layouts' ? `${n ? `Layout ${n.replace('/', ' of ')}` : 'Layouts'}: tap for the next valid layout of the selected net` : NAME[k];
-    if (box.title !== label) { box.title = label; $('#wsModeName').textContent = label; }
+    if ($('#wsModeName').textContent !== label) $('#wsModeName').textContent = label;
   }
 
   // The choices while adding, beside the picker that is on.
@@ -941,9 +951,15 @@ export class WorkspaceUI {
     // Name and unsaved state
     const info = ws.projectInfo();
     const dirty = info.dirty && !!ws.changes;
-    $('#wsName').innerHTML = '';
-    $('#wsName').append(document.createTextNode(info.name));
-    if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; $('#wsName').append(s); }
+    {
+      const nm = $('#wsName'), key = `${info.name}|${dirty}`;
+      if (nm.dataset.k !== key) {
+        nm.dataset.k = key;
+        nm.replaceChildren(document.createTextNode(info.name));
+        if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; nm.append(s); }
+        nm.setAttribute('aria-label', `Rename project: ${info.name}${dirty ? ' (unsaved)' : ''}`);
+      }
+    }
     $$('#wsSceneryPanel [data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
     $$('#wsSceneryPanel [data-env]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.env === (app.environments ? app.environments.current : 'studio'))));
     $$('#wsSceneryPanel [data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === app.themeKey)));
@@ -1012,7 +1028,9 @@ export class WorkspaceUI {
       pb.setAttribute('aria-label', `Preview (${tag === '2D·3D' ? '2D and 3D' : tag})${on ? ', on' : ''}`);
     }
     const recessOk = !!ws.recessEligible?.();
-    const sig = `one|${ws.state.mtool}|${recessOk}`;
+    // (Cut & Join: a solid seam once the green copy is ready to join)
+    const joinReady = ws.state.mtool === 'cut' && !!ws.joinReady?.();
+    const sig = `one|${ws.state.mtool}|${recessOk}|${joinReady}`;
     const boxes = [$('#wsTools'), $('#wsTools2')];
     if (boxes[0].dataset.sig !== sig) {
       boxes[0].dataset.sig = sig;
@@ -1028,7 +1046,7 @@ export class WorkspaceUI {
           if (t.later) b.classList.add('later');
           // Recess needs a closed solid; without one it says so in Info.
           if (t.key === 'recess' && !recessOk) b.setAttribute('aria-disabled', 'true');
-          b.innerHTML = `<svg class="i"><use href="#${TOOL_ICON[t.key]}"/></svg><span class="sr">${t.name}</span>`;
+          b.innerHTML = `<svg class="i"><use href="#${t.key === 'cut' && joinReady ? 't-join-ready' : TOOL_ICON[t.key]}"/></svg><span class="sr">${t.name}</span>`;
           b.addEventListener('click', () => ws.setModeTool(t.key));
           box.appendChild(b);
         }
@@ -1040,6 +1058,8 @@ export class WorkspaceUI {
     const badge = $('#wsErrCount');
     badge.textContent = String(errs.length);
     badge.classList.toggle('bad', errs.length > 0);
+    // (nothing wrong: the warning goes, Info keeps its place)
+    { const eb = $('#wsErrBtn'), none = errs.length === 0 && this.drop !== 'errors'; if (eb.hidden !== none) eb.hidden = none; }
     $('#wsInfoBtn').setAttribute('aria-expanded', String(this.drop === 'info'));
     $('#wsErrBtn').setAttribute('aria-expanded', String(this.drop === 'errors'));
     // (Info and Error open beside their corner, upwards)
