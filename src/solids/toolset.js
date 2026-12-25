@@ -47,7 +47,7 @@ const useKey = (p, i) => `${p.id}#${i}`;
   if (rot) { rot.group = 0; rot.hidden = true; rot.name = 'Move'; }
   const set = (k, tip) => { const t = by(k); if (t) t.tip = tip; };
   set('modify', 'Drag a corner or an edge. The leaf at the left switches the style: off is Earlier Edit (corners and edges of flat panels; a tap on an edge switches hinge and cut), on is Edit with folds (grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again)');
-  set('fold', 'Tap a panel to fold it toward 3D (Fold in the round control at the left) or unfold it toward flat (Unfold). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
+  set('fold', 'Tap a folded panel to open it toward flat (the round control at the left starts on Unfold); tap the round control for Fold, and a tap folds a panel toward 3D. Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
   set('remove', 'Tap what to delete: it turns green; tap it again to delete it. With the pentagon at the left on, a tap selects one face of a 3D model and the second tap takes it away, leaving an opening');
   set('rotate', 'the round control at the left is on (a turning arrow): drag an object to turn it in any direction, and drag the round control up or down to raise or lower it. Tap it to slide the object along the table instead');
   set('move', 'the round control at the left is off (four arrows): drag an object to slide it along the table; near a matching free edge of another piece it snaps on and joins. Tap it to turn and lift it again');
@@ -101,7 +101,10 @@ W.setModeTool = function (key) {
   else if (key === 'move' && this.state.mtool !== 'move' && !this.swirling) key = 'rotate';
   const was = this.state.mtool;
   if (key !== 'modify' || was !== 'modify') this.editStyle = 'earlier';
-  this.foldOn = true;
+  // Fold starts off (Unfold) each time it is chosen: the first tap on a
+  // folded panel opens it toward flat; turning the round control on folds
+  // toward 3D.
+  this.foldOn = false;
   this.delFace = false;
   this.delClear?.(false);
   this.layoutCycle = false;
