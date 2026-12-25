@@ -329,7 +329,6 @@
   /* Export: a frosted panel, a little darker than the toolbars, with three tiles. */
   /* (the dialogs opened from ☰ share this glass: the same tint, blur, border and corners) */
   #exportDialog, .overlay.xglass-ov { background: rgba(24, 28, 56, 0.24); }
-  .sheet.export { width: min(460px, 100%); padding: 16px; }
   .sheet:is(.export, .xglass) {
     color: var(--washi);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.01)), rgba(16, 19, 42, 0.64);
@@ -341,129 +340,114 @@
   .sheet:is(.export, .xglass) :is(.note, p, .gnote, .field) { color: rgba(246, 243, 234, 0.78); }
   .sheet.xglass :is(.field input, .presets button, .actions button:not(.primary), .ghead button) { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
   @media (hover: hover) { .sheet.xglass :is(.presets button, .actions button:not(.primary), .ghead button):hover { background: rgba(255, 255, 255, 0.16); } }
-  /* Export: three cards (one chosen), its formats and sizes below, and a
-     footer that stays in view: Cancel, the file name and the one action. */
-  .sheet.export { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-  .ex-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 16px 4px; }
-  .ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 12px; }
-  .ex-card {
-    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    min-width: 0; min-height: 84px; padding: 12px 4px 10px; margin: 0; border-radius: 14px; text-align: center;
-    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: rgba(246, 243, 234, 0.82);
+  /* Export: one compact glass dialog. Three slim tabs; the chosen output's
+     preview right under them; its settings below; Cancel and the one
+     saffron action in a footer that stays in view. */
+  .sheet.export { display: flex; flex-direction: column; overflow: hidden; padding: 0; width: min(480px, 100%); }
+  .ex-tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+  .ex-tab {
+    display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 40px; padding: 0 6px; margin: 0;
+    border: 0; border-radius: 10px 10px 0 0; background: transparent; color: rgba(246, 243, 234, 0.72); font-size: 13px; font-weight: 700;
+    box-shadow: inset 0 -2px 0 transparent;
   }
-  .ex-card svg.i { width: 28px; height: 28px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45)); }
-  .ex-card b { font-size: 12.5px; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
-  .ex-card[aria-checked="true"] { color: var(--washi); background: rgba(255, 255, 255, 0.12); border-color: rgba(246, 243, 234, 0.78); box-shadow: inset 0 0 0 1px rgba(246, 243, 234, 0.32); }
-  @media (hover: hover) { .ex-card:not([aria-checked="true"]):hover { background: rgba(255, 255, 255, 0.09); } }
+  .ex-tab svg.i { flex: none; width: 18px; height: 18px; }
+  .ex-tab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ex-tab[aria-selected="true"] { color: var(--washi); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 -2px 0 var(--saffron); }
+  @media (hover: hover) { .ex-tab:not([aria-selected="true"]):hover { background: rgba(255, 255, 255, 0.06); } }
+  .ex-tab[aria-disabled="true"] { opacity: 0.5; }
   #exportDialog :is(button, input, select):focus-visible { outline-color: var(--washi); }
   .sheet.export:focus { outline: none; }
-  .ex-tick { display: none; }
-  .ex-card svg.ex-tick { position: absolute; top: 6px; right: 6px; width: 16px; height: 16px; stroke-width: 2.6; filter: none; }
-  [aria-checked="true"] > svg.ex-tick { display: block; }
-  .ex-opts[hidden] { display: none; }
-  .ex-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 6px; }
-  .ex-list:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-  .ex-list button {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 40px; padding: 0 10px 0 12px; margin: 0;
-    border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: rgba(246, 243, 234, 0.85);
-    font-size: 13px; font-weight: 600; text-align: left;
-  }
-  .ex-list button span { min-width: 0; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
-  .ex-list button svg.ex-tick { width: 16px; height: 16px; stroke-width: 2.6; }
-  .ex-list button[aria-checked="true"] { color: var(--washi); background: rgba(255, 255, 255, 0.11); border-color: rgba(246, 243, 234, 0.78); }
-  @media (hover: hover) { .ex-list button:not([aria-checked="true"]):hover { background: rgba(255, 255, 255, 0.09); } }
-  .sheet p.ex-desc { margin: 2px 2px 10px; font-size: 13px; color: var(--washi); }
-  .ex-res { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; }
-  .ex-res[hidden] { display: none; }
-  .ex-res > span { padding: 0 4px 0 2px; font-size: 12px; color: rgba(246, 243, 234, 0.78); }
-  .ex-res button { min-width: 56px; min-height: 36px; padding: 0 12px; margin: 0; border-radius: 9px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: rgba(246, 243, 234, 0.85); font-size: 13px; font-weight: 700; }
-  .ex-res button[aria-checked="true"] { color: var(--washi); background: rgba(255, 255, 255, 0.11); border-color: rgba(246, 243, 234, 0.78); }
-  /* the footer: Cancel at the left, the file name over the action at the right */
-  .ex-foot {
-    flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: ". file file" "cancel detail go";
-    align-items: center; gap: 2px 10px; padding: 8px 16px max(14px, env(safe-area-inset-bottom, 0px));
-    border-top: 1px solid rgba(255, 255, 255, 0.14); background: rgba(16, 19, 42, 0.42);
-  }
-  .ex-meta { display: contents; }
-  .ex-file { grid-area: file; justify-self: end; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: rgba(246, 243, 234, 0.78); font-variant-numeric: tabular-nums; }
-  .ex-detail { grid-area: detail; justify-self: end; min-width: 0; text-align: right; font-size: 12px; line-height: 1.25; color: var(--washi); font-variant-numeric: tabular-nums; }
-  .ex-detail:empty { display: none; }
-  #exportClose { grid-area: cancel; min-height: 44px; padding: 0 14px; }
-  #exGo { grid-area: go; min-height: 44px; padding: 0 16px; font-size: 14px; white-space: nowrap; }
-  #exGo[aria-disabled="true"] { opacity: 0.55; }
-  #exGo[aria-busy="true"] { opacity: 0.8; }
-  @media (max-width: 430px) {
-    .ex-body { padding: 14px 12px 4px; }
-    .ex-grid { gap: 6px; }
-    .ex-card { min-height: 78px; padding: 10px 3px 8px; }
-    .ex-card b { font-size: 12px; }
-    .ex-list button { padding: 0 8px 0 10px; font-size: 12.5px; }
-    /* the file name and the detail share the line over the action */
-    .ex-foot { grid-template-areas: "meta meta meta" "cancel . go"; padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px)); }
-    .ex-meta { grid-area: meta; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 6px; min-width: 0; }
-    .ex-file, .ex-detail { grid-area: auto; }
-    .ex-detail:not(:empty)::before { content: "·"; margin-right: 6px; color: rgba(246, 243, 234, 0.6); }
-    #exportClose { padding: 0 12px; }
-    #exGo { padding: 0 14px; }
-  }
-  @media (max-width: 360px) {
-    .ex-card b { font-size: 11px; padding: 0 2px; }
-    .ex-list button { padding: 4px 6px 4px 9px; font-size: 12px; }
-  }
-  /* Paper Pattern: the A4 preview, its pages, the size and the page budget. */
-  .ex-pp, .ex-replay { margin: -4px 0 12px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
-  .ex-pp h3, .ex-replay h3 { margin: 0 0 8px; font-size: 13px; color: var(--washi); }
-  .pp-stage { display: flex; align-items: center; gap: 6px; }
-  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(46vh, 380px); }
+  .ex-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 2px; }
+  /* the preview: as large as the dialog allows, the footer always reachable */
+  .ex-view { margin: 0 0 10px; }
+  .ex-view > [hidden] { display: none !important; }
+  .ex-shot { margin: 0; position: relative; display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #e4e0d6; overflow: hidden; }
+  .ex-shot img { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+  .ex-shot-cap { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--washi); background: rgba(16, 19, 42, 0.62); }
+  .ex-svgview { display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #fff; padding: 8px; box-sizing: border-box; }
+  .ex-svgview svg { display: block; width: 100%; height: 100%; }
+  .ex-svgview p { margin: 0; font-size: 12.5px; color: #333; text-align: center; }
+  .pp-stage { display: flex; align-items: center; gap: 4px; }
+  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(42vh, 340px); }
   .pp-page svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; background: #fff; border-radius: 3px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
   .pp-page.land svg { width: 100%; height: auto; }
   .pp-page p { margin: 0; font-size: 12.5px; text-align: center; }
-  .pp-nav { flex: none; width: 36px; min-height: 44px; padding: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16); color: var(--washi); display: grid; place-items: center; }
-  .pp-nav:disabled { opacity: 0.35; }
-  .sheet p.pp-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 8px 0 6px; font-size: 12.5px; color: var(--washi); font-variant-numeric: tabular-nums; }
-  .pp-thumbs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin: 0 0 6px; scrollbar-width: thin; }
-  .pp-thumbs button { flex: none; width: 44px; height: 62px; padding: 2px; margin: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); display: grid; place-items: center; position: relative; }
-  .pp-thumbs button.land { width: 62px; }
-  .pp-thumbs button[aria-current="true"] { border-color: var(--washi); box-shadow: 0 0 0 1px var(--washi); }
+  .pp-nav { flex: none; width: 32px; min-height: 44px; padding: 0; border-radius: 9px; background: rgba(255, 255, 255, 0.08); border: 0; color: var(--washi); display: grid; place-items: center; }
+  .pp-nav:disabled { opacity: 0.3; }
+  .pp-meta { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; min-width: 0; }
+  .pp-meta b { flex: none; font-size: 12.5px; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .pp-thumbs { flex: 1; min-width: 0; display: flex; gap: 5px; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+  .pp-thumbs:empty { display: none; }
+  .pp-thumbs button { flex: none; width: 30px; height: 42px; padding: 1px; margin: 0; border-radius: 4px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.18); display: grid; place-items: center; position: relative; }
+  .pp-thumbs button.land { width: 42px; height: 30px; }
+  .pp-thumbs button[aria-current="true"] { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
   .pp-thumbs svg { display: block; width: 100%; height: 100%; background: #fff; border-radius: 2px; }
-  .pp-thumbs i { position: absolute; right: 2px; bottom: 2px; font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, 0.85); border-radius: 4px; padding: 0 3px; }
-  .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-  .sheet .pp-ctl label { display: block; flex: none; width: 98px; font-size: 12px; letter-spacing: 0; color: rgba(246, 243, 234, 0.85); }
-  .pp-ctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--washi); height: 32px; }
-  .pp-ctl output { flex: none; min-width: 3.6em; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--washi); font-variant-numeric: tabular-nums; }
-  .sheet .pp-ctl select { width: auto; min-height: 36px; padding: 0 10px; font-size: 14px; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
-  .pp-unit { font-size: 12px; color: rgba(246, 243, 234, 0.75); }
-  .pp-choice .check { border-left: 3px solid var(--saffron); }
-  .pp-choice .actions.start { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-  .pp-choice button { min-height: 40px; padding: 6px 10px; font-size: 12.5px; line-height: 1.2; }
-  /* Making Replay: the finished video, played, paused and scrubbed here. */
-  .ex-replay video { display: block; width: auto; max-width: 100%; max-height: 42vh; margin: 0 auto 8px; border-radius: 10px; background: #0d1024; border: 1px solid var(--line); }
-  .rp-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
-  .rp-play { flex: none; width: 44px; min-height: 40px; padding: 0; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--washi); border: 1px solid rgba(246, 243, 234, 0.6); }
-  .rp-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--washi); height: 32px; }
+  .pp-thumbs i { display: none; }
+  .ex-replay video { display: block; width: 100%; height: min(36vh, 280px); object-fit: contain; margin: 0 0 6px; border-radius: 10px; background: #0d1024; }
+  .rp-bar { display: flex; align-items: center; gap: 8px; }
+  .rp-play { flex: none; width: 40px; min-height: 36px; padding: 0; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--washi); border: 0; }
+  .rp-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 28px; }
   .rp-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--washi); }
-  .ex-issue.note-only .check { border-left-color: var(--saffron); }
-  .ex-issue .actions.start { flex-wrap: wrap; gap: 6px; }
-  .ex-web { margin: 0 0 10px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
-  .ex-web a { color: var(--saffron); font-weight: 700; word-break: break-all; }
-  /* Timelapse: the frame being made, a bar and Stop. */
-  .tl-progress { margin: 2px 0 10px; }
-  .tl-progress canvas { display: block; margin: 0 auto 8px; max-width: 100%; max-height: 34vh; width: auto; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #0d1024; }
+  .tl-progress canvas { display: block; margin: 0 auto 6px; width: 100%; height: min(36vh, 280px); object-fit: contain; border-radius: 10px; background: #0d1024; }
   .tl-bar { display: flex; align-items: center; gap: 8px; }
-  .tl-track { flex: 1; height: 6px; border-radius: 3px; background: var(--ink-2); overflow: hidden; }
-  .tl-track i { display: block; height: 100%; width: 0; background: var(--washi); border-radius: 3px; transition: width 0.15s linear; }
+  .tl-track { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+  .tl-track i { display: block; height: 100%; width: 0; background: var(--saffron); border-radius: 3px; transition: width 0.15s linear; }
   #tlPct { min-width: 3.2em; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  #tlStop { min-height: 36px; padding: 4px 12px; }
+  #tlStop { min-height: 34px; padding: 2px 12px; }
+  /* the settings: slim segmented choices, one line of description */
+  .ex-opts[hidden] { display: none; }
+  .ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ex-seg { display: inline-flex; min-width: 0; padding: 2px; gap: 2px; border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
+  .ex-seg[hidden] { display: none; }
+  .ex-seg button { min-width: 0; min-height: 34px; padding: 0 11px; margin: 0; border: 0; border-radius: 8px; background: transparent; color: rgba(246, 243, 234, 0.8); font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .ex-seg button[aria-checked="true"] { background: rgba(246, 243, 234, 0.92); color: var(--ink); }
+  @media (hover: hover) { .ex-seg button:not([aria-checked="true"]):hover { background: rgba(255, 255, 255, 0.1); } }
+  .ex-seg button[aria-disabled="true"] { opacity: 0.6; }
+  .ex-res { margin-left: auto; }
+  .sheet p.ex-desc { margin: 6px 2px 8px; font-size: 12.5px; color: rgba(246, 243, 234, 0.75); }
+  .ex-row .ex-desc { margin: 0 2px; }
+  .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
+  .pp-ctl[hidden] { display: none; }
+  .sheet .pp-ctl label { display: block; flex: none; font-size: 12.5px; letter-spacing: 0; color: rgba(246, 243, 234, 0.85); }
+  .pp-ctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 32px; }
+  .pp-ctl output { flex: none; min-width: 3.4em; text-align: right; font-size: 13px; font-weight: 700; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .pp-choice .check { border-left: 3px solid var(--saffron); }
+  .pp-choice .actions.start { flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .pp-choice button { min-height: 38px; padding: 6px 10px; font-size: 12.5px; line-height: 1.2; }
+  .ex-issue.note-only .check { border-left-color: var(--saffron); }
+  .ex-issue .actions.start { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .ex-web { margin: 0 0 8px; font-size: 12.5px; color: var(--washi); background: rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 8px 10px; }
+  .ex-web a { color: var(--saffron); font-weight: 700; word-break: break-all; }
   .sheet p.ex-msg:empty { display: none; }
-  .sheet p.ex-msg { color: var(--washi); }
+  .sheet p.ex-msg { margin: 0 2px 8px; color: var(--washi); font-size: 12.5px; }
   .sheet p.ex-msg.bad { color: #ffb4a8; }
   .ex-issue .check { border-left: 3px solid #ff9f6e; }
-  .ex-sizes { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
-  .ex-sizes p { flex: 1 0 100%; margin: 0 0 2px; font-size: 12.5px; opacity: 0.85; }
-  .ex-sizes button { flex: 1 1 calc(50% - 6px); min-height: 40px; padding: 6px 8px; border-radius: 10px; background: var(--ink-2); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.2; }
-  .ex-sizes button[aria-checked="true"] { background: var(--saffron); color: var(--ink); border-color: var(--saffron); }
-  .ex-sizes button:disabled { opacity: 0.45; }
-  .sheet p.check { margin: 0 0 8px; font-size: 12.5px; color: var(--washi); background: var(--ink-2); border-radius: 10px; padding: 8px 10px; }
+  .sheet p.check { margin: 0 0 6px; font-size: 12.5px; color: var(--washi); background: rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 7px 10px; }
+  /* the footer: Cancel at the left, the file name, the one action at the right */
+  .ex-foot {
+    flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid rgba(255, 255, 255, 0.14); background: rgba(16, 19, 42, 0.42);
+  }
+  .ex-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+  .ex-file { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: rgba(246, 243, 234, 0.72); }
+  .ex-detail { max-width: 100%; text-align: right; font-size: 12px; line-height: 1.25; color: var(--washi); font-variant-numeric: tabular-nums; }
+  .ex-detail:empty { display: none; }
+  #exportClose { flex: none; min-height: 44px; padding: 0 14px; }
+  #exGo { flex: none; min-height: 44px; padding: 0 16px; font-size: 14px; white-space: nowrap; }
+  #exGo[aria-disabled="true"] { opacity: 0.55; }
+  #exGo[aria-busy="true"] { opacity: 0.8; }
+  @media (max-width: 430px) {
+    .ex-tab { gap: 4px; font-size: 12px; padding: 0 3px; }
+    .ex-tab svg.i { width: 16px; height: 16px; }
+    .ex-body { padding: 8px 10px 2px; }
+    .ex-seg button { padding: 0 9px; font-size: 12.5px; }
+    #exportClose { padding: 0 12px; }
+    #exGo { padding: 0 13px; }
+  }
+  @media (max-width: 360px) {
+    .ex-tab svg.i { display: none; }
+    .ex-seg button { padding: 0 7px; }
+  }
 
   @media (max-width: 640px) {
     .navbar { right: 6px; padding: 4px; transform: translateY(-75%); }
@@ -1778,24 +1762,57 @@
 
 <div class="overlay" id="exportDialog" hidden>
   <div class="sheet export" role="dialog" aria-labelledby="exportTitle" tabindex="-1">
-    <div class="ex-body" id="exBody">
-    <h2 id="exportTitle">Export</h2>
-    <div class="ex-grid" role="radiogroup" aria-label="What to export">
-      <button type="button" class="ex-card" role="radio" data-ex="model" aria-checked="true"><svg class="i" aria-hidden="true"><use href="#i-solid"/></svg><b>3D Model</b><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button>
-      <button type="button" class="ex-card" role="radio" data-ex="net" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><b>Paper Pattern</b><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button>
-      <button type="button" class="ex-card" role="radio" data-ex="video" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-video"/></svg><b>Making Replay</b><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button>
+    <h2 id="exportTitle" class="sr">Export</h2>
+    <div class="ex-tabs" role="tablist" aria-label="What to export">
+      <button type="button" class="ex-tab" role="tab" id="exTab-model" data-ex="model" aria-selected="true" aria-controls="exBody"><svg class="i" aria-hidden="true"><use href="#i-solid"/></svg><span>3D Model</span></button>
+      <button type="button" class="ex-tab" role="tab" id="exTab-net" data-ex="net" aria-selected="false" aria-controls="exBody" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-net"/></svg><span>Paper Pattern</span></button>
+      <button type="button" class="ex-tab" role="tab" id="exTab-video" data-ex="video" aria-selected="false" aria-controls="exBody" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-video"/></svg><span>Making Replay</span></button>
     </div>
+    <div class="ex-body" id="exBody" role="tabpanel" aria-labelledby="exTab-model">
+    <div class="ex-view" id="exView">
+      <figure class="ex-shot" id="exShot" hidden><img id="exShotImg" alt=""><figcaption class="ex-shot-cap" id="exShotCap" hidden></figcaption></figure>
+      <section class="ex-pp" id="ppPanel" hidden aria-label="A4 sheet">
+        <div class="pp-stage">
+          <button type="button" class="pp-nav" id="ppPrev" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
+          <div class="pp-page" id="ppPage" role="img" aria-label="Page 1"></div>
+          <button type="button" class="pp-nav" id="ppNext" aria-label="Next page"><svg class="i" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div class="pp-meta"><b id="ppPageNo" aria-live="polite">Page 1 of 1</b><div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div></div>
+      </section>
+      <div class="ex-svgview" id="exSvgView" hidden role="img" aria-label="The flat pattern"></div>
+      <section class="ex-replay" id="rpPanel" hidden aria-label="Making Replay">
+        <video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video>
+        <div class="rp-bar">
+          <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
+          <input type="range" id="rpScrub" min="0" max="1000" step="1" value="0" aria-label="Position in the replay">
+          <span class="rp-time" id="rpTime">0:00 / 0:00</span>
+        </div>
+      </section>
+      <div class="tl-progress" id="tlProgress" hidden>
+        <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
+        <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
+      </div>
+    </div>
+    <div class="ex-set">
     <section class="ex-opts" data-opts="model" aria-label="3D Model">
-      <div class="ex-list four" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:usdz" aria-checked="false" aria-describedby="exDesc-model"><span>USDZ</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button><button type="button" role="radio" data-fmt="model:uv" aria-checked="true" aria-describedby="exDesc-model"><span>Paint-ready OBJ</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button><button type="button" role="radio" data-fmt="model:obj" aria-checked="false" aria-describedby="exDesc-model"><span>Standard OBJ</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false" aria-describedby="exDesc-model"><span>GLB</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button></div>
+      <div class="ex-row">
+        <div class="ex-seg" role="radiogroup" aria-label="3D model format"><button type="button" role="radio" data-fmt="model:usdz" aria-checked="false" aria-describedby="exDesc-model">USDZ</button><button type="button" role="radio" data-fmt="model:uv" aria-checked="true" aria-describedby="exDesc-model">Paint OBJ</button><button type="button" role="radio" data-fmt="model:obj" aria-checked="false" aria-describedby="exDesc-model">OBJ</button><button type="button" role="radio" data-fmt="model:glb" aria-checked="false" aria-describedby="exDesc-model">GLB</button></div>
+        <div class="ex-seg ex-res" id="texRes" role="radiogroup" aria-label="Texture size"><button type="button" role="radio" data-res="2048" aria-checked="false" aria-label="2K texture">2K</button><button type="button" role="radio" data-res="4096" aria-checked="true" aria-label="4K texture">4K</button></div>
+      </div>
       <p class="ex-desc" id="exDesc-model">Paint in 3D apps</p>
-      <div class="ex-res" id="texRes" role="radiogroup" aria-label="Texture size"><span>Texture</span><button type="button" role="radio" data-res="2048" aria-checked="false" aria-label="2K texture">2K</button><button type="button" role="radio" data-res="4096" aria-checked="true" aria-label="4K texture">4K</button></div>
     </section>
     <section class="ex-opts" data-opts="net" aria-label="Paper Pattern" hidden>
-      <div class="ex-list" role="radiogroup" aria-label="Paper pattern format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true" aria-describedby="exDesc-net"><span>PDF</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false" aria-describedby="exDesc-net"><span>SVG</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button></div>
-      <p class="ex-desc" id="exDesc-net">Print, cut and fold</p>
+      <div class="ex-row">
+        <div class="ex-seg" role="radiogroup" aria-label="Paper pattern format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true" aria-describedby="exDesc-net">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false" aria-describedby="exDesc-net">SVG</button></div>
+        <p class="ex-desc" id="exDesc-net">Print, cut and fold</p>
+      </div>
+      <div class="pp-ctl" id="ppCtl"><label for="ppScale">Shortest edge</label><input type="range" id="ppScale" min="5" max="80" step="1" value="30"><output id="ppScaleOut" for="ppScale">30 mm</output></div>
+      <div class="pp-choice" id="ppChoice" hidden>
+        <p class="check" id="ppChoiceText" role="status"></p>
+        <div class="actions start"><button type="button" id="ppUseFit" hidden></button><button type="button" id="ppShowFace" hidden>Show the face</button></div>
+      </div>
     </section>
     <section class="ex-opts" data-opts="video" aria-label="Making Replay" hidden>
-      <div class="ex-list" role="radiogroup" aria-label="Making replay format"><button type="button" role="radio" data-fmt="video:mp4" aria-checked="true" aria-describedby="exDesc-video"><span id="exFmt-video">MP4</span><svg class="i ex-tick" aria-hidden="true"><use href="#i-tick"/></svg></button></div>
       <p class="ex-desc" id="exDesc-video">Replay your process</p>
     </section>
     <div class="ex-issue" id="uvIssue" hidden>
@@ -1806,37 +1823,9 @@
       <p class="check" id="netCheck" role="status"></p>
       <div class="actions start" id="netShowRow"><button type="button" id="netShowBtn">Show the face</button></div>
     </div>
-    <section class="ex-pp" id="ppPanel" hidden aria-labelledby="ppTitle">
-      <h3 id="ppTitle">A4 preview</h3>
-      <div class="pp-stage">
-        <button type="button" class="pp-nav" id="ppPrev" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
-        <div class="pp-page" id="ppPage" role="img" aria-label="Page 1"></div>
-        <button type="button" class="pp-nav" id="ppNext" aria-label="Next page"><svg class="i" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
-      </div>
-      <p class="pp-meta" aria-live="polite"><b id="ppPageNo">Page 1 of 1</b><span id="ppEdgeNow">Shortest edge 30 mm</span></p>
-      <div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div>
-      <div class="pp-ctl"><label for="ppScale">Shortest edge</label><input type="range" id="ppScale" min="5" max="80" step="1" value="30"><output id="ppScaleOut" for="ppScale">30 mm</output></div>
-      <div class="pp-ctl"><label for="ppBudget">Page budget</label><select id="ppBudget"></select><span class="pp-unit">sheets at most</span></div>
-      <div class="pp-choice" id="ppChoice" hidden>
-        <p class="check" id="ppChoiceText" role="status"></p>
-        <div class="actions start"><button type="button" id="ppUseFit" hidden></button><button type="button" id="ppUseEdge" hidden></button><button type="button" id="ppShowFace" hidden>Show the face</button></div>
-      </div>
-    </section>
-    <section class="ex-replay" id="rpPanel" hidden aria-labelledby="rpTitle">
-      <h3 id="rpTitle">Making Replay</h3>
-      <video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video>
-      <div class="rp-bar">
-        <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
-        <input type="range" id="rpScrub" min="0" max="1000" step="1" value="0" aria-label="Position in the replay">
-        <span class="rp-time" id="rpTime">0:00 / 0:00</span>
-      </div>
-    </section>
-    <div class="tl-progress" id="tlProgress" hidden>
-      <canvas id="tlPreview" width="320" height="180" aria-label="The video as it is being made"></canvas>
-      <div class="tl-bar"><div class="tl-track"><i id="tlBar"></i></div><span id="tlPct">0%</span><button type="button" id="tlStop">Stop</button></div>
-    </div>
     <p class="note ex-msg" id="exportMsg" role="status" aria-live="polite"></p>
     <p class="ex-web" id="exWeb" hidden>Open the web app, <a href="https://amalendhusp.github.io/3d-Geometry/" target="_blank" rel="noopener">amalendhusp.github.io/3d-Geometry</a>, to save the <span id="exWebExt">.obj</span>: make a backup here first (Project menu → Backup), then open the web app and restore it there with Project menu → Restore.</p>
+    </div>
     </div>
     <div class="ex-foot">
       <button type="button" id="exportClose">Cancel</button>
@@ -1888,13 +1877,13 @@
       <dt>Unfold and Refold</dt>
       <dd>Unfold (the petal, 2D) lays every object flat as its net and spaces loose pieces apart so none overlap. When no single net without overlaps can be found, the form is cut along extra seams into flat pieces laid apart, each face appearing once, and Info says so. Refold (the flower, 3D) folds every net that can close back into its form. After 2D, with no tool on, the round control shows the layouts of the selected net (or the only one): it shows a fraction in a square, such as 2 over 10 (this layout over all valid layouts found), and each tap shows the next one; Undo returns to the one before.</dd>
       <dt>Projects and Export</dt>
-      <dd>Save (Studio) keeps the project in this browser's Studio. Open (Studio) shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. Project menu → Backup saves one file with every project in the Studio (geometry, artwork, layouts and saved timelapse history). Project menu → Restore puts a backup's projects back in the Studio; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (Project menu → Export) has three cards: <em>3D Model</em>, <em>Paper Pattern</em> and <em>Making Replay</em>. Tap a card to choose it (it is outlined, with a tick) and its formats show below; tap a format, and a texture size where there is one, to choose those. Choosing never makes a file. The footer stays at the bottom while the choices scroll: <em>Cancel</em> on the left, and on the right the file it will save (such as Cube.usdz), a live detail (the faces and texture size, “2 A4 sheets”, “About 37 seconds”) and the one saffron action button. <em>3D Model</em>: <em>USDZ</em> (Paint in Procreate → Download USDZ), <em>Paint-ready OBJ</em> (Paint in 3D apps → Download OBJ ZIP; the choice Export starts with), <em>Standard OBJ</em> (Geometry only → Download OBJ: the model alone, in millimetres) and <em>GLB</em> (Share a 3D model → Download GLB, with the face colours); USDZ and Paint-ready OBJ take a 2K (2048 × 2048) or 4K (4096 × 4096) texture. <em>Paper Pattern</em>: <em>PDF</em> (Print, cut and fold → Preview PDF, then Download PDF from the preview) and <em>SVG</em> (Edit the flat pattern → Download SVG). <em>Making Replay</em>: <em>MP4</em> (Replay your process → Create Replay, then Download MP4 when it is ready). If a file cannot be made yet, the action says why when you tap it, under the choices; Info keeps the full account of each file saved or refused. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
+      <dd>Save (Studio) keeps the project in this browser's Studio. Open (Studio) shows your saved projects as a gallery (two columns on a phone): each card shows the whole model, folded, in the same three-quarter Studio view, with its name underneath; tap a card to open it. Project menu → Backup saves one file with every project in the Studio (geometry, artwork, layouts and saved timelapse history). Project menu → Restore puts a backup's projects back in the Studio; when one clashes with a different save of the same name, both are kept and the restored one is marked “(restored)”. It also reads a single project file (.json) from an earlier version, and an object (.obj, .glb) to edit. Export (Project menu → Export) is one glass dialog with three slim tabs: <em>3D Model</em>, <em>Paper Pattern</em> and <em>Making Replay</em>. The chosen output shows at once under the tabs: the model with its artwork, the A4 sheet (or the flat pattern for SVG), or a poster frame for the replay. Its settings sit below; choosing never makes a file. The footer stays in view: <em>Cancel</em> on the left, the file it will save (such as Cube.usdz) with one short detail, and the one saffron action button. <em>3D Model</em>: a compact format choice, <em>USDZ</em> (paint in Procreate), <em>Paint OBJ</em> (a paint-ready OBJ with its UV map; the choice Export starts with), <em>OBJ</em> (geometry only, in millimetres) and <em>GLB</em> (shares the model in colour); USDZ and Paint OBJ add 2K or 4K for the texture. <em>Paper Pattern</em>: <em>PDF</em> shows the A4 sheet straight away, with the page number, page arrows and (for more than one page) small page thumbnails, and the <em>Shortest edge</em> slider; <em>Download PDF</em> saves it from that view. <em>SVG</em> shows the whole flat pattern and saves it with <em>Download SVG</em>. <em>Making Replay</em>: a poster frame, then <em>Create Replay</em>: the frame being made and one progress bar (with Stop) take its place, and when it is ready it plays, pauses and scrubs here before <em>Download MP4</em>. If a file cannot be made yet, the action says why when you tap it, under the choices; Info keeps the full account of each file saved or refused. Files take the saved project's name: “My Cuboctahedron” saves My Cuboctahedron.pdf, .obj, .mp4 and so on. In the Claude app, the app asks you to confirm each file; it does not save .obj or .glb files, so Export then shows a link to the web app: make a backup here, restore it there, and export from there.</dd>
       <dt>Paint in Procreate: paint-ready OBJ and Apply Artwork</dt>
       <dd>Export → 3D Model → <em>Paint-ready OBJ</em> → <em>Download OBJ ZIP</em> saves a .zip holding a folder for Procreate: the model (OBJ), its material (MTL) and a colour texture (4K, 4096 × 4096, unless you choose 2K, 2048 × 2048), with a picture of the UV map naming each face and a README. Unzip it in Files and drag the folder into Procreate's Gallery. The UV map is made from the model's own net: each face keeps its shape, size and turn, faces joined by a fold stay side by side, and the pieces of the net are spaced apart on the texture, all at one scale. An unpainted model has a white texture; a painted one carries what is on it now (Brush, Fill and artwork applied before), so artwork brought back from Procreate goes out again when you export once more. (A phone that cannot make a picture that large makes it 2048 × 2048.) The map is checked first: if the net would overlap itself, nothing is saved; Export names the faces that overlap, <em>Show the faces</em> lights them on the model, and <em>Export with 1 cut</em> parts them along the fold it names. Faces of separate objects that only touch are named too: join them with Cut &amp; Join for one paintable surface. The map is kept with the project: when the project is saved and unchanged, Export keeps it there for you; otherwise save the project after exporting. The same model exported again keeps the same map. To bring the artwork back: in Procreate, share the painted model as OBJ, or save its colour texture as a PNG. Open the model you exported (Project menu → Open, after Project menu → Restore if it is in a backup), then choose Project menu → <em>Apply Artwork</em> and pick the colour PNG or the .zip. Each face takes its part of the artwork by the saved map and stays painted through Fold, Unfold, Move and Rotate, and on the paper pattern. If the model has no saved map, Apply Artwork says what is missing and what to do: open the project as it was saved after the export, or restore its backup; if it was never saved, export the paint-ready model again and paint on that. A face changed since the export (Edit, Recess) or added after it is left as it was and lit, with its number in Info; export again and repaint it. Undo takes the artwork away; a Fill on a face's background replaces it there. Applied artwork is kept with the project and goes into Backup. Apply Artwork brings back a painting only: a whole Paper Fold Studio project is opened with Project menu → Open, or brought back from a backup with Project menu → Restore.</dd>
       <dt>USDZ · Paint in Procreate</dt>
       <dd>Export → 3D Model → <em>USDZ</em> → <em>Download USDZ</em> saves one .usdz file: the same model, UV map and colour texture as the paint-ready OBJ, packed together, so there is nothing to unzip. Open it in Procreate (or Files) on iPad to paint. The model is the assembled form at its true size in millimetres, its outside surface only (where solids are joined, the faces that meet are left out), with flat faces. The texture is 4K (4096 × 4096) unless you choose 2K (2048 × 2048); it is white where nothing is painted and carries the artwork now on the model, never the table's theme colour. The UV map is checked first, as for the paint-ready OBJ, and kept with the project, so a texture painted on the USDZ comes back with Apply Artwork in the same way.</dd>
       <dt>Paper Pattern: A4 PDF and SVG</dt>
-      <dd>Export → Paper Pattern → <em>PDF</em> → <em>Preview PDF</em> shows an A4 preview first. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. The preview shows the current page, thumbnails of every page (tap one to go to it), the page number and total, and the shortest panel edge at the current size. It starts with that edge at 30 mm (glue tabs not counted), at one scale on every page. The <em>Shortest edge</em> slider makes the pattern larger or smaller, and <em>Page budget</em> sets the most sheets you want, up to 10; the preview follows as you change them. Pieces are turned and packed onto as few sheets as possible, on portrait or landscape pages, before anything is split, so a simple net takes one sheet when it fits. A piece too large for a page is split only along fold lines, keeping joined panels together where it can; both sides of each split are marked S1, S2… with the page of the other side, so you can glue them back together. If 30 mm and your page budget cannot both be met, the preview says so and offers both: the largest edge that fits the budget, or your size on more pages. <em>Download PDF</em> saves what the preview shows; the footer counts its A4 sheets as you change the size. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. Each page has print margins, a key to its lines and a 50 mm check line: print at Actual size / 100% (not “Fit to page”) and check that the line measures 50 mm. If something cannot be cut from flat paper (a warped face, say) or a face is too large for A4, the preview names it and <em>Show the face</em> highlights it. Export → Paper Pattern → <em>SVG</em> → <em>Download SVG</em> saves the pattern at the model's own size (the footer gives its width and height), the same as the Preview, to edit in a drawing app or a cutting machine's software: each panel and each fold is its own path, in layers (Panels, Glue tabs, Folds, Cut, Labels, Legend).</dd>
+      <dd>Export → Paper Pattern → <em>PDF</em> shows the A4 sheet at once. It works from the model as it is: a folded or partly folded object is opened out on a copy (it stays folded on the table), and a flat layout is used as it lies. Under the sheet: the page number and total, page arrows, and thumbnails of every page when there is more than one (tap one to go to it). It starts with the shortest panel edge at 30 mm (glue tabs not counted), at one scale on every page; the <em>Shortest edge</em> slider makes the pattern larger or smaller, and the sheet and page count follow as you drag. The footer gives the scale once (such as “25% of the model”) and any splits. Pieces are turned and packed onto as few sheets as possible, on portrait or landscape pages, before anything is split, so a simple net takes one sheet when it fits. A piece too large for a page is split only along fold lines, keeping joined panels together where it can; both sides of each split are marked S1, S2… with the page of the other side, so you can glue them back together. <em>Download PDF</em> saves what the sheet shows. If a face is too large for A4 at the size chosen, Export says so and offers the largest size that fits. Cut lines are solid, mountain folds red dash-dot and valley folds blue dashed, as seen on the printed side, which becomes the outside of the form; grey dotted lines divide faces that stay flat. Edges glued together carry the same number, and one side of each has a grey glue tab where it fits. Each page has print margins, a key to its lines and a 50 mm check line: print at Actual size / 100% (not “Fit to page”) and check that the line measures 50 mm. If something cannot be cut from flat paper (a warped face, say) or a face is too large for A4, the preview names it and <em>Show the face</em> highlights it. Export → Paper Pattern → <em>SVG</em> → <em>Download SVG</em> saves the pattern at the model's own size (the footer gives its width and height), the same as the Preview, to edit in a drawing app or a cutting machine's software: each panel and each fold is its own path, in layers (Panels, Glue tabs, Folds, Cut, Labels, Legend).</dd>
       <dt>Making Replay</dt>
       <dd>Export → Making Replay → <em>Create Replay</em> makes a video of how you built the model (the footer says about how long it will run): placing shapes and solids, moving, folding, cutting, joining, painting and editing, in order, with your Undo and Redo steps. Each tool you tapped lights up on the toolbar a moment before its change, and Info messages appear as glass captions below the model; a fold that was refused shows the attempt and then why. The copies drawn while you decide are in it too, when they appeared: the blue Preview as you showed, moved and hid it, the green Mirror copy as it turned (red where it was in the way) until you placed or cancelled it, and the copy of a solid you were joining. Pauses are left out and long stretches go faster (a small ▶▶ shows when), so a session of several minutes becomes a short clip. It is recorded as you work, from the moment the project was started or opened; saving the project keeps its record in this browser, so later sittings add to it. The video has your screen's shape (tall on a phone, wide on a computer), plays on phones and computers, and takes the project's name. Making it can take a little while; Stop cancels it and the model stays as it is. When it is made, it plays in the Export window: play and pause it, or drag the bar to any moment, then <em>Download MP4</em> to keep it. (A browser that cannot write MP4 makes a WebM video, and the button says so.) If you change the model after it was made, the action reads <em>Create Replay</em> again and brings it up to date.</dd>
       <dt>AR and VR</dt>

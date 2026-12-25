@@ -3,7 +3,7 @@ import { netSVGDoc, netLayoutA4, netPDF, sheetSVG, fitBudget, maxScale, fileBase
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { makeBackup, readBackup, restoreBackup } from './backup.js';
-import { studioThumbOf, THUMB_V } from './thumbs.js';
+import { studioThumb, studioThumbOf, THUMB_V } from './thumbs.js';
 import { projects } from './projects.js';
 import { BUILD } from '../version.js';
 
@@ -18,9 +18,9 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 // Export: the one line under the chosen format.
 const EX_DESC = {
   'model:usdz': 'Paint in Procreate',
-  'model:uv': 'Paint in 3D apps',
+  'model:uv': 'Paint-ready OBJ with its UV map: paint in 3D apps',
   'model:obj': 'Geometry only',
-  'model:glb': 'Share a 3D model',
+  'model:glb': 'Share a 3D model, in colour',
   'net:pdf': 'Print, cut and fold',
   'net:svg': 'Edit the flat pattern',
   video: 'Replay your process',
@@ -97,13 +97,13 @@ export class SolidsUI {
       this.renderExport();
       try { await this.exportPaintable({ split: true, fmt: this.exFmt.model === 'usdz' ? 'usdz' : 'uv' }); } finally { this.exBusy = null; this.renderExport(); }
     });
-    // the arrow keys move the choice in each group (cards, formats, sizes)
+    // the arrow keys move the choice in each group (tabs, formats, sizes)
     $('#exportDialog').addEventListener('keydown', (e) => {
-      const r = e.target.closest('[role="radiogroup"]');
+      const r = e.target.closest('[role="radiogroup"], [role="tablist"]');
       const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
       if (!r || !(e.key in keys)) return;
       e.preventDefault();
-      const opts = [...r.querySelectorAll('[role="radio"]')];
+      const opts = [...r.querySelectorAll('[role="radio"], [role="tab"]')];
       const i = opts.indexOf(document.activeElement);
       const nx = opts[(i + keys[e.key] + opts.length) % opts.length];
       nx.click(); nx.focus();
@@ -482,7 +482,6 @@ export class SolidsUI {
     const why = this.exBlocked && this.exBlocked[k];
     if (why) { this.renderExport(); this.note(why, true); return; }
     if (k === 'video') { this.renderExport(); return this.replayTap(); }
-    if (k === 'net' && this.exFmt.net === 'pdf' && !this.pp.open) { this.openPlanner(); return; }
     this.exBusy = k;
     this.renderExport();
     try {
@@ -513,10 +512,11 @@ export class SolidsUI {
     this.exVideo = v;
     for (const b of $$('#exportDialog [data-ex]')) {
       const on = b.dataset.ex === k;
-      b.setAttribute('aria-checked', String(on));
+      b.setAttribute('aria-selected', String(on));
       b.tabIndex = on ? 0 : -1;
       b.setAttribute('aria-disabled', String(busy && !on));
     }
+    $('#exBody').setAttribute('aria-labelledby', `exTab-${k}`);
     for (const sec of $$('#exportDialog [data-opts]')) sec.hidden = sec.dataset.opts !== k;
     for (const b of $$('#exportDialog [data-fmt]')) {
       const [g, f] = b.dataset.fmt.split(':');
@@ -525,7 +525,6 @@ export class SolidsUI {
       b.tabIndex = on ? 0 : -1;
       b.setAttribute('aria-disabled', String(busy));
     }
-    $('#exFmt-video').textContent = (this.tlExt() || 'mp4').toUpperCase();
     $('#exDesc-model').textContent = EX_DESC[`model:${this.exFmt.model}`];
     $('#exDesc-net').textContent = EX_DESC[`net:${this.exFmt.net}`];
     $('#exDesc-video').textContent = EX_DESC.video;
@@ -541,7 +540,56 @@ export class SolidsUI {
     this.renderUVOffer();
     this.renderPlanner();
     this.renderReplay();
+    this.renderView();
     this.renderFoot();
+  }
+
+  // The chosen output's preview, right under the tabs: the model with its
+  // artwork (3D Model), the A4 sheet or the flat pattern (Paper Pattern), a
+  // poster frame and then the replay itself (Making Replay).
+  exShotUrl() {
+    const ws = this.ws;
+    if (!ws.shell.panels.length) return null;
+    const key = `${this.netKey()}|${ws.comp.artRev || 0}`;
+    if (!this.exShotC || this.exShotC.key !== key) {
+      let url = null;
+      try { url = studioThumb(ws, ws.comp, ws.shell, { pixelRatio: 2 }); } catch { url = null; }
+      this.exShotC = { key, url };
+    }
+    return this.exShotC.url;
+  }
+
+  renderView() {
+    const k = this.exKind;
+    const made = k === 'video' && !!this.tlLast && this.tlLast.key === this.tlKeyNow() && !this.tlBusy;
+    const want = k === 'model' || (k === 'video' && !this.tlBusy && !made);
+    const url = want ? this.exShotUrl() : null;
+    $('#exShot').hidden = !url;
+    if (url) {
+      const img = $('#exShotImg');
+      if (img.getAttribute('src') !== url) img.src = url;
+      img.alt = k === 'model' ? 'The model with its artwork' : 'Poster frame: the model as the replay ends';
+    }
+    const cap = $('#exShotCap');
+    cap.hidden = k !== 'video';
+    cap.textContent = 'Poster frame';
+    // the flat pattern as an SVG saves it (at the model's own size)
+    const svg = k === 'net' && this.exFmt.net === 'svg' && this.ws.shell.panels.length > 0;
+    const box = $('#exSvgView');
+    box.hidden = !svg;
+    if (!svg) return;
+    const n = this.netCache();
+    const key = `${n.key}|${this.ws.comp.artRev || 0}`;
+    if (this.svgViewKey === key) return;
+    this.svgViewKey = key;
+    const say = (t) => { const q = document.createElement('p'); q.textContent = t; box.replaceChildren(q); };
+    if (n.plan.error) { say(n.plan.error); return; }
+    try {
+      const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: true, title: '' });
+      box.innerHTML = r.svg;
+      const el = box.querySelector('svg');
+      if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); }
+    } catch (e) { say(`The pattern could not be drawn (${e && e.message ? e.message : e}).`); }
   }
 
   // The footer: the file it will save, a live detail beside the action, and
@@ -558,26 +606,28 @@ export class SolidsUI {
       const f = this.exFmt.model;
       file = { usdz: `${base}.usdz`, uv: `${base}_paint-ready.zip`, obj: `${base}.obj`, glb: `${base}.glb` }[f];
       label = { usdz: 'Download USDZ', uv: 'Download OBJ ZIP', obj: 'Download OBJ', glb: 'Download GLB' }[f];
-      detail = !n ? 'Nothing on the table yet' : f === 'usdz' || f === 'uv' ? `${faces} · ${this.exTexRes() === 2048 ? '2K' : '4K'} texture` : f === 'glb' ? `${faces}, in colour` : faces;
+      detail = !n ? 'Nothing on the table yet' : faces;
     } else if (k === 'net') {
       const f = this.exFmt.net;
       file = `${base}.${f}`;
       if (!n) detail = 'Nothing on the table yet';
       else if (f === 'svg') { label = 'Download SVG'; detail = this.svgSizeText(); }
       else {
-        label = this.pp.open ? 'Download PDF' : 'Preview PDF';
+        label = 'Download PDF';
         const s = this.pdfSheets();
-        detail = s.text;
-        if (this.pp.open && s.tooBig) off = true;
+        detail = s.detail;
+        if (s.tooBig || s.error) off = true;
       }
-      if (!label) label = f === 'svg' ? 'Download SVG' : 'Preview PDF';
+      if (!label) label = f === 'svg' ? 'Download SVG' : 'Download PDF';
     } else {
       const ext = this.tlExt() || 'mp4';
       file = `${base}.${ext}`;
       const t = this.tlLast;
       const made = t && t.key === this.tlKeyNow();
-      if (this.tlBusy) { label = 'Creating…'; detail = this.tlPct != null ? `${this.tlPct}% made` : ''; }
-      else if (made) { label = `Download ${ext.toUpperCase()}`; detail = lengthText(t.seconds); }
+      // (progress shows once, on the bar under the frame being made; the
+      // replay's length once, beside its scrubber)
+      if (this.tlBusy) { label = 'Creating…'; detail = ''; }
+      else if (made) { label = `Download ${ext.toUpperCase()}`; detail = ''; }
       else { label = 'Create Replay'; detail = this.exVideo && this.exVideo.sec ? `About ${lengthText(this.exVideo.sec)}` : (this.exVideo && this.exVideo.short) || ''; }
     }
     const working = this.exBusy === k || (k === 'video' && !!this.tlBusy);
@@ -590,13 +640,15 @@ export class SolidsUI {
   }
 
   // The PDF's sheets at the size chosen, for the footer.
+  // (the sheet count shows once, under the sheet: here, the scale)
   pdfSheets() {
     const n = this.netCache();
-    if (n.plan.error) return { text: 'Not ready yet' };
+    if (n.plan.error) return { text: 'Not ready yet', detail: 'Not ready yet', error: true };
     const L = this.netA4(this.pp.edge);
-    if (L.tooBig) return { text: `Too large for A4 at ${this.pp.edge} mm`, tooBig: true };
+    if (L.tooBig) return { text: `Too large for A4 at ${this.pp.edge} mm`, detail: 'Too large for A4', tooBig: true };
     const k = L.pages.length;
-    return { text: `${k} A4 sheet${k === 1 ? '' : 's'}`, pages: k };
+    const sp = L.splits ? ` · ${L.splits} split${L.splits === 1 ? '' : 's'} (S)` : '';
+    return { text: `${k} A4 sheet${k === 1 ? '' : 's'}`, detail: `${Math.round(L.scale * 1000) / 10}% of the model${sp}`, pages: k };
   }
 
   // The SVG's size (the model's own), worked out once for each model state.
@@ -668,7 +720,7 @@ export class SolidsUI {
       this.uvOffer = { key: n.key, text: `The UV map was not saved. ${lines(block)}`, panels: ids(block), cuts: ov };
       this.lastModel = { kind: 'uv', ok: false, problems: block.map((x) => ({ kind: x.kind, panels: (x.panels || []).map((p) => p.no) })) };
       this.renderUVOffer();
-      this.note(ov ? 'Not saved: the net overlaps itself. See above: show the faces, or export with the cut.' : 'Not saved: the UV map has a problem. See above.', true);
+      this.note('', true, ov ? 'Not saved: the net overlaps itself. Show the faces, or export with the cut.' : 'Not saved: the UV map has a problem.');
       return;
     }
     const st = r.stats;
@@ -802,9 +854,6 @@ export class SolidsUI {
   // ------------------------------------------------- the A4 preview
 
   buildPlanner() {
-    const sel = $('#ppBudget');
-    for (let i = 1; i <= MAX_BUDGET; i++) { const o = document.createElement('option'); o.value = String(i); o.textContent = String(i); sel.appendChild(o); }
-    sel.addEventListener('change', () => { this.pp.budget = Number(sel.value); this.pp.keep = null; this.renderExport(); });
     const sc = $('#ppScale');
     sc.addEventListener('input', () => { this.pp.edge = Number(sc.value); this.pp.keep = null; this.ppSoon(); });
     sc.addEventListener('change', () => { this.pp.edge = Number(sc.value); clearTimeout(this.ppIdle); this.renderExport(); });
@@ -820,13 +869,6 @@ export class SolidsUI {
       const v = Number($('#ppUseFit').dataset.edge);
       if (!v) return;
       this.pp.edge = v; this.pp.page = 0; this.pp.keep = null;
-      this.clearExportMsg();
-      this.renderExport();
-    });
-    $('#ppUseEdge').addEventListener('click', () => {
-      const pages = Number($('#ppUseEdge').dataset.pages);
-      if (pages && pages <= MAX_BUDGET) this.pp.budget = pages;
-      this.pp.keep = `${this.netKey()}|${this.pp.edge}|${this.pp.budget}`;
       this.clearExportMsg();
       this.renderExport();
     });
@@ -877,16 +919,15 @@ export class SolidsUI {
   // met. `full` false: only what changes while the slider moves.
   renderPlanner(full = true) {
     const ws = this.ws;
-    const show = this.exKind === 'net' && this.pp.open && this.exFmt.net === 'pdf' && ws.shell.panels.length > 0;
+    const show = this.exKind === 'net' && this.exFmt.net === 'pdf' && ws.shell.panels.length > 0;
     $('#ppPanel').hidden = !show;
     if (!show) return;
     const n = this.netCache();
     const pp = this.pp;
     const busy = !!this.exBusy || !!this.tlBusy;
-    const choice = $('#ppChoice'), bFit = $('#ppUseFit'), bEdge = $('#ppUseEdge'), bFace = $('#ppShowFace');
+    const choice = $('#ppChoice'), bFit = $('#ppUseFit'), bFace = $('#ppShowFace');
     const pl = (k) => `${k} page${k === 1 ? '' : 's'}`;
     const mm = (v) => (Math.round(v * 10) / 10).toString();
-    $('#ppBudget').value = String(pp.budget);
     if (n.plan.error) {
       const box = $('#ppPage');
       box.replaceChildren();
@@ -894,10 +935,9 @@ export class SolidsUI {
       this.ppSig = null; this.ppTSig = null;
       $('#ppThumbs').replaceChildren();
       $('#ppPageNo').textContent = 'No pages';
-      $('#ppEdgeNow').textContent = '';
       choice.hidden = false;
       $('#ppChoiceText').textContent = n.plan.error;
-      bFit.hidden = true; bEdge.hidden = true;
+      bFit.hidden = true;
       this.ppFace = n.plan.panels || null;
       bFace.hidden = !(this.ppFace && this.ppFace.length);
       return;
@@ -906,6 +946,8 @@ export class SolidsUI {
     const sc = $('#ppScale');
     const hi = Math.max(6, Math.min(120, Math.floor(maxE)));
     sc.max = String(hi);
+    // (a size larger than the largest that fits A4 comes down to it)
+    if (pp.edge > hi) pp.edge = hi;
     if (document.activeElement !== sc || full) sc.value = String(Math.min(pp.edge, hi));
     $('#ppScaleOut').textContent = `${pp.edge} mm`;
     const L = this.netA4(pp.edge);
@@ -936,7 +978,7 @@ export class SolidsUI {
       this.ppTSig = tsig;
       const t = $('#ppThumbs');
       t.replaceChildren();
-      if (!L.tooBig) L.pages.forEach((_, k) => {
+      if (!L.tooBig && L.pages.length > 1) L.pages.forEach((_, k) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.page = String(k);
@@ -949,39 +991,27 @@ export class SolidsUI {
     for (const b of $$('#ppThumbs button')) b.setAttribute('aria-current', String(Number(b.dataset.page) === pp.page));
     const land = L.tooBig ? 0 : L.orient.filter((o) => o === 'l').length;
     $('#ppPageNo').textContent = L.tooBig ? 'No pages' : `Page ${pp.page + 1} of ${pages}${land ? ` (${land === pages ? 'landscape' : `${land} landscape`})` : ''}`;
-    $('#ppEdgeNow').textContent = `Shortest edge ${pp.edge} mm, ${Math.round(L.scale * 1000) / 10}% of the model${L.splits ? `; ${L.splits} split${L.splits === 1 ? '' : 's'} (S)` : ''}`;
     $('#ppPrev').disabled = !!L.tooBig || pp.page <= 0;
     $('#ppNext').disabled = !!L.tooBig || pp.page >= pages - 1;
     // (the footer's sheets follow the slider)
     if (!full) { this.renderFoot(); return; }
-    // 30 mm (or the size chosen) and the page budget: when both cannot be
-    // met, what each would give, to choose
-    let text = '', fit = null, keep = null, face = null;
+    // A face too large for A4 at the size chosen: the largest that fits
+    let text = '', fit = null, face = null;
     if (L.tooBig) {
       const t = L.tooBig;
       const what = t.panel ? `face P${t.panel.no}` : 'one piece with its glue tabs';
-      text = `At ${pp.edge} mm ${what} is ${mm(t.w)} × ${mm(t.h)} mm, too large for an A4 page (printable 190 × 233 mm, or 277 × 156 mm landscape), and faces are never cut.`;
-      const best = this.netFit(pp.budget, pp.edge);
+      text = `At ${pp.edge} mm ${what} is ${mm(t.w)} × ${mm(t.h)} mm, too large for an A4 page, and faces are never cut.`;
       const top = Math.floor(maxE);
-      if (best) { fit = { edge: best, pages: this.netA4(best).pages.length }; text += ` Within ${pl(pp.budget)} its shortest edge can be ${best} mm.`; }
-      else if (top >= 5 && !this.netA4(top).tooBig) { fit = { edge: top, pages: this.netA4(top).pages.length }; text += ` It fits at ${top} mm and smaller, but takes ${pl(fit.pages)} there, more than your budget of ${pp.budget}.`; }
+      if (top >= 5 && top < pp.edge && !this.netA4(top).tooBig) { fit = { edge: top, pages: this.netA4(top).pages.length }; text += ` It fits at ${top} mm and smaller.`; }
       face = t.panel ? [t.panel] : null;
-    } else if (pages > pp.budget && pp.keep !== `${n.key}|${pp.edge}|${pp.budget}`) {
-      text = `At ${pp.edge} mm the pattern takes ${pl(pages)}, more than your budget of ${pp.budget}.`;
-      const best = this.netFit(pp.budget, pp.edge - 1);
-      if (best) { fit = { edge: best, pages: this.netA4(best).pages.length }; text += ` Within ${pl(pp.budget)} the shortest edge is ${best} mm.`; }
-      else text += ` No size down to 5 mm fits ${pl(pp.budget)}.`;
-      keep = { edge: pp.edge, pages };
     }
     choice.hidden = !text;
     $('#ppChoiceText').textContent = text;
     bFit.hidden = !fit;
     if (fit) { bFit.dataset.edge = String(fit.edge); bFit.textContent = `Use ${fit.edge} mm · ${pl(fit.pages)}`; }
-    bEdge.hidden = !keep;
-    if (keep) { bEdge.dataset.pages = String(keep.pages); bEdge.textContent = `Keep ${keep.edge} mm · ${pl(keep.pages)}`; }
     this.ppFace = face;
     bFace.hidden = !(face && face.length);
-    this.ppChoice = text ? { text, fit, keep } : null;
+    this.ppChoice = text ? { text, fit } : null;
   }
 
   // ------------------------------------------------------- making replay
@@ -1082,6 +1112,7 @@ export class SolidsUI {
       if (this.rpUrl) URL.revokeObjectURL(this.rpUrl);
       this.rpBlob = t.blob;
       this.rpUrl = URL.createObjectURL(t.blob);
+      v.poster = this.exShotUrl() || '';
       v.src = this.rpUrl;
       v.load();
     }
@@ -1123,7 +1154,7 @@ export class SolidsUI {
           const pct = Math.min(100, Math.round((f / n) * 100));
           $('#tlBar').style.width = `${pct}%`;
           $('#tlPct').textContent = `${pct}%`;
-          if (pct !== this.tlPct) { this.tlPct = pct; $('#exDetail').textContent = `${pct}% made`; }
+          if (pct !== this.tlPct) this.tlPct = pct;
           const k = Math.min(360 / cv.width, 240 / cv.height);
           const pw = Math.round(cv.width * k), ph = Math.round(cv.height * k);
           if (pv.width !== pw || pv.height !== ph) { pv.width = pw; pv.height = ph; }
@@ -1145,7 +1176,7 @@ export class SolidsUI {
     this.rpOpen = true;
     this.renderExport();
     this.rpReveal();
-    this.note(`Replay ready: play it here, then Download ${r.ext.toUpperCase()}.`, false, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
+    this.note('', false, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
   }
 
   // The persistent issue list (Layout and Shape tools).
@@ -1344,7 +1375,7 @@ export class SolidsUI {
       this.renderUVOffer();
       // the faces at fault, red and numbered on the model at once
       if (this.uvOffer.panels.length) ws.focusIds(this.uvOffer.panels.map((p) => p.id));
-      this.note(ov ? 'Not saved: the net overlaps itself. See above: show the faces, or export with the cut.' : 'Not saved: the UV map has a problem. See above.', true);
+      this.note('', true, ov ? 'Not saved: the net overlaps itself. Show the faces, or export with the cut.' : 'Not saved: the UV map has a problem.');
       return;
     }
     const st = r.stats;
