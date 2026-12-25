@@ -183,7 +183,10 @@ export function studioThumb(ws, comp, shell, opts = {}) {
   } finally {
     if (opts.pixelRatio && opts.pixelRatio !== 1) R.renderer.setPixelRatio(1);
     R.scene.remove(group);
-    for (const t of trash) t.dispose && t.dispose();
+    for (const t of trash) {
+      t.dispose && t.dispose();
+      if (t.isTexture && t.image && t.image.getContext) { t.image.width = 0; t.image.height = 0; }
+    }
   }
 }
 

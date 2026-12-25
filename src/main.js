@@ -117,7 +117,10 @@ class App {
     this.initRenderer();
     this.initScene();
     this.paint = new PaintSurface(this.renderer);
-    this.paint.create(0.3, 0.3, this.state.frontColor, this.state.backColor, this.state.detail);
+    // (the older paper sheet opens only with ?paper: until then its two
+    // painting canvases stay tiny, instead of about 37 MB of canvas memory)
+    this.paperLean = !/[?&]paper\b/.test(location.search);
+    this.paint.create(0.3, 0.3, this.state.frontColor, this.state.backColor, this.paperLean ? 16 : this.state.detail);
     this.paper = new Paper(this.paint);
     this.surface.add(this.paper.root);
     this.paper.reset(0.3, 0.3);
@@ -206,7 +209,7 @@ class App {
       e.preventDefault();
       this.glLost++;
       this.glDown = true;
-      this.toast('The 3D view has stopped: this device ran short of graphics memory. It should come back by itself; if it does not, save your work (Project menu) and reload the page.', 12000, { urgent: true });
+      this.toast('The 3D view has stopped: the browser took back its graphics, as it does when the device runs short of memory or the page was in the background. Your model and paint are kept. It should come back by itself; if it does not, save (Project menu) and reload the page.', 12000, { urgent: true });
       this.notify?.();
     });
     r.domElement.addEventListener('webglcontextrestored', () => {
@@ -751,6 +754,13 @@ class App {
     this.tools.finishAll();
     this.solids.tools.finishAll();
     this.tools.clearSelection();
+    if (space === 'paper' && this.paperLean) {
+      this.paperLean = false;
+      const st = this.state;
+      this.paint.create(this.paint.W, this.paint.H, st.frontColor, st.backColor, st.detail);
+      this.paper.refreshTextures();
+      this.paper.reset(this.paint.W, this.paint.H);
+    }
     this.space = space;
     this.applySpace();
     this.handTools.updateVisibility();

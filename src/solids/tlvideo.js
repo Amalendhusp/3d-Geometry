@@ -347,7 +347,7 @@ class Replay {
       for (const [k, x] of this.tex) {
         if (this.tex.size <= 64) break;
         if ([...this.nodes.values()].some((nd) => nd.artEntry === k)) continue;
-        x.dispose(); this.tex.delete(k);
+        freeTex(x); this.tex.delete(k);
       }
     }
     return t;
@@ -472,7 +472,8 @@ class Replay {
     for (const gh of this.ghostNodes.values()) this.dropGhost(gh);
     this.ghostNodes.clear();
     for (const g of this.geos.values()) { g.mesh.dispose(); g.line.dispose(); }
-    for (const t of this.tex.values()) t.dispose();
+    for (const t of this.tex.values()) freeTex(t);
+    this.tex.clear();
     this.lineMat.dispose();
     this.root.parent && this.root.parent.remove(this.root);
   }
@@ -805,6 +806,10 @@ function wrap(cx, text, maxW, maxLines = 3) {
 
 // The frosted backdrop: a blurred copy of the frame (the CSS filter where the
 // canvas has one; else a much smaller copy scaled up).
+// A texture made from a canvas of its own: the canvas's memory goes with it
+// at once (a phone frees it only when it is collected otherwise).
+const freeTex = (t) => { t.dispose(); const c = t.image; if (c && c.getContext) { c.width = 0; c.height = 0; } };
+
 class Frost {
   // (blurred at a quarter of the size: the same soft glass for a sixteenth
   // of the work)
@@ -1055,6 +1060,7 @@ W.tlExport = async function (opts = {}) {
     throw e;
   } finally {
     replay.dispose();
+    for (const c of [comp, shadows, frost.blur, frost.small]) { c.width = 0; c.height = 0; }
     // (the scene as it was before the export)
     if (scene0.theme && app.themeKey !== scene0.theme) app.setTheme(scene0.theme, { quiet: true, keep: false });
     if (scene0.surface && app.state.surface !== scene0.surface) { app.state.surface = scene0.surface; app.applySurfaceStyle(); }
