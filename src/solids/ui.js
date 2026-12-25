@@ -24,7 +24,7 @@ const EX_DESC = {
   'model:obj': 'Geometry only',
   'model:glb': 'View in 3D/VR',
   'net:pdf': 'Print, cut and fold',
-  'net:svg': 'Edit the flat pattern',
+  'net:svg': 'Swipe the layouts; tap one to choose it',
   video: 'Replay your process',
   'video:1': 'Replay your process at its own pace',
   'video:0.5': 'Every step, twice as fast',
@@ -162,6 +162,7 @@ export class SolidsUI {
     on('#tlStop', () => { if (this.tlBusy) this.tlBusy.abort(); });
     on('#netShowBtn', () => this.showNetIssue());
     this.buildPlanner();
+    this.buildSvgGallery();
     this.buildReplay();
     this.buildShots();
     // Saving: inside the Claude viewer, through its downloads capability
@@ -949,23 +950,125 @@ export class SolidsUI {
     const cap = $('#exShotCap');
     cap.hidden = !((model && !this.mv.turned) || (!model && !still && url && k === 'video'));
     cap.textContent = model ? 'Drag to turn' : 'Poster frame';
-    // the flat pattern as an SVG saves it (at the model's own size)
+    // Paper Pattern → SVG: the layouts, one a page (the pattern as it is
+    // first, then the other nets found for the model); tap one to choose it
     const svg = k === 'net' && this.exFmt.net === 'svg' && this.ws.shell.panels.length > 0;
-    const box = $('#exSvgView');
-    box.hidden = !svg;
-    if (!svg) return;
+    $('#exSvgView').hidden = !svg;
+    if (svg) this.renderSvgGallery();
+  }
+
+  // The SVG gallery's layouts for the model as it is now: the plan the
+  // model has, then the others (found once, just after the first is drawn).
+  svgLayouts() {
     const n = this.netCache();
     const key = `${n.key}|${this.ws.comp.artRev || 0}`;
-    if (this.svgViewKey === key) return;
-    this.svgViewKey = key;
-    const say = (t) => { const q = document.createElement('p'); q.textContent = t; box.replaceChildren(q); };
-    if (n.plan.error) { say(n.plan.error); return; }
-    try {
-      const r = netSVGDoc(n.plan, { numbers: true, ids: false, tabs: false, title: this.ws.projectInfo().name });
-      box.innerHTML = r.svg;
-      const el = box.querySelector('svg');
-      if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); }
-    } catch (e) { say(`The pattern could not be drawn (${e && e.message ? e.message : e}).`); }
+    if (!this.sg || this.sg.key !== key) this.sg = { key, plans: n.plan.error ? [] : [n.plan], info: [], more: !n.plan.error, sel: 0, error: n.plan.error || null };
+    return this.sg;
+  }
+
+  // The chosen layout's plan (the model's own when nothing else is chosen).
+  svgPlan() {
+    const g = this.svgLayouts();
+    return g.plans[g.sel] || this.netCache().plan;
+  }
+
+  renderSvgGallery() {
+    const g = this.svgLayouts();
+    const row = $('#sgRow');
+    if (row.dataset.key !== g.key) {
+      row.dataset.key = g.key;
+      row.replaceChildren();
+      row.scrollLeft = 0;
+      if (g.error) { const q = document.createElement('p'); q.textContent = g.error; row.appendChild(q); }
+    }
+    const pages = () => [...row.querySelectorAll('.sg-page')];
+    for (let i = pages().length; i < g.plans.length; i++) row.appendChild(this.svgPage(g, i));
+    // the other layouts, looked for after this frame, once for each model state
+    if (g.more && !g.finding) {
+      g.finding = true;
+      setTimeout(() => {
+        if (this.sg !== g) return;
+        let alts = [];
+        try { alts = this.ws.netAlternatives({ max: 11, budgetMs: 700 }); } catch (e) { console.warn('pattern layouts', e); }
+        g.plans.push(...alts);
+        g.more = false;
+        g.finding = false;
+        if (this.sg === g && !$('#exSvgView').hidden) { this.renderSvgGallery(); this.renderFoot(); }
+      }, 80);
+    }
+    const list = pages();
+    if (g.sel >= list.length) g.sel = 0;
+    list.forEach((p, i) => { const on = i === g.sel; p.setAttribute('aria-checked', String(on)); p.tabIndex = on ? 0 : -1; });
+    const inf = g.info[g.sel];
+    const total = list.length;
+    $('#sgNo').textContent = g.error ? '' : g.more ? 'Finding other layouts…' : total === 1 ? 'The only layout found' : `${g.sel === 0 ? 'As it is' : `Layout ${g.sel + 1}`} of ${total}${inf && inf.pieces > 1 ? ` · ${inf.pieces} pieces` : ''}`;
+    this.svgDots();
+  }
+
+  // One page: the layout drawn to fit it, its lines thick enough to see.
+  svgPage(g, i) {
+    const plan = g.plans[i];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sg-page';
+    b.setAttribute('role', 'radio');
+    let r = null;
+    try { r = netSVGDoc(plan, { numbers: true, ids: false, tabs: false, legend: false, margin: 2, title: '', art: this.ppArt(), idPrefix: `sg${i}-` }); } catch (e) { console.warn('pattern layout', e); }
+    if (r) {
+      // (the page's own styles leave out: they would reach the whole app)
+      b.innerHTML = r.svg.replace(/<\?xml[^>]*>/, '').replace(/<style>[\s\S]*?<\/style>/, '');
+      const el = b.querySelector('svg');
+      if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false'); }
+      g.info[i] = { w: r.patternW, h: r.patternH, pieces: r.pieces };
+    } else b.textContent = 'This layout could not be drawn.';
+    const n = document.createElement('span');
+    n.className = 'sg-n';
+    n.textContent = i === 0 ? 'As it is' : String(i + 1);
+    const t = document.createElement('span');
+    t.className = 'sg-tick';
+    t.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-tick"/></svg>';
+    b.append(n, t);
+    const inf = g.info[i];
+    b.setAttribute('aria-label', `${i === 0 ? 'The layout as it is' : `Layout ${i + 1}`}${inf ? `: ${Math.round(inf.w)} × ${Math.round(inf.h)} mm, ${inf.pieces} piece${inf.pieces === 1 ? '' : 's'}` : ''}`);
+    b.addEventListener('click', () => {
+      if (this.sg !== g || this.exBusy) return;
+      g.sel = i;
+      this.clearExportMsg();
+      this.renderSvgGallery();
+      this.renderFoot();
+      b.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+    return b;
+  }
+
+  // The dots under the gallery: the page in view.
+  svgDots() {
+    const row = $('#sgRow');
+    const n = row.querySelectorAll('.sg-page').length;
+    const at = row.clientWidth ? Math.round(row.scrollLeft / (row.clientWidth + 10)) : 0;
+    const dots = $('#sgDots');
+    if (dots.childElementCount !== n) dots.replaceChildren(...Array.from({ length: n }, () => document.createElement('span')));
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at));
+    $('#sgPrev').disabled = at <= 0;
+    $('#sgNext').disabled = at >= n - 1;
+  }
+
+  buildSvgGallery() {
+    const row = $('#sgRow');
+    const go = (d) => { const w = row.clientWidth + 10; row.scrollTo({ left: Math.round(row.scrollLeft / w + d) * w, behavior: 'smooth' }); };
+    $('#sgPrev').addEventListener('click', () => go(-1));
+    $('#sgNext').addEventListener('click', () => go(1));
+    row.addEventListener('scroll', () => this.svgDots(), { passive: true });
+    // (a mouse wheel turns one page a turn)
+    let last = 0;
+    row.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || Math.abs(e.deltaY) < 4) return;
+      e.preventDefault();
+      const now = performance.now();
+      if (now - last < 380) return;
+      last = now;
+      go(Math.sign(e.deltaY));
+    }, { passive: false });
   }
 
   // The footer: the file it will save, a live detail beside the action, and
@@ -986,6 +1089,7 @@ export class SolidsUI {
     } else if (k === 'net') {
       const f = this.exFmt.net;
       file = `${base}.${f}`;
+      if (f === 'svg' && this.sg && this.sg.sel && this.sg.plans[this.sg.sel]) file = `${base} layout ${this.sg.sel + 1}.svg`;
       if (!n) detail = 'Nothing on the table yet';
       else if (f === 'svg') { label = 'Download SVG'; detail = this.svgSizeText(); }
       else {
@@ -1031,6 +1135,9 @@ export class SolidsUI {
   svgSizeText() {
     const n = this.netCache();
     if (n.plan.error) return 'Not ready yet';
+    const g = this.svgLayouts();
+    const inf = g.info[g.sel];
+    if (inf) return `1:1 · ${Math.round(inf.w)} × ${Math.round(inf.h)} mm`;
     if (!this.svgSz || this.svgSz.key !== n.key) {
       let text = 'At true size';
       try {
@@ -1788,13 +1895,16 @@ export class SolidsUI {
       this.renderNetOffer();
       return;
     }
-    const r = netSVGDoc(plan, { numbers: true, ids: false, tabs: false, title: ws.projectInfo().name, art: this.ppArt() });
-    const name = `${this.fileBase()}.svg`;
-    this.lastNet = { fmt: 'svg', name, width: r.width, height: r.height, patternW: r.patternW, patternH: r.patternH, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
+    const g = this.svgLayouts();
+    const pick = g.plans[g.sel] ? g.sel : 0;
+    const chosen = g.plans[pick] || plan;
+    const r = netSVGDoc(chosen, { numbers: true, ids: false, tabs: false, legend: false, credit: true, title: ws.projectInfo().name, art: this.ppArt() });
+    const name = pick ? `${this.fileBase()} layout ${pick + 1}.svg` : `${this.fileBase()}.svg`;
+    this.lastNet = { fmt: 'svg', layout: pick + 1, layouts: g.plans.length, name, width: r.width, height: r.height, patternW: r.patternW, patternH: r.patternH, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
     if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
     const mm = (v) => (Math.round(v * 10) / 10).toString();
     const folded = plan.sources.includes('folded') ? ' It was opened out on a copy: the model stays as it is on the table.' : '';
-    this.note(`Saved ${name}.`, false, `Pattern saved: ${name}, the pattern ${mm(r.patternW)} × ${mm(r.patternH)} mm, 1:1 in millimetres (the model's own size), to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers, with the legend below it.${folded}`);
+    this.note(`Saved ${name}.`, false, `Pattern saved: ${name}${pick ? ` (layout ${pick + 1} of ${g.plans.length})` : ''}, the pattern ${mm(r.patternW)} × ${mm(r.patternH)} mm, 1:1 in millimetres (the model's own size), to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers, with the Paper Fold Studio credit below it.${folded}`);
   }
 
   // 3D Model → USDZ · Paint in Procreate: the same checked UV map (faces

@@ -385,9 +385,39 @@
   .rp-stage { position: relative; }
   .rp-pick { margin: 6px 0 0; }
   .ex-shot-cap { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--washi); background: rgba(16, 19, 42, 0.62); }
-  .ex-svgview { display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #fff; padding: 8px; box-sizing: border-box; }
-  .ex-svgview svg { display: block; width: 100%; height: 100%; }
-  .ex-svgview p { margin: 0; font-size: 12.5px; color: #333; text-align: center; }
+  /* Paper Pattern → SVG: a row of layouts, one a page; the chosen one ringed */
+  .ex-svgview { display: flex; flex-direction: column; gap: 4px; height: min(44vh, 340px); }
+  .ex-svgview[hidden] { display: none; }
+  .sg-row { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 10px; }
+  .sg-row::-webkit-scrollbar { display: none; }
+  .sg-row > p { margin: auto; padding: 12px; font-size: 12.5px; color: #333; background: #fff; border-radius: 10px; text-align: center; }
+  #sgRow .sg-page { position: relative; flex: 0 0 100%; min-width: 0; height: 100%; margin: 0; padding: 10px; border: 0; border-radius: 10px; background: #fff; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; display: block; cursor: pointer; }
+  .sg-page > svg { display: block; width: 100%; height: 100%; }
+  #sgRow .sg-page[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--saffron); }
+  .sg-page[aria-checked="true"]:focus-visible { outline-offset: -6px; }
+  .sg-tick { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; display: none; place-items: center; background: var(--saffron); color: var(--ink); }
+  .sg-tick svg.i { width: 16px; height: 16px; stroke-width: 2.6; }
+  .sg-page[aria-checked="true"] .sg-tick { display: grid; }
+  .sg-n { position: absolute; left: 10px; top: 8px; font-size: 11px; font-weight: 700; color: rgba(24, 28, 56, 0.55); }
+  /* (the pattern's own lines, drawn thick enough to see at any size) */
+  .sg-page svg path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .sg-page svg path.panel { fill: #fff; stroke: none; }
+  .sg-page svg .cut { stroke: #111; stroke-width: 1.7px; vector-effect: non-scaling-stroke; }
+  .sg-page svg .mountain { stroke: #d4462a; stroke-width: 1.4px; stroke-dasharray: 7 3 1.5 3; vector-effect: non-scaling-stroke; }
+  .sg-page svg .valley { stroke: #1e6ad4; stroke-width: 1.4px; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+  .sg-page svg .fold { stroke: #555; stroke-width: 1.4px; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+  /* (a pale halo keeps fold lines clear over paint) */
+  .sg-page svg .mountain, .sg-page svg .valley, .sg-page svg .fold { filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.95)); }
+  .sg-page svg .flat { stroke: #9a9a9a; stroke-width: 1px; stroke-dasharray: 1.5 3; vector-effect: non-scaling-stroke; }
+  .sg-page svg text { font-family: Helvetica, Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .sg-page svg .join { fill: #b3261e; font-weight: 700; }
+  .sg-page svg .split { fill: #1e6ad4; font-weight: 700; }
+  .sg-meta { flex: none; display: flex; align-items: center; gap: 6px; min-height: 30px; }
+  .sg-no { flex: 1; min-width: 0; font-size: 12.5px; color: rgba(246, 243, 234, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-dots { padding: 0; }
+  .sg-nav { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: var(--washi); display: grid; place-items: center; }
+  .sg-nav[disabled] { opacity: 0.35; }
+  .sg-nav svg.i { width: 18px; height: 18px; }
   .pp-stage { display: flex; align-items: center; gap: 4px; }
   .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(42vh, 340px); }
   .pp-page svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; background: #fff; border-radius: 3px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
@@ -1846,7 +1876,15 @@
         </div>
         <div class="pp-meta"><b id="ppPageNo" aria-live="polite">Page 1 of 1</b><div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div></div>
       </section>
-      <div class="ex-svgview" id="exSvgView" hidden role="img" aria-label="The flat pattern"></div>
+      <section class="ex-svgview" id="exSvgView" hidden aria-label="Pattern layouts">
+        <div class="sg-row" id="sgRow" role="radiogroup" aria-label="Pattern layouts: tap one to choose it"></div>
+        <div class="sg-meta">
+          <button type="button" class="sg-nav" id="sgPrev" aria-label="Previous layout"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
+          <span class="sg-no" id="sgNo" aria-live="polite"></span>
+          <span class="gdots sg-dots" id="sgDots" aria-hidden="true"></span>
+          <button type="button" class="sg-nav" id="sgNext" aria-label="Next layout"><svg class="i" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
+        </div>
+      </section>
       <section class="ex-replay" id="rpPanel" hidden aria-label="Making Replay">
         <div class="rp-stage"><video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video><button type="button" class="ex-snap" id="rpSnap" aria-label="Save the frame at the playhead as a PNG"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg></button></div>
         <div class="rp-bar">
