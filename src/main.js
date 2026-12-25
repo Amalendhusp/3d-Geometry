@@ -66,6 +66,8 @@ import './solids/paintseam.js'; // one Brush stroke runs on across seams and ont
 import './solids/presets.js'; // test scenes (?preset=joined, or ?presets lists them under ☰)
 import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV map, its files, the maps kept with a project
 import './solids/uvtex.js'; // Apply Artwork: a texture painted on that export, put back on the faces by the kept map
+import './solids/pvhold.js'; // Preview holds steady: its kind, your camera; no-tool taps inspect in both views
+import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no longer swings the panel
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';

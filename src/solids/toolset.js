@@ -4,9 +4,10 @@
 //
 //  - Edit: a pentagon leaf. Off (each time Edit is chosen) is Earlier Edit;
 //    on is Edit with folds.
-//  - Fold: a tortoise (the folded cube is Fold's toolbar button). On (each
-//    time Fold is chosen; the shell is raised) a tap folds the panel toward
-//    3D; off (the shell lies flat) a tap unfolds it toward flat. Where a panel has several
+//  - Fold: two hinged panels and a curved arrow (the folded cube is Fold's
+//    toolbar button). On, Fold (each time Fold is chosen; the arrow lifts
+//    the panel) a tap folds the panel toward 3D; off, Unfold (the arrow
+//    brings it down) a tap unfolds it toward flat. Where a panel has several
 //    hinges to turn about, they light up on the model and a tap near one
 //    turns it. A drag still swings the panel to any angle either way.
 //  - Delete: a pentagon. Off (each time Delete is chosen) deletes as before;
@@ -46,7 +47,7 @@ const useKey = (p, i) => `${p.id}#${i}`;
   if (rot) { rot.group = 0; rot.hidden = true; rot.name = 'Move'; }
   const set = (k, tip) => { const t = by(k); if (t) t.tip = tip; };
   set('modify', 'Drag a corner or an edge. The leaf at the left switches the style: off is Earlier Edit (corners and edges of flat panels; a tap on an edge switches hinge and cut), on is Edit with folds (grab a corner, an edge or a face of a closed solid; a face bent out of plane shows its diagonal fold and the net is worked out again)');
-  set('fold', 'Tap a panel to fold it toward 3D (the tortoise at the left on, its shell raised) or unfold it toward flat (off). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
+  set('fold', 'Tap a panel to fold it toward 3D (Fold in the round control at the left) or unfold it toward flat (Unfold). Where it can turn about several hinges they light up: tap near the one you want. A drag swings it to any angle');
   set('remove', 'Tap what to delete: it turns green; tap it again to delete it. With the pentagon at the left on, a tap selects one face of a 3D model and the second tap takes it away, leaving an opening');
   set('rotate', 'the round control at the left is on (a turning arrow): drag an object to turn it in any direction, and drag the round control up or down to raise or lower it. Tap it to slide the object along the table instead');
   set('move', 'the round control at the left is off (four arrows): drag an object to slide it along the table; near a matching free edge of another piece it snaps on and joins. Tap it to turn and lift it again');
@@ -185,7 +186,7 @@ W.foldTap = function (hit) {
     this.tapClear();
     if (all.length) {
       this.refreshStyles();
-      this.note(up ? `P${P.no} is already folded about its hinges. Turn the tortoise at the left off to unfold it toward flat, or drag it to another angle.` : `P${P.no} is already flat about its hinges. Turn the tortoise at the left on to fold it toward 3D.`, true);
+      this.note(up ? `P${P.no} stays: it is already folded about its hinges, and the round control is set to Fold. Tap the round control for Unfold to open it, or drag it to another angle.` : `P${P.no} stays: it is already flat about its hinges, and the round control is set to Unfold. Tap the round control for Fold to fold it up, or drag it to another angle.`, true);
       return;
     }
     return foldTap0.call(this, hit);   // (its own reasons: the table holds it, no hinge)

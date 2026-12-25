@@ -497,10 +497,10 @@ export class WorkspaceUI {
     if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
     const on = !!ws.roundOn?.();
     // (Move: a turning arrow with ↕ while a drag on it lifts; four arrows to slide)
-    const ICON = { edit: 't-leaf', fold: on ? 't-tortoise' : 't-tortoise-flat', delete: 't-delface', move: on ? 't-rotlift' : 't-slidemode', recess: 't-guides', layouts: 'a-alt' };
+    const ICON = { edit: 't-leaf', fold: on ? 't-foldup' : 't-unfold', delete: 't-delface', move: on ? 't-rotlift' : 't-slidemode', recess: 't-guides', layouts: 'a-alt' };
     const NAME = {
       edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
-      fold: on ? 'Tortoise on, shell raised: a tap folds a panel toward 3D. Tap the tortoise to unfold toward flat instead' : 'Tortoise off, shell flat: a tap unfolds a panel toward flat. Tap the tortoise to fold toward 3D instead',
+      fold: on ? 'Fold: a tap folds a panel up toward 3D. Tap for Unfold' : 'Unfold: a tap opens a panel toward flat. Tap for Fold',
       delete: on ? 'Delete a face, leaving an opening (on). Tap for normal deletion' : 'Normal deletion (off). Tap to delete one face of a 3D model, leaving an opening',
       move: on ? 'Turn and lift (on, as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Slide (off): drag the object to slide it along the table. Tap to turn and lift it again',
       recess: on ? 'Guides on: dashed lines show the edges a drag slides along; a cut snaps to marks at their midpoints and ends. Tap to turn the guides off' : 'Guides off. Tap to show the edges a drag slides along (dashed), with marks a cut snaps to',
@@ -508,6 +508,8 @@ export class WorkspaceUI {
     };
     const use = box.querySelector('use');
     if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
+    // (Fold's two panels are wide and low: drawn larger)
+    box.classList.toggle('k-fold', k === 'fold');
     const n = k === 'layouts' ? ws.layoutLabel() : '';
     const nEl = box.querySelector('.ws-mode-n');
     if (nEl.dataset.n !== n) {

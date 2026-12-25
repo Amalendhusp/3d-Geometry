@@ -241,7 +241,7 @@ export class HelpLabels {
     const R = {
       edit: [['Allow new folds'], on],
       recess: [[on ? 'Hide guides' : 'Show guides']],
-      fold: [[on ? 'Switch to unfold' : 'Switch to fold']],
+      fold: [[on ? 'Fold' : 'Unfold']],
       delete: [[on ? 'Delete whole object' : 'Delete a face']],
       move: [on ? ['Tap to slide', '↕ Drag to lift'] : ['Tap to rotate']],
       layouts: [['Try another net']],
