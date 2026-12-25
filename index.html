@@ -1026,6 +1026,12 @@
   .ws-placebar .pb-done { margin-left: auto; }
   /* Activity (Info → Make another net for this cube): one step at a time */
   .act-bar .act-msg { font-weight: 600; }
+  /* Place Image: what to do, then Choose image, Cancel and Place */
+  .img-bar .pb-row > button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; font-size: 13.5px; font-weight: 700; }
+  .img-bar .pb-row > button svg.i { width: 18px; height: 18px; }
+  .img-bar .pb-row > button[hidden] { display: none; }
+  .img-bar .pb-gap { flex: 1; }
+  @media (max-width: 360px) { .img-bar #imgChange span { display: none; } }
   .act-bar .act-sub { font-size: 12.5px; line-height: 1.35; color: var(--washi); opacity: 0.92; padding: 0 4px; max-height: 6.8em; overflow: auto; }
   .act-bar .act-sub[hidden], .act-bar .act-answer[hidden] { display: none; }
   .act-bar .act-sub[data-tone="ok"] { color: #8ff0b8; opacity: 1; }
@@ -1273,6 +1279,7 @@
   <symbol id="i-net" viewBox="0 0 24 24"><path d="M3 14h6v6H3zM9 14h6v6H9zM9 8h6v6H9zM15 8h6v6h-6z"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 14 5-5 5 5"/></symbol>
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2L18.5 7.8"/></symbol><symbol id="i-rename" viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10-4-4-10 10Z"/><path d="m12.5 7.5 4 4"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="4" y="4" width="7" height="7" rx="1.4"/><rect x="13" y="4" width="7" height="7" rx="1.4"/><rect x="4" y="13" width="7" height="7" rx="1.4"/><rect x="13" y="13" width="7" height="7" rx="1.4"/></g></symbol><symbol id="t-join-ready" viewBox="0 0 24 24"><path d="M12 6H3v12h9M12 6h9v12h-9"/><path d="M12 4.5v15" stroke-width="2.6"/></symbol><symbol id="t-slidemode" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></symbol><symbol id="t-rotlift" viewBox="0 0 24 24"><path d="M15.2 12.6a5.9 5.9 0 1 1-1.8-4.5"/><path d="M14.4 4.4v4h-4"/><path stroke-width="1.6" d="M20.8 5.2v13.6M18.6 7.4l2.2-2.2 2.2 2.2M18.6 16.6l2.2 2.2 2.2-2.2"/></symbol><symbol id="t-delface" viewBox="0 0 24 24"><path d="M14.5 3.5 21 7.2v8L14.5 19 8 15.2v-8Z"/><path d="M8 7.2l6.5 3.8L21 7.2M14.5 11v8"/><path d="M8 7.2l6.5 3.8v8L8 15.2Z" fill="currentColor" fill-opacity="0.42" stroke="none"/><path d="M2.6 10.4l5 2.9v6.6l-5-2.9Z" stroke-dasharray="none"/><path d="M5.4 9.2 3 7.8" stroke-width="1.4"/></symbol><symbol id="i-saveas" viewBox="0 0 24 24"><path d="M13.5 20H5.5A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4h10.2L20 8.3v4.2"/><path d="M8 4v4.5h6.5V4M8 20v-5.5h4"/><path d="M18 15v6M15 18h6"/></symbol><symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol><symbol id="i-app" viewBox="0 0 24 24"><path d="M2.6 17.8 12 3v14.8Z" style="fill:#fbf6ea;stroke:#23253a;stroke-width:1.3;stroke-linejoin:round"/><path d="M12 3 21.4 14.9 12 21Z" style="fill:#e8c88a;stroke:#23253a;stroke-width:1.3;stroke-linejoin:round"/><path d="M12 4.6v15" style="fill:none;stroke:#d8452f;stroke-width:1.7;stroke-dasharray:2.6 1.9;stroke-linecap:butt"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2"/><circle cx="9" cy="9.7" r="1.7"/><path d="m4 17.4 5.2-5 3.6 3.4 2.6-2.4 4.6 4.3"/></symbol>
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
   <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.2 8.2h3.1l1.7-2.6h6l1.7 2.6h3.1a1.2 1.2 0 0 1 1.2 1.2v8.8a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 18.2V9.4a1.2 1.2 0 0 1 1.2-1.2Z"/><circle cx="12" cy="13.6" r="3.5"/><path d="M17.6 10.9h.01" stroke-width="2.2"/></symbol>
@@ -1481,6 +1488,7 @@
     <button type="button" id="wsPicker3dMore" class="glass ws-more" title="Choose another 3D object" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-grid"/></svg><span class="sr">Choose another 3D object</span></button>
   </div>
   <div class="glass ws-col ws-inkcol" role="group" aria-label="Draw">
+    <button type="button" id="wsImage" class="ws-inkbtn" aria-pressed="false" title="Place Image: tap a face, then choose a photo (tap again to finish)"><svg class="i"><use href="#i-image"/></svg><span class="sr">Place Image</span></button>
     <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
     <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
   </div>
@@ -1521,6 +1529,16 @@
 <div class="glass ws-pop pop" id="wsInfo" hidden></div>
 <div class="glass ws-pop pop" id="wsErrors" hidden></div>
 
+<div class="glass ws-placebar img-bar" id="imgBar" hidden role="group" aria-label="Place Image">
+  <div class="pb-msg" id="imgMsg" role="status" aria-live="polite"></div>
+  <div class="pb-row">
+    <button type="button" id="imgChange"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg><span>Choose image</span></button>
+    <span class="pb-gap"></span>
+    <button type="button" id="imgCancel">Cancel</button>
+    <button type="button" id="imgOk" class="pb-ok"><svg class="i" aria-hidden="true"><use href="#i-tick"/></svg><span>Place</span></button>
+  </div>
+</div>
+<input type="file" id="wsImageFile" accept="image/*" hidden tabindex="-1" aria-hidden="true">
 <div class="glass ws-placebar act-bar" id="actBar" hidden role="group" aria-label="Activity: Make another net for this cube">
   <div class="pb-msg act-msg" id="actMsg" role="status" aria-live="polite"></div>
   <div class="act-sub" id="actSub" hidden></div>

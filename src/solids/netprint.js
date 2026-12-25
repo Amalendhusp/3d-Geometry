@@ -1019,7 +1019,7 @@ export function netSVGDoc(plan, opts = {}) {
   const out = [];
   const layer = (id, label, body) => out.push(`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${label}">${body}</g>`);
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
   out.push(`<title>${esc(opts.title || 'Net')}</title>`);
   out.push(`<desc>1:1 in millimetres: one unit is one millimetre of the model (the pattern is ${f2(pw)} × ${f2(ph)} mm). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork,${D.tab.length ? ' Glue tabs,' : ''} Folds (one path per fold), Cut (the outline), Labels (join numbers)${withLegend ? ", and Legend (below the pattern, apart from it)" : withCredit ? ", and Credit (below the pattern)" : ""}.</desc>`);
   out.push('<style>.panel{fill:#fff;stroke:none}.cut{stroke:#000;stroke-width:0.3;fill:none}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.fold{stroke:#555;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}.tabfold{stroke:#d4462a;stroke-width:0.25;stroke-dasharray:4 1.2 0.8 1.2}.tab{fill:#e4e4e4;stroke:none}path{fill:none;stroke-linecap:round;stroke-linejoin:round}path.panel,path.tab{stroke:none}path.panel{fill:#fff}path.tab{fill:#e4e4e4}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.join{fill:#b3261e;font-weight:700}.split{fill:#1e6ad4;font-weight:700}.id{fill:#555}.key-text{fill:#333;text-anchor:start}.key-title{fill:#181c38;font-weight:700;text-anchor:start}.check-line{stroke:#000;stroke-width:0.3;fill:none}</style>');
@@ -1113,11 +1113,11 @@ function artSVG(p, a, q, id) {
   if (a.fill) out.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
   if (a.tex && a.tex.src) {
     const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
-    out.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${a.tex.src}"/>`);
+    out.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" xlink:href="${a.tex.src}"/>`);
   }
   for (const g of a.regions || []) {
     const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
-    out.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${g.src}"${op(g.o)}/>`);
+    out.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" xlink:href="${g.src}"${op(g.o)}/>`);
   }
   // (artwork is drawn at the face's own scale: q is already in output units)
   const k = dist(q[0], q[1]) / (p.verts[0].distanceTo(p.verts[1]) || 1);

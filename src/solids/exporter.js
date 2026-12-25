@@ -196,7 +196,7 @@ export function netSVG(shell, opts = {}) {
   const path = (segs) => segs.map(([a, b]) => `M${X(a)} ${Y(a)}L${X(b)} ${Y(b)}`).join('');
   const out = [];
   out.push(`<?xml version="1.0" encoding="UTF-8"?>`);
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${fmt(W)}mm" height="${fmt(H)}mm" viewBox="0 0 ${fmt(W)} ${fmt(H)}">`);
   out.push(`<title>${escapeXml(title)}</title>`);
   out.push(`<desc>Full size, units mm. Seen from the outside (printed side). ${edgeText}. ${polys.size} of ${shell.panels.length} panels, ${check.exportable.length} piece(s)${check.excluded.length ? `; not exported: ${check.excluded.map((pc) => `piece ${pc.index} (${pc.valid ? 'not flat' : 'invalid panels'})`).join(', ')}` : ''}.</desc>`);
   out.push('<style>.cut{stroke:#000;stroke-width:0.3}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}path{fill:none;stroke-linecap:round}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.edge{fill:#b3261e;font-weight:700}.id{fill:#555}.legend{fill:#333;text-anchor:start}</style>');
@@ -224,13 +224,13 @@ export function netSVG(shell, opts = {}) {
       if (a.tex && a.tex.src) {
         const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
         const x0 = +X(p0), y0 = +Y(p0);
-        artOut.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" href="${a.tex.src}"/>`);
+        artOut.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" xlink:href="${a.tex.src}"/>`);
       }
       // filled regions: an image of each area, placed by the map of its pixel grid
       for (const g of a.regions || []) {
         const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
         const x0 = +X(p0), y0 = +Y(p0);
-        artOut.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" href="${g.src}"${op(g.o)}/>`);
+        artOut.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${fmt(+X(pi) - x0)} ${fmt(+Y(pi) - y0)} ${fmt(+X(pj) - x0)} ${fmt(+Y(pj) - y0)} ${fmt(x0)} ${fmt(y0)})" xlink:href="${g.src}"${op(g.o)}/>`);
       }
       for (const st of a.strokes || []) {
         const q = st.pts.map(map);

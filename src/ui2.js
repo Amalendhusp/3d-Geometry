@@ -247,6 +247,10 @@ export class WorkspaceUI {
     on('#wsPlaceOk2', () => ws.confirmPlace());
     on('#wsPlaceNo2', () => ws.cancelConfirm());
     // Brush and Fill (left), and the round colour control while drawing
+    on('#wsImage', () => ws.imgButton());
+    on('#imgChange', () => ws.imgChange());
+    on('#imgCancel', () => { if (!ws.imgCancel()) ws.imgOff(); });
+    on('#imgOk', () => ws.imgConfirm());
     on('#wsBrush', () => ws.drawButton('brush'));
     on('#wsFill', () => ws.drawButton('fill'));
     this.initInk();
@@ -684,6 +688,30 @@ export class WorkspaceUI {
     box.querySelector('.ink-stroke').setAttribute('d', d);
   }
 
+  // Place Image: its button lit while on, and the bar under the model.
+  renderImg() {
+    const ws = this.app.solids;
+    const st = ws.imgPlace;
+    const b = $('#wsImage');
+    if (!b) return;
+    if (b.getAttribute('aria-pressed') !== String(!!st)) b.setAttribute('aria-pressed', String(!!st));
+    const bar = $('#imgBar');
+    bar.hidden = !st;
+    if (!st) return;
+    const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const msg = {
+      face: 'Tap the face for the image.',
+      pick: 'Choose a photo or picture for the face.',
+      loading: 'Preparing the image…',
+      adjust: touch ? 'Drag to move · pinch to scale · twist to turn · tap the image to place it' : 'Drag to move · wheel to scale · Shift+wheel to turn · click the image to place it',
+    }[st.stage] || '';
+    if ($('#imgMsg').textContent !== msg) $('#imgMsg').textContent = msg;
+    $('#imgChange').hidden = !(st.stage === 'pick' || st.stage === 'adjust');
+    $('#imgChange').querySelector('span').textContent = st.stage === 'adjust' ? 'Another image' : 'Choose image';
+    $('#imgOk').hidden = st.stage !== 'adjust';
+    $('#imgCancel').textContent = st.stage === 'adjust' ? 'Cancel' : 'Stop';
+  }
+
   renderInk() {
     const ws = this.app.solids;
     const d = ws.state.draw;
@@ -722,13 +750,13 @@ export class WorkspaceUI {
     if (!this.cornerObs) {
       const again = () => { if (!this.cornerDue) { this.cornerDue = true; requestAnimationFrame(() => { this.cornerDue = false; this.placeCorner(); }); } };
       this.cornerObs = new MutationObserver(again);
-      for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
+      for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar, #imgBar')) this.cornerObs.observe(el, { attributes: true, attributeFilter: ['hidden', 'class', 'style'], childList: true, subtree: true, characterData: true });
       addEventListener('resize', again);
     }
     const H = innerHeight, cw = corner.getBoundingClientRect();
     const x0 = innerWidth - Math.max(cw.width, 50) - 14;
     let lift = 10;
-    for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar')) {
+    for (const el of document.querySelectorAll('.mirror-bar, #pvAltBar, #actBar, #imgBar')) {
       if (el.hidden || !el.getClientRects().length) continue;
       const b = el.getBoundingClientRect();
       if (b.right > x0 && b.top > H * 0.45) lift = Math.max(lift, H - b.top + 8);
@@ -1017,6 +1045,7 @@ export class WorkspaceUI {
       }
     }
     this.renderInk();
+    this.renderImg();
     this.renderMode();
     this.renderPlaceOpts();
     // (the joystick is Cut & Join's; Move lifts with its swirl)
