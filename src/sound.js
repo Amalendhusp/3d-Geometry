@@ -16,10 +16,26 @@
 // a time; Silent stops it at once (a 30 ms
 // fade, so it ends without a click) and lets the audio device sleep. Sound
 // is separate from the theme.
+//
+// track(mode, seconds) renders a sound off line for a Making Replay video
+// (the same calls and stream, scheduled ahead with a seeded random choice,
+// so the preview heard in Export and the MP4 are the same sound).
 
 import { makeSound, RATE } from './soundsynth.js';
 
 export const SOUND_KEYS = ['silent', 'nature', 'dance'];
+
+// A small seeded random source (mulberry32): the same seed, the same draws.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 export const SOUND_LABELS = { silent: 'Silent', nature: 'Nature', dance: 'Light dance' };
 // Each loop is made at the same loudness; this is how loud it plays (low).
 const LEVEL = { nature: 0.2, dance: 0.24 };
@@ -39,6 +55,10 @@ export class Sound {
     this.jobs = new Map();
     this.jobN = 0;
     this.engine = null;   // (where the last loop was made: 'worker' or 'page')
+    this.seeds = {};      // (Making Replay: one seed per sound for this visit)
+    this.tracks = new Map();
+    this.aud = null;      // (Making Replay's preview playing: { src, g })
+    this.duckers = new Set();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => this.onVisibility());
   }
 
@@ -99,9 +119,12 @@ export class Sound {
     } else this.playNature(v, buf, t);
   }
 
-  // Nature, put together as it plays (see the top of this file).
-  playNature(v, set, t) {
-    const ctx = this.ctx, rnd = Math.random;
+  // Nature, put together as it plays (see the top of this file). Off line
+  // (a Making Replay track) everything up to `until` is scheduled at once,
+  // with seeded random choices: one stream each for the stream's drift and
+  // the birds, so a longer track begins the same way as a shorter one.
+  playNature(v, set, t, ctx = this.ctx, until = null, rand = null) {
+    const rndS = rand ? rand.s : Math.random, rndW = rand ? rand.w : Math.random, rnd = rand ? rand.b : Math.random;
     // the stream: both beds loop from a random point, each through its own level
     const beds = set.beds.map((buf) => {
       const src = ctx.createBufferSource();
@@ -110,7 +133,7 @@ export class Sound {
       const bg = ctx.createGain();
       src.connect(bg);
       bg.connect(v.gain);
-      src.start(t, rnd() * buf.duration);
+      src.start(t, rndS() * buf.duration);
       v.sources.add(src);
       bg.src = src;
       return bg;
@@ -118,17 +141,17 @@ export class Sound {
     // Balance (an angle: both beds at equal power at 45°) and fullness wander
     // to a new point every 5 to 13 s, by a little: the stream is heard all
     // the time, its flow only changing (no lulls).
-    let ang = 0.5 + rnd() * 0.6, full = 0.95;
+    let ang = 0.5 + rndW() * 0.6, full = 0.95;
     const level = (a, f) => [f * Math.cos(a), f * Math.sin(a)];
     level(ang, full).forEach((x, i) => { beds[i].gain.setValueAtTime(x, t); beds[i].src.playbackRate.setValueAtTime(1, t); });
     const wander = (at) => {
-      const dur = 5 + rnd() * 8;
-      full = 0.88 + rnd() * 0.16;
-      ang = Math.min(1.25, Math.max(0.32, ang + (rnd() - 0.5) * 0.7));
+      const dur = 5 + rndW() * 8;
+      full = 0.88 + rndW() * 0.16;
+      ang = Math.min(1.25, Math.max(0.32, ang + (rndW() - 0.5) * 0.7));
       level(ang, full).forEach((x, i) => beds[i].gain.linearRampToValueAtTime(x, at + dur));
       // (each bed's speed drifts a few per cent too, too little to hear, so
       // its water never lines up with itself again)
-      for (const b of beds) b.src.playbackRate.linearRampToValueAtTime(0.97 + rnd() * 0.06, at + dur);
+      for (const b of beds) b.src.playbackRate.linearRampToValueAtTime(0.97 + rndW() * 0.06, at + dur);
       return at + dur;
     };
     // The birds, now and then and at no fixed pace. Each time one of:
@@ -199,13 +222,122 @@ export class Sound {
     // (planned a few seconds ahead on the audio clock; nothing moves while
     // the page is hidden, as the audio device is asleep then)
     const tick = () => {
-      if (this.voice !== v) return;
-      const ahead = ctx.currentTime + 3;
+      if (until === null && this.voice !== v) return;
+      const ahead = until === null ? ctx.currentTime + 3 : until;
       while (nextW < ahead) nextW = wander(Math.max(nextW, ctx.currentTime));
       while (nextB < ahead) nextB = bird(Math.max(nextB, ctx.currentTime + 0.05));
     };
     tick();
-    v.timer = setInterval(tick, 500);
+    if (until === null) v.timer = setInterval(tick, 500);
+  }
+
+  // Wake the audio device (from a tap, as browsers require); null where
+  // there is none.
+  wake() {
+    const ctx = this.context();
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    return ctx;
+  }
+
+  // Making Replay's preview: a few seconds of a rendered track from `from`,
+  // at its own level (not the workspace sound's), with the workspace sound
+  // held down meanwhile.
+  audition(buf, from = 0, len = 6) {
+    this.stopAudition();
+    const ctx = this.wake();
+    if (!ctx || !buf) return false;
+    const dur = Math.min(len, buf.duration - from);
+    if (dur <= 0.1) return false;
+    const t = ctx.currentTime + 0.03;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + 0.12);
+    g.gain.setValueAtTime(1, t + Math.max(0.12, dur - 0.7));
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    g.connect(ctx.destination);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(g);
+    src.start(t, from, dur);
+    const a = { src, g, mode: null };
+    src.onended = () => { try { g.disconnect(); } catch { /* gone */ } if (this.aud === a) { this.aud = null; this.duck('audition', false); } };
+    this.aud = a;
+    this.duck('audition', true);
+    return true;
+  }
+
+  stopAudition() {
+    const a = this.aud;
+    if (!a) return;
+    this.aud = null;
+    try { a.g.gain.cancelScheduledValues(0); a.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); a.src.stop(this.ctx.currentTime + 0.08); } catch { /* stopped */ }
+    this.duck('audition', false);
+  }
+
+  // Hold the workspace sound down while Making Replay plays its own (a
+  // preview, or the video made), and bring it back after. The setting
+  // itself is not changed.
+  duck(why, on) {
+    if (on) this.duckers.add(why); else this.duckers.delete(why);
+    if (!this.out || !this.ctx) return;
+    const t = this.ctx.currentTime, down = this.duckers.size > 0;
+    try {
+      this.out.gain.cancelScheduledValues(t);
+      this.out.gain.setValueAtTime(this.out.gain.value, t);
+      this.out.gain.linearRampToValueAtTime(down ? 0 : 1, t + 0.25);
+    } catch { /* ignore */ }
+    if (!down && this.mode === 'silent' && !this.aud) this.sleepSoon();
+  }
+
+  // A Making Replay track: `mode` for `seconds`, rendered off line at 48 kHz
+  // stereo, fading in at the start and out at the end, and brought up to a
+  // clear level for a video (the workspace plays it low, in the background).
+  // The same mode and length give the same track for this visit. Resolves
+  // to an AudioBuffer, or null for Silent or where audio cannot be rendered.
+  track(mode, seconds) {
+    if (!SOUND_LABELS[mode] || mode === 'silent' || !(seconds > 0)) return Promise.resolve(null);
+    const OAC = typeof window !== 'undefined' && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
+    if (!OAC) return Promise.resolve(null);
+    const rate = 48000;
+    const n = Math.max(1, Math.round(seconds * rate));
+    const key = `${mode}|${n}`;
+    if (this.tracks.has(key)) return this.tracks.get(key);
+    if (!this.seeds[mode]) this.seeds[mode] = (Math.random() * 2 ** 32) >>> 0;
+    const seed = this.seeds[mode];
+    const p = this.buffer(mode).then(async (set) => {
+      const ctx = new OAC(2, n, rate);
+      const g = ctx.createGain();
+      const end = n / rate, fade = Math.min(1.5, end * 0.12), rise = Math.min(1.2, end * 0.1);
+      g.gain.setValueAtTime(0, 0);
+      g.gain.linearRampToValueAtTime(LEVEL[mode], rise);
+      g.gain.setValueAtTime(LEVEL[mode], Math.max(rise, end - fade));
+      g.gain.linearRampToValueAtTime(0, end);
+      g.connect(ctx.destination);
+      const v = { mode, gain: g, sources: new Set(), timer: 0 };
+      if (set.loop) {
+        const src = ctx.createBufferSource();
+        src.buffer = set.loop;
+        src.loop = true;
+        src.connect(g);
+        src.start(0);
+      } else {
+        const rand = { s: seeded(seed), w: seeded(seed ^ 0x9e3779b9), b: seeded(seed ^ 0x85ebca6b) };
+        this.playNature(v, set, 0, ctx, end, rand);
+      }
+      const buf = await ctx.startRendering();
+      // (a clear level: the loudest moment at about -3 dB, leaving the encoder
+      // room, and never more than 4× up)
+      let peak = 0;
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
+      const k = peak > 0 ? Math.min(4, 0.7 / peak) : 1;
+      if (k !== 1) for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; }
+      return buf;
+    });
+    p.catch(() => this.tracks.delete(key));
+    // (only the latest few kept)
+    this.tracks.set(key, p);
+    while (this.tracks.size > 4) this.tracks.delete(this.tracks.keys().next().value);
+    return p;
   }
 
   stopNow() {
@@ -229,7 +361,7 @@ export class Sound {
   // After Silent the audio device sleeps (no work, no battery).
   sleepSoon() {
     this.sleepT = setTimeout(() => {
-      if (this.mode === 'silent' && this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+      if (this.mode === 'silent' && !this.aud && this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
     }, 250);
   }
 
@@ -243,7 +375,10 @@ export class Sound {
     if (this.buffers.has(mode)) return Promise.resolve(this.buffers.get(mode));
     if (!this.rendering.has(mode)) {
       const ab = ({ L, R }) => {
-        const buf = this.ctx.createBuffer(2, L.length, RATE);
+        // (a buffer belongs to no context: a replay track can be made
+        // before any sound has been played)
+        let buf;
+        try { buf = new AudioBuffer({ numberOfChannels: 2, length: L.length, sampleRate: RATE }); } catch { buf = this.context().createBuffer(2, L.length, RATE); }
         buf.getChannelData(0).set(L);
         buf.getChannelData(1).set(R);
         return buf;

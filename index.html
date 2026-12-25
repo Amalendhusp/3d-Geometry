@@ -429,6 +429,9 @@
   .ex-pace button { display: inline-flex; align-items: baseline; gap: 6px; }
   .ex-pace .pace-t { font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.72; }
   .ex-pace .pace-t[hidden] { display: none; }
+  /* Making Replay's sound: the Scenery panel's three, small */
+  .ex-sound button { display: inline-flex; align-items: center; gap: 5px; }
+  .ex-sound .i { width: 15px; height: 15px; flex: none; }
   .sheet p.ex-desc { margin: 6px 2px 8px; font-size: 12.5px; color: rgba(246, 243, 234, 0.75); }
   .ex-row .ex-desc { margin: 0 2px; }
   .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
@@ -472,6 +475,7 @@
   @media (max-width: 360px) {
     .ex-tab svg.i { display: none; }
     .ex-seg button { padding: 0 7px; }
+    .ex-sound .i { display: none; }
   }
 
   @media (max-width: 640px) {
@@ -1878,6 +1882,9 @@
     <section class="ex-opts" data-opts="video" aria-label="Making Replay" hidden>
       <div class="ex-row">
         <div class="ex-seg ex-pace" id="rpPace" role="radiogroup" aria-label="Replay length"><button type="button" role="radio" data-pace="1" aria-checked="true" aria-describedby="exDesc-video">Full<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.5" aria-checked="false" aria-describedby="exDesc-video">½<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.25" aria-checked="false" aria-describedby="exDesc-video">¼<span class="pace-t" hidden></span></button></div>
+      </div>
+      <div class="ex-row">
+        <div class="ex-seg ex-sound" id="rpSound" role="radiogroup" aria-label="Replay sound"><button type="button" role="radio" data-snd="silent" aria-checked="true"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg>Silent</button><button type="button" role="radio" data-snd="nature" aria-checked="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg>Nature</button><button type="button" role="radio" data-snd="dance" aria-checked="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Light dance</button></div>
       </div>
       <p class="ex-desc" id="exDesc-video">Replay your process</p>
     </section>

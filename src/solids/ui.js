@@ -6,6 +6,8 @@ import { makeBackup, readBackup, restoreBackup } from './backup.js';
 import { studioThumb, studioThumbOf, studioView, STUDIO_AZ, STUDIO_EL, THUMB_V } from './thumbs.js';
 import { projects } from './projects.js';
 import { BUILD } from '../version.js';
+import { TL_FPS } from './tlvideo.js';
+import { SOUND_LABELS as SOUND_NAMES } from '../sound.js';
 
 // Where the app runs as an ordinary web page (it saves every file type).
 export const WEB_APP = 'https://amalendhusp.github.io/3d-Geometry/';
@@ -79,7 +81,7 @@ export class SolidsUI {
     on('#addCubeBtn', () => ws.addSolid(ws.addType));
     $('#addTypeSel').addEventListener('change', (e) => ws.setAddType(e.target.value));
     // (closing Export while a video is being made stops it)
-    on('#exportClose', () => { if (this.tlBusy) this.tlBusy.abort(); this.rpPause(); $('#exportDialog').hidden = true; });
+    on('#exportClose', () => { if (this.tlBusy) this.tlBusy.abort(); this.rpPause(); this.app.sound?.duck?.('replay', false); $('#exportDialog').hidden = true; });
     // Export: three cards, one chosen at a time, and its formats below. A tap
     // on a card, a format or a size only chooses; the one action at the
     // bottom right (Download …, Preview PDF, Create Replay) makes the file.
@@ -87,8 +89,10 @@ export class SolidsUI {
     // to begin with).
     this.exKind = 'model';
     this.exFmt = { model: 'usdz', net: 'pdf', video: 'mp4' };
-    // Making Replay's length: Full, ½ or ¼
+    // Making Replay's length: Full, ½ or ¼; and its sound (Silent to begin
+    // with, whatever the workspace's sound is)
     this.tlPace = 1;
+    this.rpSound = 'silent';
     this.exUV = { res: 4096, mtl: true };
     this.exUSDZ = { res: 4096 };
     this.pp = { open: false, edge: DEFAULT_SHORTEST, budget: PAGE_BUDGET, page: 0, key: null, keep: null };
@@ -119,6 +123,20 @@ export class SolidsUI {
       this.rpPause();
       this.clearExportMsg();
       this.renderExport();
+    }));
+    $$('#rpSound [data-snd]').forEach((b) => b.addEventListener('click', () => {
+      if (this.tlBusy) return;
+      const m = b.dataset.snd;
+      // (the audio device wakes inside the tap, as phones require)
+      if (m !== 'silent') this.app.sound?.wake?.();
+      if (this.rpSound !== m) {
+        this.rpSound = m;
+        this.rpPause();
+        this.clearExportMsg();
+        this.renderExport();
+        this.rpResound();
+      }
+      this.rpHear();
     }));
     on('#exGo', () => this.exAction());
     on('#uvShowBtn', () => this.showUVIssue());
@@ -679,6 +697,12 @@ export class SolidsUI {
       t.hidden = !L;
       b.setAttribute('aria-label', L ? `${PACE_WORDS[f]}, ${lengthText(L.sec)}` : PACE_WORDS[f]);
     }
+    for (const b of $$('#rpSound [data-snd]')) {
+      const on = b.dataset.snd === this.rpSound;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.setAttribute('aria-disabled', String(busy));
+    }
     const tex = this.exFmt.model === 'usdz' || this.exFmt.model === 'uv' || this.exFmt.model === 'glb';
     $('#texRes').hidden = !tex;
     for (const b of $$('#texRes [data-res]')) {
@@ -974,12 +998,12 @@ export class SolidsUI {
     } else {
       const ext = this.tlExt() || 'mp4';
       file = `${base}.${ext}`;
-      const t = this.tlLast;
-      const made = t && t.key === this.tlKeyNow();
+      const made = this.tlMade();
       // (progress shows once, on the bar under the frame being made; the
       // replay's length once, beside its scrubber)
       if (this.tlBusy) { label = 'Creating…'; detail = ''; }
-      else if (made) { label = `Download ${ext.toUpperCase()}`; detail = ''; }
+      else if (made && this.rpMixing) { label = `Download ${made.ext.toUpperCase()}`; detail = 'Adding the sound…'; off = true; }
+      else if (made) { label = `Download ${made.ext.toUpperCase()}`; detail = made.sound !== 'silent' ? `With ${SOUND_NAMES[made.sound] || 'sound'}` : ''; }
       else { label = 'Create Replay'; detail = this.exVideo && this.exVideo.sec ? `About ${lengthText(this.exVideo.sec)}` : (this.exVideo && this.exVideo.short) || ''; }
     }
     const working = this.exBusy === k || (k === 'video' && !!this.tlBusy);
@@ -1406,8 +1430,9 @@ export class SolidsUI {
   // The replay's action: Create Replay, or Download once it is made (it
   // plays here first, to watch before it is saved).
   async replayTap() {
-    const t = this.tlLast;
-    if (t && t.key === this.tlKeyNow()) {
+    const t = this.tlMade();
+    if (t && this.rpMixing) return;
+    if (t) {
       if (await this.download(t.blob, t.name)) this.note(`Saved ${t.name}.`, false, `Video saved: ${t.name}, ${t.width} × ${t.height}, ${lengthText(t.seconds)}.`);
       return;
     }
@@ -1430,6 +1455,9 @@ export class SolidsUI {
     });
     sc.addEventListener('change', () => { this.rpScrubbing = false; this.rpTime(); });
     for (const ev of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'seeked']) v.addEventListener(ev, () => this.rpTime());
+    // (the replay's own sound plays alone: the workspace's is held down meanwhile)
+    v.addEventListener('play', () => { this.app.sound?.stopAudition?.(); if (!v.muted) this.app.sound?.duck?.('replay', true); });
+    for (const ev of ['pause', 'ended', 'emptied']) v.addEventListener(ev, () => this.app.sound?.duck?.('replay', false));
   }
 
   rpDur() {
@@ -1449,7 +1477,63 @@ export class SolidsUI {
     $('#rpPlay use').setAttribute('href', playing ? '#i-pause' : '#i-play');
   }
 
-  rpPause() { const v = $('#rpVideo'); if (v && !v.paused) v.pause(); }
+  rpPause() { const v = $('#rpVideo'); if (v && !v.paused) v.pause(); this.app.sound?.stopAudition?.(); }
+
+  // The replay made for the record as it is now, with the sound chosen (or
+  // one that can take it without being made again), or null.
+  tlMade() {
+    const t = this.tlLast;
+    if (!t || this.tlBusy || t.key !== this.tlKeyNow()) return null;
+    return (t.want || t.sound) === this.rpSound || t.video ? t : null;
+  }
+
+  // The replay's length at a pace, to the frame, as Create Replay makes it.
+  rpSecondsFor(f) {
+    const lens = this.ws.tlLengths ? this.ws.tlLengths() : null;
+    const L = lens && lens.find((x) => x.f === f);
+    return L ? Math.max(1, Math.round(L.sec * TL_FPS)) / TL_FPS : 0;
+  }
+
+  // The sound chosen, heard for a few seconds from the playhead (the frame
+  // picked, or the video's own time once it is made): the same sound, from
+  // the same point, as the video will have.
+  async rpHear() {
+    const snd = this.app.sound;
+    if (!snd || !snd.track) return;
+    snd.stopAudition();
+    if (this.rpSound === 'silent') return;
+    const t = this.tlMade();
+    const sec = t ? t.seconds : this.rpSecondsFor(this.tlPace);
+    if (!sec) return;
+    let from = t ? ($('#rpVideo').currentTime || 0) : (this.stillU || 0);
+    if (from > sec - 1.5) from = 0;
+    const n = (this.rpHearN = (this.rpHearN || 0) + 1);
+    const want = this.rpSound;
+    const buf = await snd.track(want, sec).catch((e) => { console.warn('replay sound', e); return null; });
+    if (n !== this.rpHearN || want !== this.rpSound || !buf || $('#exportDialog').hidden || this.exKind !== 'video' || this.tlBusy) return;
+    if (t && !$('#rpVideo').paused) return;
+    snd.audition(buf, from, 6);
+  }
+
+  // A replay already made takes the new sound: the video is kept and only
+  // its sound is made again (where the browser's recorder made it, Create
+  // Replay makes it again).
+  async rpResound() {
+    const t = this.tlLast;
+    if (!t || t.key !== this.tlKeyNow() || (t.want || t.sound) === this.rpSound || !t.video || !this.ws.tlRemux) return;
+    const want = this.rpSound;
+    const n = (this.rpMixN = (this.rpMixN || 0) + 1);
+    this.rpMixing = true;
+    this.renderFoot();
+    let r = null;
+    try { r = await this.ws.tlRemux(t.video, want); } catch (e) { console.warn('replay sound', e); }
+    if (n !== this.rpMixN) return;
+    this.rpMixing = false;
+    if (r && this.tlLast === t) Object.assign(t, { blob: r.blob, bytes: r.blob.size, sound: r.sound, want, soundNote: r.soundNote, audio: r.audio });
+    this.renderExport();
+    if (!r) this.note('The sound could not be added: the replay keeps its earlier sound.', true);
+    else if (r.soundNote) this.note(r.soundNote, true);
+  }
 
   rpReveal() {
     requestAnimationFrame(() => { $('#rpPanel').scrollIntoView?.({ block: 'nearest' }); $('#rpPlay').focus({ preventScroll: true }); });
@@ -1457,19 +1541,24 @@ export class SolidsUI {
 
   // The replay player: the video made, to play, pause and scrub, then save.
   renderReplay() {
-    const t = this.tlLast;
+    const t = this.tlMade();
     // (a replay made before the latest changes is made again with Create Replay)
-    const show = this.exKind === 'video' && !!t && t.key === this.tlKeyNow() && !this.tlBusy;
+    const show = this.exKind === 'video' && !!t;
     $('#rpPanel').hidden = !show;
     if (!show) { this.rpPause(); return; }
     const v = $('#rpVideo');
     if (this.rpBlob !== t.blob) {
+      // (the same replay with another sound keeps its playhead)
+      const at = this.rpBlob && this.rpKey === t.key ? v.currentTime || 0 : 0;
       if (this.rpUrl) URL.revokeObjectURL(this.rpUrl);
       this.rpBlob = t.blob;
+      this.rpKey = t.key;
       this.rpUrl = URL.createObjectURL(t.blob);
+      v.muted = !t.audio;
       v.poster = this.exShotUrl() || '';
       v.src = this.rpUrl;
       v.load();
+      if (at > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = Math.min(at, v.duration || at); } catch { /* not yet */ } }, { once: true });
     }
     this.rpTime();
   }
@@ -1482,6 +1571,8 @@ export class SolidsUI {
     this.rpPause();
     this.rpOpen = false;
     this.freeStill();
+    // (from the tap: the audio device wakes for a recorder that takes the sound live)
+    if (this.rpSound !== 'silent') this.app.sound?.wake?.();
     const ac = new AbortController();
     this.tlBusy = ac;
     this.clearExportMsg();
@@ -1505,6 +1596,7 @@ export class SolidsUI {
       r = await ws.tlExport({
         name: name0,
         pace: this.tlPace,
+        sound: this.rpSound,
         signal: ac.signal,
         profile: {},
         onProgress: (f, n, cv) => {
@@ -1529,11 +1621,12 @@ export class SolidsUI {
       if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
     }
     const name = `${base}.${r.ext}`;
-    this.tlLast = { blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.tlLast = { sound: r.sound || 'silent', want: this.rpSound, soundNote: r.soundNote || '', audio: r.audio || null, video: r.video || null, blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
     this.rpOpen = true;
     this.renderExport();
     this.rpReveal();
-    this.note('', false, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
+    const withSnd = r.sound && r.sound !== 'silent' ? `, with ${SOUND_NAMES[r.sound]}` : '';
+    this.note(r.soundNote || '', !!r.soundNote, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${withSnd}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
   }
 
   // The persistent issue list (Layout and Shape tools).
