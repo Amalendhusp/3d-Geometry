@@ -237,7 +237,9 @@ W.tlRoundState = function () {
 const rdLive = (rd) => !!rd && ((rd.startsWith('ink|') && rd.endsWith('|1')) || (rd.startsWith('mode|') && !rd.endsWith('|')) || (rd.startsWith('joy|') && rd !== 'joy|0.00,0.00'));
 
 // A sample of the model, the camera and the toolbar, if any of them changed.
-W.tlSample = function (force = false) {
+// force: sample now, even within SAMPLE_MS of the last; and keep the sample
+// even if nothing changed, unless onlyChanged.
+W.tlSample = function (force = false, onlyChanged = false) {
   const tl = this.tl;
   if (!tl || tl.off || !this.app || !this.app.surface) return;
   const now = performance.now() - tl.t0;
@@ -301,7 +303,7 @@ W.tlSample = function (force = false) {
     const now2 = sig ? ghostCapture(this, ov) : null;
     if (now2 !== ov) { ov = now2; ovMoved = true; }
   }
-  if (!force && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved && !rdMoved && !scMoved) { tl.lastAt = now; return; }
+  if ((!force || onlyChanged) && !geo && !camMoved && !barMoved && !mkMoved && !ovMoved && !rdMoved && !scMoved) { tl.lastAt = now; return; }
   const s = { t: now, P: geo || !tl.samples.length ? P : tl.samples[tl.samples.length - 1].P, G, cam, bar: barKey, mk, geo: geo && tl.samples.length > 0, ov, rd, sc };
   // (a copy that came, went, moved or turned plays like a change of the
   // model; so does a round control being dragged: the brush size, a lift)

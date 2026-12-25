@@ -3,7 +3,7 @@ import { netSVGDoc, netLayoutA4, netPDF, sheetSVG, fitBudget, maxScale, fileBase
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { makeBackup, readBackup, restoreBackup } from './backup.js';
-import { studioThumb, studioThumbOf, THUMB_V } from './thumbs.js';
+import { studioThumb, studioThumbOf, studioView, STUDIO_AZ, STUDIO_EL, THUMB_V } from './thumbs.js';
 import { projects } from './projects.js';
 import { BUILD } from '../version.js';
 
@@ -24,7 +24,16 @@ const EX_DESC = {
   'net:pdf': 'Print, cut and fold',
   'net:svg': 'Edit the flat pattern',
   video: 'Replay your process',
+  'video:1': 'Replay your process at its own pace',
+  'video:0.5': 'Every step, twice as fast',
+  'video:0.25': 'Every step, four times as fast',
 };
+// A length as the player shows it: 0:42, 1:05.
+const clockText = (sec) => { const t = Math.max(1, Math.round(sec || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const PACE_WORDS = { 1: 'Full length', 0.5: 'Half length', 0.25: 'Quarter length' };
+// The 3D Model picture saved by the camera button (the preview's 4:3 shape).
+const SNAP_W = 1600, SNAP_H = 1200;
+const canvasBlob = (c) => new Promise((res) => c.toBlob((b) => res(b), 'image/png'));
 
 // A length in words: "37 seconds", "1 minute 5 seconds".
 const lengthText = (sec) => {
@@ -66,6 +75,8 @@ export class SolidsUI {
     // to begin with).
     this.exKind = 'model';
     this.exFmt = { model: 'uv', net: 'pdf', video: 'mp4' };
+    // Making Replay's length: Full, ½ or ¼
+    this.tlPace = 1;
     this.exUV = { res: 4096, mtl: true };
     this.exUSDZ = { res: 4096 };
     this.pp = { open: false, edge: DEFAULT_SHORTEST, budget: PAGE_BUDGET, page: 0, key: null, keep: null };
@@ -86,6 +97,15 @@ export class SolidsUI {
     $$('#texRes [data-res]').forEach((b) => b.addEventListener('click', () => {
       if (this.tlBusy || this.exBusy) return;
       this.exUSDZ.res = this.exUV.res = +b.dataset.res;
+      this.renderExport();
+    }));
+    $$('#rpPace [data-pace]').forEach((b) => b.addEventListener('click', () => {
+      if (this.tlBusy || this.exBusy) return;
+      const f = +b.dataset.pace;
+      if (this.tlPace === f) return;
+      this.tlPace = f;
+      this.rpPause();
+      this.clearExportMsg();
       this.renderExport();
     }));
     on('#exGo', () => this.exAction());
@@ -113,6 +133,7 @@ export class SolidsUI {
     on('#netShowBtn', () => this.showNetIssue());
     this.buildPlanner();
     this.buildReplay();
+    this.buildShots();
     // Saving: inside the Claude viewer, through its downloads capability
     // (asked for at load so a Save press can use it at once); elsewhere,
     // an ordinary browser download.
@@ -456,6 +477,7 @@ export class SolidsUI {
     if (this.exKind === k) return;
     this.exKind = k;
     this.rpPause();
+    if (k !== 'video') this.freeStill();
     this.clearExportMsg();
     $('#exWeb').hidden = true;
     this.renderExport();
@@ -527,7 +549,21 @@ export class SolidsUI {
     }
     $('#exDesc-model').textContent = EX_DESC[`model:${this.exFmt.model}`];
     $('#exDesc-net').textContent = EX_DESC[`net:${this.exFmt.net}`];
-    $('#exDesc-video').textContent = EX_DESC.video;
+    $('#exDesc-video').textContent = EX_DESC[`video:${this.tlPace}`] || EX_DESC.video;
+    // each length, as it will be, before the replay is made
+    const lens = v.lens || null;
+    for (const b of $$('#rpPace [data-pace]')) {
+      const f = +b.dataset.pace;
+      const on = f === this.tlPace;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.setAttribute('aria-disabled', String(busy));
+      const L = lens && lens.find((x) => x.f === f);
+      const t = b.querySelector('.pace-t');
+      t.textContent = L ? clockText(L.sec) : '';
+      t.hidden = !L;
+      b.setAttribute('aria-label', L ? `${PACE_WORDS[f]}, ${lengthText(L.sec)}` : PACE_WORDS[f]);
+    }
     const tex = this.exFmt.model === 'usdz' || this.exFmt.model === 'uv';
     $('#texRes').hidden = !tex;
     for (const b of $$('#texRes [data-res]')) {
@@ -542,6 +578,186 @@ export class SolidsUI {
     this.renderReplay();
     this.renderView();
     this.renderFoot();
+  }
+
+  // The previews' pictures: the 3D Model turned by a drag (or the arrow
+  // keys), the Making Replay frame picked on its bar before the video is
+  // made, and the camera button that saves either as a PNG.
+  buildShots() {
+    this.mv = { view: null, key: null, az: STUDIO_AZ, el: STUDIO_EL, turned: false, drawn: null };
+    this.still = null; this.stillKey = null; this.stillU = 0; this.stillDrawn = null;
+    const cv = $('#exShotCv');
+    let drag = null, queued = false;
+    const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; this.drawModel(); }); } };
+    const turned = () => { if (!this.mv.turned) { this.mv.turned = true; $('#exShotCap').hidden = true; } };
+    cv.addEventListener('pointerdown', (e) => {
+      if (this.exKind !== 'model' || !this.mv.view || e.button > 0) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, az: this.mv.az, el: this.mv.el };
+      try { cv.setPointerCapture(e.pointerId); } catch { /* gone */ }
+      e.preventDefault();
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      // (a drag across the preview turns the model about once round; up and
+      // down tilts it, from just above the floor to straight down)
+      const k = (2 * Math.PI) / Math.max(240, cv.clientWidth * 1.6);
+      this.mv.az = drag.az - (e.clientX - drag.x) * k;
+      this.mv.el = Math.max(0.05, Math.min(1.45, drag.el + (e.clientY - drag.y) * k));
+      turned();
+      redraw();
+    });
+    const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('keydown', (e) => {
+      if (this.exKind !== 'model' || !this.mv.view) return;
+      const step = Math.PI / 12;
+      const d = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      this.mv.az += d[0];
+      this.mv.el = Math.max(0.05, Math.min(1.45, this.mv.el + d[1]));
+      turned();
+      redraw();
+    });
+    $('#exSnap').addEventListener('click', () => this.snap());
+    $('#rpSnap').addEventListener('click', () => this.snap());
+    const pick = $('#rpPick');
+    let pq = false;
+    pick.addEventListener('input', () => {
+      if (!this.still) return;
+      this.stillU = (Number(pick.value) / 1000) * this.still.total;
+      this.pickTime();
+      if (!pq) { pq = true; requestAnimationFrame(() => { pq = false; this.drawStill(); }); }
+    });
+    pick.addEventListener('change', () => this.drawStill());
+    // (closing Export, by any way, lets go of what the pictures hold)
+    new MutationObserver(() => { if ($('#exportDialog').hidden) this.freeShots(); }).observe($('#exportDialog'), { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  // The model in the Studio set, ready to turn (made again when it changes).
+  modelView() {
+    const ws = this.ws;
+    if (!ws.shell.panels.length) return false;
+    const key = `${this.netKey()}|${ws.comp.artRev || 0}`;
+    if (this.mv.key !== key) {
+      if (this.mv.view) this.mv.view.dispose();
+      let v = null;
+      try { v = studioView(ws, ws.comp, ws.shell); } catch { v = null; }
+      this.mv.view = v; this.mv.key = key; this.mv.drawn = null;
+    }
+    return !!this.mv.view;
+  }
+
+  drawModel() {
+    const v = this.mv.view;
+    if (!v) return;
+    let src = null;
+    try { src = v.render(this.mv.az, this.mv.el, { pixelRatio: 2 }); } catch { src = null; }
+    if (!src) return;
+    const cv = $('#exShotCv');
+    if (cv.width !== src.width || cv.height !== src.height) { cv.width = src.width; cv.height = src.height; }
+    cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
+    this.mv.drawn = `${this.mv.key}|${this.mv.az}|${this.mv.el}`;
+  }
+
+  // Making Replay before it is made: the frame at the playhead, drawn from
+  // the record (made again when the record or the length changes).
+  stillNow() {
+    const ws = this.ws;
+    if (!ws.tlStill || this.tlBusy) return false;
+    const key = this.tlKeyNow();
+    if (this.stillKey !== key) {
+      this.freeStill();
+      let s = null;
+      try { s = ws.tlStill({ pace: this.tlPace }); } catch (e) { console.warn('replay frame', e); s = null; }
+      this.still = s;
+      this.stillKey = this.tlKeyNow();
+      // (it opens on the finished model, where the making ends)
+      this.stillU = s ? s.making : 0;
+      this.stillDrawn = null;
+    }
+    return !!this.still;
+  }
+
+  drawStill() {
+    const s = this.still;
+    if (!s) return;
+    let r = null;
+    try { r = s.at(this.stillU); } catch (e) { console.warn('replay frame', e); r = null; }
+    if (!r) return;
+    const cv = $('#exShotCv');
+    if (cv.width !== r.canvas.width || cv.height !== r.canvas.height) { cv.width = r.canvas.width; cv.height = r.canvas.height; }
+    cv.getContext('2d').drawImage(r.canvas, 0, 0);
+    this.stillDrawn = `${this.stillKey}|${Math.round(r.t * 30)}`;
+  }
+
+  pickTime() {
+    const s = this.still;
+    if (!s) return;
+    const f = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+    $('#rpPickTime').textContent = `${f(this.stillU)} / ${clockText(s.total)}`;
+    $('#rpPick').value = String(Math.round((this.stillU / Math.max(1e-6, s.total)) * 1000));
+  }
+
+  freeStill() {
+    if (this.still) this.still.dispose();
+    this.still = null; this.stillKey = null; this.stillDrawn = null;
+  }
+
+  freeShots() {
+    this.freeStill();
+    if (this.mv.view) { this.mv.view.settle(); this.mv.view.dispose(); }
+    this.mv.view = null; this.mv.key = null; this.mv.drawn = null;
+    const cv = $('#exShotCv');
+    cv.width = 0; cv.height = 0;
+  }
+
+  // The camera button: the 3D Model as turned, at 1600 × 1200, or the
+  // replay's frame at the playhead (before or after the video is made), at
+  // the video's size, drawn directly: the scene and its artwork only.
+  async snap() {
+    if (this.tlBusy || this.exBusy) return;
+    const base = this.fileBase();
+    let blob = null, name = '', what = '';
+    try {
+      if (this.exKind === 'model') {
+        if (!this.modelView()) return;
+        const src = this.mv.view.render(this.mv.az, this.mv.el, { width: SNAP_W, height: SNAP_H });
+        const c = document.createElement('canvas');
+        c.width = src.width; c.height = src.height;
+        c.getContext('2d').drawImage(src, 0, 0);
+        this.mv.view.settle();
+        blob = await canvasBlob(c);
+        c.width = 0; c.height = 0;
+        name = `${base}_view.png`;
+        what = `the model as you turned it, ${SNAP_W} × ${SNAP_H}`;
+      } else if (this.exKind === 'video') {
+        const t = this.tlLast;
+        const made = !!t && t.key === this.tlKeyNow();
+        let u = this.stillU;
+        if (made) {
+          // (the playhead in the replay's own time: a recorder that fell
+          // behind real time can stretch the file's clock)
+          const v = $('#rpVideo');
+          this.rpPause();
+          u = v.currentTime || 0;
+          if (Number.isFinite(v.duration) && v.duration > 0 && Math.abs(v.duration - t.seconds) > 0.05 * t.seconds) u *= t.seconds / v.duration;
+        }
+        if (!this.stillNow()) { this.note('There is no frame to save yet.', true); return; }
+        const r = this.still.at(u);
+        blob = await canvasBlob(r.canvas);
+        const sec = Math.round(r.t);
+        name = `${base}_frame-${Math.floor(sec / 60)}m${String(sec % 60).padStart(2, '0')}s.png`;
+        what = `the replay at ${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}, ${r.canvas.width} × ${r.canvas.height}`;
+        if (!made) this.drawStill();
+      } else return;
+    } catch (e) {
+      this.note(`The picture could not be made (${e && e.message ? e.message : e}).`, true);
+      return;
+    }
+    if (!blob) { this.note('The picture could not be made.', true); return; }
+    if (await this.download(blob, name)) this.note(`Saved ${name}.`, false, `Picture saved: ${name}, ${what}.`);
   }
 
   // The chosen output's preview, right under the tabs: the model with its
@@ -562,17 +778,38 @@ export class SolidsUI {
   renderView() {
     const k = this.exKind;
     const made = k === 'video' && !!this.tlLast && this.tlLast.key === this.tlKeyNow() && !this.tlBusy;
-    const want = k === 'model' || (k === 'video' && !this.tlBusy && !made);
+    // 3D Model: the model, turned by a drag; Making Replay before it is
+    // made: the frame at the playhead (else the poster picture)
+    const model = k === 'model' && this.modelView();
+    if (k !== 'video' || made || this.tlBusy) this.freeStill();
+    const still = k === 'video' && !this.tlBusy && !made && this.stillNow();
+    const want = (k === 'model' && !model) || (k === 'video' && !this.tlBusy && !made && !still);
     const url = want ? this.exShotUrl() : null;
-    $('#exShot').hidden = !url;
+    $('#exShot').hidden = !(model || still || url);
+    $('#exShot').classList.toggle('turn', !!model);
+    $('#exShot').classList.toggle('frame', !!still);
+    const cv = $('#exShotCv');
+    cv.hidden = !(model || still);
+    cv.tabIndex = model ? 0 : -1;
+    cv.setAttribute('aria-label', model ? 'The model with its artwork: drag, or use the arrow keys, to turn it' : 'The replay at the playhead');
+    $('#exShotImg').hidden = !url;
     if (url) {
       const img = $('#exShotImg');
       if (img.getAttribute('src') !== url) img.src = url;
       img.alt = k === 'model' ? 'The model with its artwork' : 'Poster frame: the model as the replay ends';
     }
+    if (model && this.mv.drawn !== `${this.mv.key}|${this.mv.az}|${this.mv.el}`) this.drawModel();
+    if (still) {
+      this.pickTime();
+      if (!this.stillDrawn || !this.stillDrawn.startsWith(`${this.stillKey}|`)) this.drawStill();
+    }
+    $('#rpPickBar').hidden = !still;
+    const snap = $('#exSnap');
+    snap.hidden = !(model || still);
+    snap.setAttribute('aria-label', model ? 'Save this view as a PNG' : 'Save this frame as a PNG');
     const cap = $('#exShotCap');
-    cap.hidden = k !== 'video';
-    cap.textContent = 'Poster frame';
+    cap.hidden = !((model && !this.mv.turned) || (!model && !still && url && k === 'video'));
+    cap.textContent = model ? 'Drag to turn' : 'Poster frame';
     // the flat pattern as an SVG saves it (at the model's own size)
     const svg = k === 'net' && this.exFmt.net === 'svg' && this.ws.shell.panels.length > 0;
     const box = $('#exSvgView');
@@ -1020,7 +1257,7 @@ export class SolidsUI {
   // a second tap on its row until something more is recorded).
   tlKeyNow() {
     const tl = this.ws.tl;
-    return tl ? `${tl.started}|${tl.samples.length}|${tl.events.length}` : '';
+    return tl ? `${tl.started}|${tl.samples.length}|${tl.events.length}|${this.tlPace}` : '';
   }
 
   // The file the browser can make: MP4, else WebM.
@@ -1043,9 +1280,10 @@ export class SolidsUI {
       return { blocked: true, why, short: 'This browser cannot make videos' };
     }
     const name = ws.projectInfo().name;
-    const plan = ws.tlPlanNow();
-    if (!plan) return { blocked: true, short: 'Nothing to replay yet', why: `Nothing to replay yet: add, move or fold something first. Making Replay shows how you make “${name}” from the moment the project was started or opened.` };
-    return { blocked: false, sec: Math.max(1, Math.round(plan.duration)) };
+    const lens = ws.tlLengths();
+    if (!lens) return { blocked: true, short: 'Nothing to replay yet', why: `Nothing to replay yet: add, move or fold something first. Making Replay shows how you make “${name}” from the moment the project was started or opened.` };
+    const L = lens.find((x) => x.f === this.tlPace) || lens[0];
+    return { blocked: false, sec: Math.max(1, Math.round(L.sec)), lens };
   }
 
   // The replay's action: Create Replay, or Download once it is made (it
@@ -1087,7 +1325,7 @@ export class SolidsUI {
     const d = this.rpDur();
     const t = Math.min(d, v.currentTime || 0);
     const f = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
-    $('#rpTime').textContent = `${f(t)} / ${f(d)}`;
+    $('#rpTime').textContent = `${f(t)} / ${clockText(d)}`;
     if (!this.rpScrubbing && d) $('#rpScrub').value = String(Math.round((t / d) * 1000));
     const playing = !v.paused && !v.ended;
     $('#rpPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -1126,6 +1364,7 @@ export class SolidsUI {
     if (this.tlBusy || !ws.tlExport) return;
     this.rpPause();
     this.rpOpen = false;
+    this.freeStill();
     const ac = new AbortController();
     this.tlBusy = ac;
     this.clearExportMsg();
@@ -1148,6 +1387,7 @@ export class SolidsUI {
     try {
       r = await ws.tlExport({
         name: name0,
+        pace: this.tlPace,
         signal: ac.signal,
         profile: {},
         onProgress: (f, n, cv) => {
@@ -1172,7 +1412,7 @@ export class SolidsUI {
       if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
     }
     const name = `${base}.${r.ext}`;
-    this.tlLast = { blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.tlLast = { blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
     this.rpOpen = true;
     this.renderExport();
     this.rpReveal();

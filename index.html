@@ -363,6 +363,19 @@
   .ex-view > [hidden] { display: none !important; }
   .ex-shot { margin: 0; position: relative; display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #e4e0d6; overflow: hidden; }
   .ex-shot img { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+  .ex-shot canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .ex-shot.turn canvas { touch-action: none; cursor: grab; }
+  .ex-shot.turn canvas:active { cursor: grabbing; }
+  .ex-shot.turn canvas:focus-visible { outline: 2px solid var(--saffron); outline-offset: -2px; }
+  .ex-shot.frame { background: #0d1024; }
+  /* the camera button: a small frosted circle in the preview's corner */
+  .ex-snap { position: absolute; right: 8px; top: 8px; z-index: 1; width: 36px; height: 36px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: var(--washi); background: rgba(16, 19, 42, 0.5); -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 8px rgba(8, 10, 26, 0.25); }
+  .ex-snap[hidden] { display: none; }
+  .ex-snap .i { width: 20px; height: 20px; }
+  @media (hover: hover) { .ex-snap:hover { background: rgba(16, 19, 42, 0.68); } }
+  .ex-snap:active { transform: scale(0.94); }
+  .rp-stage { position: relative; }
+  .rp-pick { margin: 6px 0 0; }
   .ex-shot-cap { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--washi); background: rgba(16, 19, 42, 0.62); }
   .ex-svgview { display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #fff; padding: 8px; box-sizing: border-box; }
   .ex-svgview svg { display: block; width: 100%; height: 100%; }
@@ -404,6 +417,10 @@
   @media (hover: hover) { .ex-seg button:not([aria-checked="true"]):hover { background: rgba(255, 255, 255, 0.1); } }
   .ex-seg button[aria-disabled="true"] { opacity: 0.6; }
   .ex-res { margin-left: auto; }
+  /* Making Replay's lengths: each with the time it will run */
+  .ex-pace button { display: inline-flex; align-items: baseline; gap: 6px; }
+  .ex-pace .pace-t { font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.72; }
+  .ex-pace .pace-t[hidden] { display: none; }
   .sheet p.ex-desc { margin: 6px 2px 8px; font-size: 12.5px; color: rgba(246, 243, 234, 0.75); }
   .ex-row .ex-desc { margin: 0 2px; }
   .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
@@ -1185,6 +1202,7 @@
   <symbol id="i-tick" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2L18.5 7.8"/></symbol><symbol id="i-rename" viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10-4-4-10 10Z"/><path d="m12.5 7.5 4 4"/></symbol><symbol id="i-grid" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="4" y="4" width="7" height="7" rx="1.4"/><rect x="13" y="4" width="7" height="7" rx="1.4"/><rect x="4" y="13" width="7" height="7" rx="1.4"/><rect x="13" y="13" width="7" height="7" rx="1.4"/></g></symbol><symbol id="t-join-ready" viewBox="0 0 24 24"><path d="M12 6H3v12h9M12 6h9v12h-9"/><path d="M12 4.5v15" stroke-width="2.6"/></symbol><symbol id="t-slidemode" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></symbol><symbol id="t-rotlift" viewBox="0 0 24 24"><path d="M15.2 12.6a5.9 5.9 0 1 1-1.8-4.5"/><path d="M14.4 4.4v4h-4"/><path stroke-width="1.6" d="M20.8 5.2v13.6M18.6 7.4l2.2-2.2 2.2 2.2M18.6 16.6l2.2 2.2 2.2-2.2"/></symbol><symbol id="t-delface" viewBox="0 0 24 24"><path d="M14.5 3.5 21 7.2v8L14.5 19 8 15.2v-8Z"/><path d="M8 7.2l6.5 3.8L21 7.2M14.5 11v8"/><path d="M8 7.2l6.5 3.8v8L8 15.2Z" fill="currentColor" fill-opacity="0.42" stroke="none"/><path d="M2.6 10.4l5 2.9v6.6l-5-2.9Z" stroke-dasharray="none"/><path d="M5.4 9.2 3 7.8" stroke-width="1.4"/></symbol><symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol><symbol id="i-app" viewBox="0 0 24 24"><path d="M2.6 17.8 12 3v14.8Z" fill="#fbf6ea" stroke="#2a2c3c" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 3 21.4 14.9 12 21Z" fill="#e8cf9c" stroke="#2a2c3c" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 4.6v15" stroke="#d8452f" stroke-width="1.7" stroke-dasharray="2.6 1.9" stroke-linecap="butt"/></symbol>
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
   <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.2 8.2h3.1l1.7-2.6h6l1.7 2.6h3.1a1.2 1.2 0 0 1 1.2 1.2v8.8a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 18.2V9.4a1.2 1.2 0 0 1 1.2-1.2Z"/><circle cx="12" cy="13.6" r="3.5"/><path d="M17.6 10.9h.01" stroke-width="2.2"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></symbol>
   <symbol id="s-tri" viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></symbol>
@@ -1770,7 +1788,11 @@
     </div>
     <div class="ex-body" id="exBody" role="tabpanel" aria-labelledby="exTab-model">
     <div class="ex-view" id="exView">
-      <figure class="ex-shot" id="exShot" hidden><img id="exShotImg" alt=""><figcaption class="ex-shot-cap" id="exShotCap" hidden></figcaption></figure>
+      <figure class="ex-shot" id="exShot" hidden><img id="exShotImg" alt=""><canvas id="exShotCv" width="0" height="0" hidden></canvas><figcaption class="ex-shot-cap" id="exShotCap" hidden></figcaption><button type="button" class="ex-snap" id="exSnap" aria-label="Save this view as a PNG" hidden><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg></button></figure>
+      <div class="rp-bar rp-pick" id="rpPickBar" hidden>
+        <input type="range" id="rpPick" min="0" max="1000" step="1" value="1000" aria-label="Moment in the replay">
+        <span class="rp-time" id="rpPickTime">0:00 / 0:00</span>
+      </div>
       <section class="ex-pp" id="ppPanel" hidden aria-label="A4 sheet">
         <div class="pp-stage">
           <button type="button" class="pp-nav" id="ppPrev" aria-label="Previous page"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
@@ -1781,7 +1803,7 @@
       </section>
       <div class="ex-svgview" id="exSvgView" hidden role="img" aria-label="The flat pattern"></div>
       <section class="ex-replay" id="rpPanel" hidden aria-label="Making Replay">
-        <video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video>
+        <div class="rp-stage"><video id="rpVideo" playsinline muted preload="auto" aria-label="The making replay"></video><button type="button" class="ex-snap" id="rpSnap" aria-label="Save the frame at the playhead as a PNG"><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg></button></div>
         <div class="rp-bar">
           <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
           <input type="range" id="rpScrub" min="0" max="1000" step="1" value="0" aria-label="Position in the replay">
@@ -1813,6 +1835,9 @@
       </div>
     </section>
     <section class="ex-opts" data-opts="video" aria-label="Making Replay" hidden>
+      <div class="ex-row">
+        <div class="ex-seg ex-pace" id="rpPace" role="radiogroup" aria-label="Replay length"><button type="button" role="radio" data-pace="1" aria-checked="true" aria-describedby="exDesc-video">Full<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.5" aria-checked="false" aria-describedby="exDesc-video">½<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.25" aria-checked="false" aria-describedby="exDesc-video">¼<span class="pace-t" hidden></span></button></div>
+      </div>
       <p class="ex-desc" id="exDesc-video">Replay your process</p>
     </section>
     <div class="ex-issue" id="uvIssue" hidden>

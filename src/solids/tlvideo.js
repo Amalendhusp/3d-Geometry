@@ -165,6 +165,21 @@ const READOUT = /^(Hinge at -?\d|Turn -?\d|Tilt -?\d|Lift -?\d|Height -?\d|Angle
 const REFUSED = /^(Not |Nothing |No |Can't|Cannot|Can not|Couldn't|Could not|Blocked|Refused|Too (many|few|small|large|big|close|far))|would (pass through|overlap|collide|cross|intersect|hit|go (below|under|through|down|into))|\b(cannot|can't|could not|couldn't|is not valid|isn't valid|not applied|not allowed|is blocked|blocked by|in the way|not possible|refused|failed)\b/i;
 const normText = (t) => String(t).replace(/\d+(\.\d+)?/g, '#').replace(/\s+/g, ' ').trim();
 
+// ------------------------------------------------------------------ pace
+// Full, ½ or ¼: the making, from the end of the title to the start of the
+// finish, plays evenly faster: every action stays, in its order, with the
+// same pauses between, at 2× or 4×. The title and the closing card keep
+// their full length, to be read.
+export const TL_PACES = [1, 0.5, 0.25];
+export function tlPace(plan, f = 1) {
+  f = TL_PACES.includes(+f) ? +f : 1;
+  const D = plan.duration, mid = Math.max(0, D - INTRO - OUTRO), m = mid * f;
+  const total = INTRO + m + OUTRO;
+  // the plan's own clock at the video's time u
+  const at = (u) => (u <= INTRO ? u : u >= INTRO + m ? D - OUTRO + (u - INTRO - m) : INTRO + (u - INTRO) / f);
+  return { f, total, at };
+}
+
 // Record time at video time v.
 function realAt(plan, v) {
   const K = plan.knots;
@@ -889,6 +904,13 @@ W.tlPlanNow = function () {
   if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo || s.og)) return null;
   return tlPlan(tl);
 };
+// The replay's length at each pace: [{ f, sec }], or null with nothing to replay.
+W.tlLengths = function () {
+  // (the record up to now, as Create Replay will take it)
+  if (this.tl && !this.tl.off) this.tlSample(true, true);
+  const plan = this.tlPlanNow();
+  return plan ? TL_PACES.map((f) => ({ f, sec: tlPace(plan, f).total })) : null;
+};
 
 // The video's size: this screen's shape, at least 720 pixels across its short
 // side and at most 1920 along its long one (sides in multiples of 8).
@@ -899,18 +921,20 @@ export function tlVideoSize(vw = window.innerWidth, vh = window.innerHeight) {
 }
 W.tlVideoSize = () => tlVideoSize();
 
-// Make the video. opts: { name, onProgress(f, n, canvas), signal, onFrame(f, canvas, sample) }.
+// Make the video. opts: { name, pace (1, 0.5 or 0.25), onProgress(f, n, canvas), signal, onFrame(f, canvas, sample) }.
 // Resolves { blob, ext, mime, seconds, frames, width, height, codec }.
 W.tlExport = async function (opts = {}) {
   const ws = this, app = this.app, tl = this.tl;
   if (!tl || tl.samples.length < 2 || !tl.samples.some((s) => s.geo || s.og)) throw Object.assign(new Error('Nothing to replay yet: add, move or fold something first.'), { code: 'empty' });
   if (app.renderer.xr && app.renderer.xr.isPresenting) throw Object.assign(new Error('Leave AR or VR first, then export the timelapse.'), { code: 'xr' });
-  // the model as it is now ends the record
-  this.tlSample(true);
+  // the model as it is now ends the record (a sample only if it changed
+  // since the last, so the length shown before is the length made)
+  this.tlSample(true, true);
   tl.off = true;
   const fps = TL_FPS;
   const plan = tlPlan(tl);
-  const frames = Math.max(1, Math.round(plan.duration * fps));
+  const pace = tlPace(plan, opts.pace);
+  const frames = Math.max(1, Math.round(pace.total * fps));
   // The video has this screen's shape: a phone's tall frame, a desktop's wide one.
   const vw = window.innerWidth, vh = window.innerHeight;
   const { w: Wd, h: Hd } = tlVideoSize(vw, vh);
@@ -949,6 +973,7 @@ W.tlExport = async function (opts = {}) {
   const iconIds = new Set();
   for (const g of bars) for (const ic of g.icons) iconIds.add(ic.id);
   for (const t of plan.taps) if (t.icon) iconIds.add(t.icon);
+  iconIds.add('i-app');   // (the closing card's logo)
   for (const s of tl.samples) { const ic = (s.bar || '').split('|')[1]; if (ic) for (const id of ic.split(',')) if (id) iconIds.add(id); }
   for (const s of tl.samples) if (s.rd && s.rd.startsWith('mode|')) iconIds.add(s.rd.split('|')[1]);
   const round = captureRound();
@@ -980,17 +1005,7 @@ W.tlExport = async function (opts = {}) {
   }
   const prof = opts.profile || null;
   const lap = (name, t0) => { if (prof) prof[name] = (prof[name] || 0) + performance.now() - t0; return performance.now(); };
-  // The stage: the part of the frame clear of the toolbars and the captions.
-  const capBand = Math.round(Hd * (Hd > Wd ? 0.13 : 0.16));
-  let L = 0, Rt = Wd, T = 0;
-  for (const g of bars) {
-    const cxm = (g.x + g.w / 2) * kx, cym = (g.y + g.h / 2) * ky;
-    if (g.h * ky > Hd * 0.18 && cxm < Wd * 0.35) L = Math.max(L, (g.x + g.w) * kx);
-    else if (g.h * ky > Hd * 0.18 && cxm > Wd * 0.65) Rt = Math.min(Rt, g.x * kx);
-    else if (cym < Hd * 0.2) T = Math.max(T, (g.y + g.h) * ky);
-  }
-  const pad = 10 * Math.min(kx, ky);
-  const stage = { x: L + pad, y: T + pad, w: Math.max(Wd * 0.3, Rt - L - 2 * pad), h: Math.max(Hd * 0.3, Hd - capBand - T - 2 * pad) };
+  const { capBand, stage } = stageOf(bars, Wd, Hd, kx, ky);
 
   // Render the replay with the app's own renderer, scene and light.
   const r = app.renderer;
@@ -1000,14 +1015,12 @@ W.tlExport = async function (opts = {}) {
   const cam = new THREE.PerspectiveCamera(app.camera.fov, Wd / Hd, 0.01, app.camera.far);
   const frost = new Frost(Wd, Hd, Math.min(kx, ky));
   const box = new THREE.Box3(), look = new THREE.Box3();
-  const sm = { dir: null, c: null, rad: null, min: 0.04 };
-  // (the camera frames what the next moments will show, so it is ready for it)
   const boxes = sampleBoxes(tl), sv = tl.samples.map((x) => videoAt(plan, x.t));
-  // (and never closer than about half the model's largest size, the whole
-  // of it while the table is still empty: the opening shows the table, and
-  // the first square on it, not a close-up of the mat)
-  { const sp = new THREE.Sphere(); for (const b of boxes) if (b) sm.min = Math.max(sm.min, 0.5 * b.getBoundingSphere(sp).radius); }
-  let tick = performance.now();
+  const sm = camStart(boxes);
+  // (at ½ and ¼ a caption stays up for the time it had at Full, until the
+  // next one comes: the actions keep their compressed times)
+  const shown = pace.f < 1 ? { ...plan, caps: plan.caps.map((c, i, a) => ({ ...c, v1: Math.max(c.v1, Math.min(c.v + (c.v1 - c.v) / pace.f, a[i + 1] ? a[i + 1].v : plan.duration - OUTRO + 0.6)) })) } : plan;
+  let tick = performance.now(), vPrev = null;
   r.setAnimationLoop(null);
   try {
     for (const [o] of hidden) o.visible = false;
@@ -1016,24 +1029,25 @@ W.tlExport = async function (opts = {}) {
     r.setSize(Wd, Hd, false);
     for (let f = 0; f < frames; f++) {
       if (opts.signal && opts.signal.aborted) throw Object.assign(new Error('Stopped.'), { code: 'aborted' });
-      const v = f / fps;
+      // (the plan's clock: at ½ and ¼ it runs 2× or 4× through the making)
+      const v = pace.at(f / fps);
+      const dv = vPrev === null ? 1 / fps : Math.max(1e-4, v - vPrev);
+      vPrev = v;
       const R = realAt(plan, v);
       const st = sampleAt(tl, plan, R);
       let t0 = performance.now();
       applyScene(app, (st.B && st.s > 0.5 ? st.B.sc : st.A.sc) || '', sceneNow);
       replay.show(st, box);
-      look.copy(box);
-      for (let q = st.i; q < boxes.length && sv[q] <= v + LOOK; q++) if (boxes[q]) look.union(boxes[q]);
-      if (look.isEmpty()) for (let q = st.i; q < boxes.length; q++) if (boxes[q]) { look.copy(boxes[q]); break; }
+      lookAhead(look, box, st.i, boxes, sv, v);
       sm.empty = box.isEmpty();
-      frameCamera(app, cam, st, look, sm, stage, Wd, Hd, v, plan, 1 / fps);
+      frameCamera(app, cam, st, look, sm, stage, Wd, Hd, v, plan, dv);
       t0 = lap('scene', t0);
       r.render(app.scene, cam);
       cx.drawImage(r.domElement, 0, 0, Wd, Hd);
       t0 = lap('render', t0);
       frost.from(comp);
       t0 = lap('frost', t0);
-      overlay(cx, { frost, shadows, bars, icons, btnAt, plan, v, st, kx, ky, Wd, Hd, font, stage, capBand, round, scenery, name: opts.name || 'Untitled' });
+      overlay(cx, { frost, shadows, bars, icons, btnAt, plan: shown, pace: pace.f, v, st, kx, ky, Wd, Hd, font, stage, capBand, round, scenery, name: opts.name || 'Untitled' });
       t0 = lap('overlay', t0);
       if (opts.onFrame) opts.onFrame(f, comp, st);   // (checks: each finished frame)
       if (writer) { await writer.add(comp); lap('encode', t0); }
@@ -1053,7 +1067,7 @@ W.tlExport = async function (opts = {}) {
     let blob;
     if (writer) blob = await writer.finish();
     else { rec.mr.stop(); await rec.done; blob = new Blob(rec.chunks, { type: mime.split(';')[0] }); }
-    return { blob, ext, mime: mime.split(';')[0], seconds: frames / fps, frames, width: Wd, height: Hd, codec, plan, bitrate, profile: prof };
+    return { blob, ext, mime: mime.split(';')[0], seconds: frames / fps, frames, width: Wd, height: Hd, codec, plan, pace: pace.f, bitrate, profile: prof };
   } catch (e) {
     if (writer) writer.abort();
     if (rec && rec.mr.state !== 'inactive') { try { rec.mr.stop(); } catch { /* stopped */ } }
@@ -1071,6 +1085,125 @@ W.tlExport = async function (opts = {}) {
     r.setAnimationLoop((t, fr) => app.tick(t, fr));
     tl.off = false;
   }
+};
+
+// The stage: the part of the frame clear of the toolbars and the captions.
+function stageOf(bars, Wd, Hd, kx, ky) {
+  const capBand = Math.round(Hd * (Hd > Wd ? 0.13 : 0.16));
+  let L = 0, Rt = Wd, T = 0;
+  for (const g of bars) {
+    const cxm = (g.x + g.w / 2) * kx, cym = (g.y + g.h / 2) * ky;
+    if (g.h * ky > Hd * 0.18 && cxm < Wd * 0.35) L = Math.max(L, (g.x + g.w) * kx);
+    else if (g.h * ky > Hd * 0.18 && cxm > Wd * 0.65) Rt = Math.min(Rt, g.x * kx);
+    else if (cym < Hd * 0.2) T = Math.max(T, (g.y + g.h) * ky);
+  }
+  const pad = 10 * Math.min(kx, ky);
+  return { capBand, stage: { x: L + pad, y: T + pad, w: Math.max(Wd * 0.3, Rt - L - 2 * pad), h: Math.max(Hd * 0.3, Hd - capBand - T - 2 * pad) } };
+}
+// The camera's start: never closer than about half the model's largest
+// size, the whole of it while the table is still empty (the opening shows
+// the table, and the first square on it, not a close-up of the mat).
+function camStart(boxes) {
+  const sm = { dir: null, c: null, rad: null, min: 0.04 };
+  const sp = new THREE.Sphere();
+  for (const b of boxes) if (b) sm.min = Math.max(sm.min, 0.5 * b.getBoundingSphere(sp).radius);
+  return sm;
+}
+// What the camera frames: the model now and what the next moments will
+// show, so it is ready for it.
+function lookAhead(look, box, i, boxes, sv, v) {
+  look.copy(box);
+  for (let q = i; q < boxes.length && sv[q] <= v + LOOK; q++) if (boxes[q]) look.union(boxes[q]);
+  if (look.isEmpty()) for (let q = i; q < boxes.length; q++) if (boxes[q]) { look.copy(boxes[q]); break; }
+}
+
+// One clean frame of the replay at a moment: the scene and the artwork as
+// the video shows them then, from the same camera and at the video's size,
+// with nothing drawn over them (no toolbars, captions, speed chip, title or
+// credit), so what sits behind the tools in the video shows. It is drawn
+// directly from the record, so it can be saved before the video is made.
+// opts: { pace }. Returns { total, making, frames, at(u) → { canvas, t },
+// dispose() }, or null with nothing to replay.
+W.tlStill = function (opts = {}) {
+  const ws = this, app = this.app, tl = this.tl;
+  if (!tl || !app || !app.renderer || (app.renderer.xr && app.renderer.xr.isPresenting)) return null;
+  if (!tl.off) this.tlSample(true, true);
+  if (tl.samples.length < 2 || !tl.samples.some((s) => s.geo || s.og)) return null;
+  const fps = TL_FPS;
+  const plan = tlPlan(tl);
+  const pace = tlPace(plan, opts.pace);
+  const frames = Math.max(1, Math.round(pace.total * fps));
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const { w: Wd, h: Hd } = tlVideoSize(vw, vh);
+  const { stage } = stageOf(captureBars(), Wd, Hd, Wd / vw, Hd / vh);
+  const boxes = sampleBoxes(tl), sv = tl.samples.map((x) => videoAt(plan, x.t));
+  const cam = new THREE.PerspectiveCamera(app.camera.fov, Wd / Hd, 0.01, app.camera.far);
+  const box = new THREE.Box3(), look = new THREE.Box3();
+  const out = document.createElement('canvas');
+  out.width = Wd; out.height = Hd;
+  let replay = null, sim = null;
+  // (the camera follows the model with some delay: its path is run through
+  // the frames before, without drawing them, as the video runs it)
+  const simTo = (F) => {
+    if (!sim || sim.f > F) sim = { f: 0, sm: camStart(boxes), vPrev: null };
+    for (; sim.f < F; sim.f++) {
+      const v = pace.at(sim.f / fps);
+      const dv = sim.vPrev === null ? 1 / fps : Math.max(1e-4, v - sim.vPrev);
+      sim.vPrev = v;
+      const st = sampleAt(tl, plan, realAt(plan, v));
+      box.makeEmpty();
+      if (boxes[st.i]) box.copy(boxes[st.i]);
+      if (st.B && boxes[st.i + 1]) box.union(boxes[st.i + 1]);
+      lookAhead(look, box, st.i, boxes, sv, v);
+      sim.sm.empty = box.isEmpty();
+      frameCamera(app, cam, st, look, sim.sm, stage, Wd, Hd, v, plan, dv);
+    }
+  };
+  const at = (u) => {
+    const F = clamp(Math.round(u * fps), 0, frames - 1);
+    simTo(F);
+    const s0 = sim.sm;
+    const sm = { ...s0, dir: s0.dir && s0.dir.clone(), c: s0.c && s0.c.clone() };
+    const v = pace.at(F / fps);
+    const dv = sim.vPrev === null ? 1 / fps : Math.max(1e-4, v - sim.vPrev);
+    const st = sampleAt(tl, plan, realAt(plan, v));
+    const r = app.renderer;
+    const size0 = r.getSize(new THREE.Vector2()), pr0 = r.getPixelRatio();
+    const hidden = [ws.root, app.panel && app.panel.mesh, app.paper && app.paper.root, app.hoverCursor].filter(Boolean).map((o) => [o, o.visible]);
+    const scene0 = { theme: app.themeKey, surface: app.state.surface, env: app.environments && app.environments.current };
+    const sceneNow = { sc: ws.tlSceneState() };
+    const off0 = tl.off;
+    tl.off = true;
+    if (!replay) replay = new Replay(ws, tl);
+    try {
+      for (const [o] of hidden) o.visible = false;
+      app.surface.add(replay.root);
+      applyScene(app, (st.B && st.s > 0.5 ? st.B.sc : st.A.sc) || '', sceneNow);
+      replay.show(st, box);
+      lookAhead(look, box, st.i, boxes, sv, v);
+      sm.empty = box.isEmpty();
+      frameCamera(app, cam, st, look, sm, stage, Wd, Hd, v, plan, dv);
+      r.setPixelRatio(1);
+      r.setSize(Wd, Hd, false);
+      r.render(app.scene, cam);
+      out.getContext('2d', { alpha: false }).drawImage(r.domElement, 0, 0, Wd, Hd);
+    } finally {
+      app.surface.remove(replay.root);
+      if (scene0.theme && app.themeKey !== scene0.theme) app.setTheme(scene0.theme, { quiet: true, keep: false });
+      if (scene0.surface && app.state.surface !== scene0.surface) { app.state.surface = scene0.surface; app.applySurfaceStyle(); }
+      if (scene0.env && app.environments && app.environments.current !== scene0.env) app.environments.set(scene0.env);
+      for (const [o, vis] of hidden) o.visible = vis;
+      r.setPixelRatio(pr0);
+      r.setSize(size0.x, size0.y, false);
+      tl.off = off0;
+    }
+    return { canvas: out, t: F / fps };
+  };
+  return {
+    total: frames / fps, frames, making: Math.max(0, pace.total - OUTRO), width: Wd, height: Hd, pace: pace.f,
+    at,
+    dispose() { if (replay) replay.dispose(); replay = null; sim = null; out.width = 0; out.height = 0; },
+  };
 };
 
 // The camera: the way you looked at it (smoothed), framed so the whole model
@@ -1243,7 +1376,7 @@ function overlay(cx, o) {
     cx.save();
     cx.globalAlpha = a;
     cx.font = `700 ${fs}px ${font}`;
-    const txt = `▶▶ ${Math.round(fast.k)}×`;
+    const txt = `▶▶ ${Math.round(fast.k / (o.pace || 1))}×`;
     const pw = cx.measureText(txt).width + 22 * k, ph = fs + 12 * k;
     const tx = stage.x + stage.w - pw, ty = stage.y;
     glass(cx, frost, tx, ty, pw, ph, ph / 2, { tint: 0.55, k });
@@ -1288,23 +1421,50 @@ function overlay(cx, o) {
   const ta = Math.max(intro, outro);
   if (ta > 0) {
     const fs = Math.round(clamp(Math.min(Wd, Hd) * 0.05, 22, 46)), fs2 = Math.round(fs * 0.46);
+    const end = outro > 0;
     cx.save();
     cx.globalAlpha = ta;
     cx.font = `700 ${fs}px ${font}`;
     const name = o.name;
-    const sub = outro > 0 ? 'Made in Paper Fold Studio' : 'Making Replay · Paper Fold Studio';
-    const tw = Math.min(stage.w, Math.max(cx.measureText(name).width, (cx.font = `600 ${fs2}px ${font}`, cx.measureText(sub).width)));
-    const pw = tw + 48 * k, ph = fs * 1.25 + fs2 * 1.5 + 30 * k;
+    const nw = cx.measureText(name).width;
+    // (the finish: "Made in", the app's logo and "Paper Fold Studio")
+    const logo = end ? o.icons.get(`i-app|${WASHI}`) : null;
+    const lead = end ? 'Made in' : 'Making Replay · Paper Fold Studio', brand = 'Paper Fold Studio';
+    const ls = logo ? Math.round(fs2 * 1.55) : 0, gap = logo ? Math.round(fs2 * 0.42) : 0;
+    cx.font = `600 ${fs2}px ${font}`;
+    const wl = cx.measureText(lead).width;
+    cx.font = `700 ${fs2}px ${font}`;
+    const wb = logo ? cx.measureText(brand).width : 0;
+    const sw = logo ? wl + gap + ls + gap + wb : wl;
+    const tw = Math.min(stage.w, Math.max(nw, sw));
+    const line2 = Math.max(fs2 * 1.5, ls + 4 * k);
+    const pw = tw + 48 * k, ph = fs * 1.25 + line2 + 30 * k;
     const tx = Wd / 2 - pw / 2;
-    const ty = outro > 0 ? stage.y + stage.h + Math.max(6 * k, (capBand - ph) / 2) : stage.y + stage.h * 0.08;
-    glass(cx, frost, tx, Math.min(ty, Hd - ph - 10 * k), pw, ph, 20 * k, { tint: 0.6, k });
+    const ty = end ? stage.y + stage.h + Math.max(6 * k, (capBand - ph) / 2) : stage.y + stage.h * 0.08;
     const y0 = Math.min(ty, Hd - ph - 10 * k);
+    // (the closing card's glass a little darker, for the credit to stand out)
+    glass(cx, frost, tx, y0, pw, ph, 20 * k, { tint: end ? 0.76 : 0.6, k });
     cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillStyle = WASHI;
     cx.font = `700 ${fs}px ${font}`;
     cx.fillText(name, Wd / 2, y0 + 15 * k + fs * 0.62, tw);
-    cx.font = `600 ${fs2}px ${font}`;
-    cx.fillStyle = 'rgba(246, 243, 234, 0.78)';
-    cx.fillText(sub, Wd / 2, y0 + 15 * k + fs * 1.25 + fs2 * 0.75, tw);
+    const yl = y0 + 15 * k + fs * 1.25 + line2 / 2;
+    if (logo && sw <= tw + 0.5) {
+      let x = Wd / 2 - sw / 2;
+      cx.textAlign = 'left';
+      cx.font = `600 ${fs2}px ${font}`;
+      cx.fillStyle = 'rgba(246, 243, 234, 0.8)';
+      cx.fillText(lead, x, yl);
+      x += wl + gap;
+      cx.drawImage(logo, x, yl - ls / 2, ls, ls);
+      x += ls + gap;
+      cx.font = `700 ${fs2}px ${font}`;
+      cx.fillStyle = WASHI;
+      cx.fillText(brand, x, yl);
+    } else {
+      cx.font = `600 ${fs2}px ${font}`;
+      cx.fillStyle = 'rgba(246, 243, 234, 0.78)';
+      cx.fillText(end ? `${lead} ${brand}` : lead, Wd / 2, yl, tw);
+    }
     cx.restore();
   }
 }
