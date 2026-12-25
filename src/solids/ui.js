@@ -310,13 +310,40 @@ export class SolidsUI {
     if (this.app.space !== 'solids') { this.app.toast('Projects are saved from Solids. Paper sheets are kept while this page is open.'); return; }
     if (ws.projectInfo().id) { if (ws.saveProject() && after) after(); return; }
     this.afterSave = after;
+    this.saveDialogMode(false);
     const inp = $('#saveName');
     inp.value = ws.projectInfo().name === 'Untitled' ? ws.autoName() : ws.projectInfo().name;
     $('#saveDialog').hidden = false;
     inp.focus(); inp.select();
   }
 
-  // Rename: the project's name (beside the menu, or Rename in it).
+  // Save As: a separate, editable copy under a new name. The copy becomes
+  // the open project; the one you had stays in the Studio as last saved.
+  saveProjectAs() {
+    const ws = this.ws;
+    if (this.app.space !== 'solids') return;
+    this.afterSave = null;
+    this.saveDialogMode(true);
+    const inp = $('#saveName'), info = ws.projectInfo();
+    const base = info.name === 'Untitled' ? ws.autoName() : info.name;
+    const names = new Set(ws.projectList().map((e) => e.name));
+    let name = info.id ? `${base} copy` : base;
+    for (let k = 2; info.id && names.has(name); k++) name = `${base} copy ${k}`;
+    inp.value = name.slice(0, 60);
+    $('#saveDialog').hidden = false;
+    inp.focus(); inp.select();
+  }
+
+  saveDialogMode(asCopy) {
+    this.saveAsCopy = asCopy;
+    $('#saveTitle').textContent = asCopy ? 'Save As' : 'Save (Studio)';
+    $('#saveNote').textContent = asCopy
+      ? 'A separate copy in this browser\'s Studio, which you go on editing. The project you had stays as it was last saved.'
+      : 'Projects are kept in this browser\'s Studio. Export saves a file you can keep elsewhere.';
+    $('#saveConfirm').textContent = asCopy ? 'Save copy' : 'Save';
+  }
+
+  // Rename: the project's name (beside the menu, or at the top of it on a phone).
   openRename() {
     const inp = $('#renameName');
     inp.value = this.ws.projectInfo().name;
@@ -397,8 +424,12 @@ export class SolidsUI {
     const ws = this.ws;
     const adding = mode === 'add';
     $('#galleryTitle').textContent = adding ? 'Add a copy of a saved model' : 'Open (Studio)';
+    // (no explanation under the cards: only a note after Restore, or in Add)
     const note = document.querySelector('#galleryDialog .gnote');
-    if (note) note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : 'Swipe or scroll sideways for more; tap a project to open it. If the open one has unsaved changes you are asked first.');
+    if (note) {
+      note.textContent = opts.note || (adding ? 'Tap a model: a copy is added beside yours (one Undo step); your project stays open.' : '');
+      note.hidden = !note.textContent;
+    }
     $('#galleryImport').hidden = adding;
     const cards = $('#galleryCards');
     cards.replaceChildren();
@@ -413,7 +444,17 @@ export class SolidsUI {
     const redo = [];
     const mark = opts.mark || null;
     const cur = ws.projectInfo().id;
-    for (const e of list) {
+    // Pages of six (two columns of three on a portrait phone, three of two
+    // wider), side by side: a swipe, the wheel or the arrows turn a page.
+    let page = null;
+    list.forEach((e, i) => {
+      if (i % 6 === 0) {
+        page = document.createElement('div');
+        page.className = 'gpage';
+        page.setAttribute('role', 'group');
+        page.setAttribute('aria-label', `Projects ${i + 1} to ${Math.min(list.length, i + 6)} of ${list.length}`);
+        cards.appendChild(page);
+      }
       const card = document.createElement('div');
       card.className = 'card';
       card.setAttribute('role', 'listitem');
@@ -443,7 +484,7 @@ export class SolidsUI {
         del.className = 'gdel';
         del.title = `Delete “${e.name}” from this browser`;
         del.setAttribute('aria-label', `Delete ${e.name}`);
-        del.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>Delete</span>';
+        del.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>';
         del.addEventListener('click', () => {
           if (!window.confirm(`Delete “${e.name}” from this browser? This cannot be undone.`)) return;
           const keep = cards.scrollLeft;
@@ -454,12 +495,14 @@ export class SolidsUI {
         });
         card.appendChild(del);
       }
-      cards.appendChild(card);
-    }
+      page.appendChild(card);
+    });
     $('#galleryDialog').hidden = false;
-    // (the open project's card in view)
+    const dots = $('#galleryDots');
+    dots.replaceChildren(...Array.from({ length: list.length > 6 ? Math.ceil(list.length / 6) : 0 }, () => document.createElement('span')));
+    // (the page with the open project in view)
     const curCard = cards.querySelector('.card.current');
-    if (curCard) cards.scrollLeft = Math.max(0, curCard.offsetLeft - cards.offsetLeft - 8);
+    if (curCard) cards.scrollLeft = Math.max(0, curCard.closest('.gpage').offsetLeft - cards.offsetLeft);
     this.galleryNav();
     // Thumbnails from before the Studio view: drawn again from the saved
     // model, one per frame, and kept with the project.
@@ -488,15 +531,20 @@ export class SolidsUI {
     if (!row || !wrap) return;
     if (!this.galleryWired) {
       this.galleryWired = true;
-      const step = (dir) => row.scrollBy({ left: dir * Math.max(160, row.clientWidth * 0.8), behavior: 'smooth' });
+      const step = (dir) => row.scrollBy({ left: dir * row.clientWidth, behavior: 'smooth' });
       $('#galleryPrev').addEventListener('click', () => step(-1));
       $('#galleryNext').addEventListener('click', () => step(1));
       row.addEventListener('scroll', () => this.galleryNav(), { passive: true });
+      // (a turn of the wheel turns one page; a burst of wheel events, one)
+      let wheelAt = 0;
       row.addEventListener('wheel', (ev) => {
         if (row.scrollWidth <= row.clientWidth + 1 || ev.ctrlKey) return;
         if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
         ev.preventDefault();
-        row.scrollLeft += ev.deltaY * (ev.deltaMode === 1 ? 32 : 1);
+        const now = performance.now();
+        if (Math.abs(ev.deltaY) < 4 || now - wheelAt < 380) { if (Math.abs(ev.deltaY) >= 4) wheelAt = now; return; }
+        wheelAt = now;
+        step(ev.deltaY > 0 ? 1 : -1);
       }, { passive: false });
       row.addEventListener('keydown', (ev) => {
         if (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft' && ev.key !== 'Home' && ev.key !== 'End') return;
@@ -515,6 +563,8 @@ export class SolidsUI {
     wrap.classList.toggle('more', more);
     $('#galleryPrev').disabled = !more || row.scrollLeft <= 2;
     $('#galleryNext').disabled = !more || row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
+    const at = Math.round(row.scrollLeft / Math.max(1, row.clientWidth));
+    [...$('#galleryDots').children].forEach((d, i) => d.classList.toggle('on', i === at));
   }
 
   clearExportMsg() {

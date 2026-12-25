@@ -165,7 +165,7 @@ export class WorkspaceUI {
     // The project's name, beside the menu: a tap renames it (Rename in the
     // menu too, where the name is hidden on a phone).
     on('#wsName', () => { setMenu(false); sui.openRename(); });
-    item('#wsRename', () => sui.openRename());
+    on('#wsMenuName', () => { setMenu(false); sui.openRename(); });
     item('#wsNew', () => sui.protect(() => { ws.newEmpty(); app.toast('New: an empty workspace. Tap Shapes (or 3D Objects) on the left, then the table, to place the first piece.', 5000); }));
     item('#wsOpen', () => sui.openGallery());
     // (test scenes, each in a new workspace: kept out of the menu; the test
@@ -185,6 +185,7 @@ export class WorkspaceUI {
     }
     // Open (Studio) and Save (Studio): the projects kept in this browser.
     item('#wsSave', () => sui.saveProject());
+    item('#wsSaveAs', () => sui.saveProjectAs());
     item('#wsExport', () => $('#exportShellBtn').click());
     item('#wsBackup', () => sui.backupProjects());
     item('#wsRestore', () => $('#wsImportFile').click());
@@ -958,6 +959,11 @@ export class WorkspaceUI {
         nm.replaceChildren(document.createTextNode(info.name));
         if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; nm.append(s); }
         nm.setAttribute('aria-label', `Rename project: ${info.name}${dirty ? ' (unsaved)' : ''}`);
+        // (and the same title at the top of the menu, where a phone hides it)
+        const mt = $('#wsMenuNameT');
+        mt.replaceChildren(document.createTextNode(info.name));
+        if (dirty) { const s = document.createElement('span'); s.className = 'dirty'; s.textContent = 'unsaved'; mt.append(s); }
+        $('#wsMenuName').setAttribute('aria-label', `Rename project: ${info.name}${dirty ? ' (unsaved)' : ''}`);
       }
     }
     $$('#wsSceneryPanel [data-surface]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.surface === app.state.surface)));
@@ -1088,8 +1094,7 @@ export class WorkspaceUI {
       this.unread = false;
       this.attention = false;
       $('#wsInfoBtn').classList.remove('unread', 'attn');
-      // An activity to try (optional), then the technical reports under Details.
-      ip.appendChild(this.activityCard());
+      // The technical reports under Details (no optional activities here).
       const det = document.createElement('details');
       det.className = 'ws-details';
       det.id = 'wsInfoDetails';
