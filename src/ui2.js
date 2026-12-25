@@ -525,7 +525,7 @@ export class WorkspaceUI {
     box.classList.toggle('swirl', k === 'move');
     if (box.getAttribute('aria-pressed') !== String(on)) box.setAttribute('aria-pressed', String(on));
     const label = k === 'layouts' ? `${n ? `Layout ${n.replace('/', ' of ')}` : 'Layouts'}: tap for the next valid layout of the selected net` : NAME[k];
-    if (box.title !== label) { box.title = label; $('#wsModeName').textContent = label; }
+    if ($('#wsModeName').textContent !== label) $('#wsModeName').textContent = label;
   }
 
   // The choices while adding, beside the picker that is on.

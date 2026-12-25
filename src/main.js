@@ -68,6 +68,7 @@ import './solids/uvpaint.js'; // OBJ – Paintable / UV Mapped: the checked UV m
 import './solids/uvtex.js'; // Apply Artwork: a texture painted on that export, put back on the faces by the kept map
 import './solids/pvhold.js'; // Preview holds steady: its kind, your camera; no-tool taps inspect in both views
 import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no longer swings the panel
+import './notips.js'; // no hover tooltips: controls keep their names; ? shows the short labels
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
 import { Placement, SURFACES, SURFACE_LABELS } from './placement.js';
