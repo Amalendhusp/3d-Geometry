@@ -19,7 +19,7 @@
 
 import * as THREE from 'three';
 import { SolidsWorkspace } from './workspace.js';
-import { findH264, h264Writer, findAudio, encodeAudio, muxMP4 } from './mp4mux.js';
+import { findH264, h264Writer, findAudio, encodeAudio, muxMP4, checkAudio } from './mp4mux.js';
 import { tlKey } from './timelapse.js';
 import { brushSampleShape } from '../ui2.js';
 import { THEMES } from '../themes.js';
@@ -986,10 +986,15 @@ W.tlExport = async function (opts = {}) {
     const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate, ...(aSrc ? { audioBitsPerSecond: 128000 } : {}) });
     mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const done = new Promise((res) => { mr.onstop = res; });
-    mr.start(1000);
-    if (aSrc) aSrc.start();
     codec = mime;
-    rec = { mr, track, chunks, done, next: performance.now(), aSrc };
+    rec = { mr, track, chunks, done, next: 0, aSrc, actx: aSrc ? aSrc.context : null, broke: false, t0: 0 };
+    // (the sound is recorded live: the audio device stays awake meanwhile,
+    // and a stop of it is noticed)
+    if (aSrc) {
+      app.sound.keep && app.sound.keep('record', true);
+      rec.onState = () => { if (rec.actx.state !== 'running') { rec.broke = true; rec.actx.resume().catch(() => {}); } };
+      rec.actx.addEventListener && rec.actx.addEventListener('statechange', rec.onState);
+    }
   } else {
     throw Object.assign(new Error('This browser cannot make videos. Try Chrome, Edge, Safari 16.4 or later, or Firefox 130 or later.'), { code: 'unsupported' });
   }
@@ -1054,6 +1059,12 @@ W.tlExport = async function (opts = {}) {
     app.surface.add(replay.root);
     r.setPixelRatio(1);
     r.setSize(Wd, Hd, false);
+    // (the recording, and its sound, start with the first frame)
+    if (rec) {
+      rec.mr.start(1000);
+      if (rec.aSrc) rec.aSrc.start();
+      rec.t0 = rec.next = performance.now();
+    }
     for (let f = 0; f < frames; f++) {
       if (opts.signal && opts.signal.aborted) throw Object.assign(new Error('Stopped.'), { code: 'aborted' });
       // (the plan's clock: at ½ and ¼ it runs 2× or 4× through the making)
@@ -1091,18 +1102,32 @@ W.tlExport = async function (opts = {}) {
         await new Promise((res) => setTimeout(res, 0));
       }
     }
-    let blob, audio = null;
+    let blob, audio = null, check = null;
+    // (why a sound chosen is not heard in the file, for Retry or Download Silent)
+    let soundFail = '';
     if (writer) {
       if (sound && aFound) {
-        const buf = await app.sound.track(sound, seconds);
-        if (buf) audio = await encodeAudio(buf, aFound);
-        else soundNote = 'The sound could not be made: the video is silent.';
-      }
+        const m = await soundTrack(app, sound, seconds, aFound);
+        ({ audio, check } = m);
+        soundFail = m.fail;
+        if (m.fail && !audio) soundNote = `${cap(m.fail)}: the video is silent.`;
+      } else if (sound) soundFail = 'this browser cannot encode sound';
       blob = await writer.finish(audio);
-    } else { rec.mr.stop(); if (rec.aSrc) { try { rec.aSrc.stop(); } catch { /* ended */ } } await rec.done; blob = new Blob(rec.chunks, { type: mime.split(';')[0] }); }
+    } else {
+      rec.mr.stop();
+      if (rec.aSrc) { try { rec.aSrc.stop(); } catch { /* ended */ } }
+      await rec.done;
+      blob = new Blob(rec.chunks, { type: mime.split(';')[0] });
+      // (recorded live, the sound runs at the clock's pace: where frames came
+      // slower than that, the picture outlasts it)
+      const wall = (performance.now() - rec.t0) / 1000;
+      if (rec.aSrc && rec.broke) soundFail = 'the sound stopped while it was being recorded';
+      else if (rec.aSrc && wall > seconds + 0.75) soundFail = `this device fell behind while recording, so the sound ends ${Math.round(wall - seconds)} s before the picture`;
+      else if (sound && !rec.aSrc) soundFail = 'this browser cannot record sound';
+    }
     const withSound = !!sound && (audio ? true : !!(rec && rec.aSrc));
     return { blob, ext, mime: mime.split(';')[0], seconds: frames / fps, frames, width: Wd, height: Hd, codec, plan, pace: pace.f, bitrate, profile: prof,
-      sound: withSound ? sound : 'silent', soundNote: soundNote || '', audio: audio ? { codec: audio.codec, frames: audio.samples.length } : rec && rec.aSrc ? { codec: mime } : null,
+      sound: withSound ? sound : 'silent', soundNote: soundNote || '', soundFail, check, audio: audio ? { codec: audio.codec, frames: audio.samples.length, descFrom: audio.descFrom } : rec && rec.aSrc ? { codec: mime } : null,
       // (the encoded video, kept to take another sound without making it again)
       video: writer ? writer.parts() : null };
   } catch (e) {
@@ -1111,6 +1136,10 @@ W.tlExport = async function (opts = {}) {
     if (rec && rec.mr.state !== 'inactive') { try { rec.mr.stop(); } catch { /* stopped */ } }
     throw e;
   } finally {
+    if (rec && rec.aSrc) {
+      if (rec.onState && rec.actx.removeEventListener) rec.actx.removeEventListener('statechange', rec.onState);
+      app.sound.keep && app.sound.keep('record', false);
+    }
     replay.dispose();
     for (const c of [comp, shadows, frost.blur, frost.small]) { c.width = 0; c.height = 0; }
     // (the scene as it was before the export)
@@ -1130,14 +1159,28 @@ W.tlExport = async function (opts = {}) {
 // soundNote, audio }.
 W.tlRemux = async function (video, mode) {
   const sound = mode && mode !== 'silent' && this.app.sound ? mode : null;
-  if (!sound) return { blob: muxMP4(video), sound: 'silent', soundNote: '', audio: null };
+  if (!sound) return { blob: muxMP4(video), sound: 'silent', soundNote: '', soundFail: '', audio: null };
   const found = await findAudio(48000, 2);
-  if (!found) return { blob: muxMP4(video), sound: 'silent', soundNote: 'This browser cannot encode sound: the video is silent.', audio: null };
-  const buf = await this.app.sound.track(sound, video.samples.length / video.fps);
-  if (!buf) return { blob: muxMP4(video), sound: 'silent', soundNote: 'The sound could not be made: the video is silent.', audio: null };
-  const audio = await encodeAudio(buf, found);
-  return { blob: muxMP4({ ...video, audio }), sound, soundNote: '', audio: { codec: audio.codec, frames: audio.samples.length } };
+  if (!found) return { blob: muxMP4(video), sound: 'silent', soundNote: 'This browser cannot encode sound: the video is silent.', soundFail: 'this browser cannot encode sound', audio: null };
+  const m = await soundTrack(this.app, sound, video.samples.length / video.fps, found);
+  if (!m.audio) return { blob: muxMP4(video), sound: 'silent', soundNote: `${cap(m.fail)}: the video is silent.`, soundFail: m.fail, audio: null };
+  return { blob: muxMP4({ ...video, audio: m.audio }), sound, soundNote: '', soundFail: m.fail, check: m.check, audio: { codec: m.audio.codec, frames: m.audio.samples.length, descFrom: m.audio.descFrom } };
 };
+
+// The replay's sound track: the sound made, encoded, then heard from the
+// track as the file will hold it. Resolves { audio, check, fail }: `fail`
+// says why the file would not carry the sound ('' where it does, or where
+// this browser cannot check).
+async function soundTrack(app, sound, seconds, found) {
+  const buf = await app.sound.track(sound, seconds).catch(() => null);
+  if (!buf) return { audio: null, check: null, fail: 'the sound could not be made' };
+  let audio;
+  try { audio = await encodeAudio(buf, found); } catch (e) { return { audio: null, check: null, fail: `the sound could not be encoded (${(e && e.message) || e})` }; }
+  const check = await checkAudio(audio, buf).catch(() => ({ ok: null }));
+  return { audio, check, fail: check.ok === false ? check.why : '' };
+}
+
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 // The stage: the part of the frame clear of the toolbars and the captions.
 function stageOf(bars, Wd, Hd, kx, ky) {
