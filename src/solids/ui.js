@@ -25,7 +25,7 @@ const EX_DESC = {
   'model:obj': 'Geometry only',
   'model:glb': 'View in 3D/VR',
   'net:pdf': 'Print, cut and fold',
-  'net:svg': 'Swipe the layouts; tap one to choose it',
+  'net:svg': 'Swipe the layouts; tap to choose one or more',
   video: 'Replay your process',
   'video:1': 'Replay your process at its own pace',
   'video:0.5': 'Every step, twice as fast',

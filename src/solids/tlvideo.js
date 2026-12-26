@@ -1479,9 +1479,9 @@ function overlay(cx, o) {
     cx.font = `700 ${fs}px ${font}`;
     const name = o.name;
     const nw = cx.measureText(name).width;
-    // (the finish: "Made in", the app's logo and "Paper Fold Studio")
+    // (the finish: "Made with", the app's logo and "Paper Fold Studio")
     const logo = end ? o.icons.get(`i-app|${WASHI}`) : null;
-    const lead = end ? 'Made in' : 'Making Replay · Paper Fold Studio', brand = 'Paper Fold Studio';
+    const lead = end ? 'Made with' : 'Making Replay · Paper Fold Studio', brand = 'Paper Fold Studio';
     const ls = logo ? Math.round(fs2 * 1.55) : 0, gap = logo ? Math.round(fs2 * 0.42) : 0;
     cx.font = `600 ${fs2}px ${font}`;
     const wl = cx.measureText(lead).width;

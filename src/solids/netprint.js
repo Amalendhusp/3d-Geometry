@@ -1372,14 +1372,15 @@ export function sheetOf(L, pi, meta = {}) {
   }
   T(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(Math.round(L.plan.shortest * 10) / 10)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside of the form. Cut the solid lines, fold the dashed ones, glue equal numbers.`, m, top - 15.5, 2.5, { rgb: GREY });
   // footer: the 50 mm check line (square ends: exactly 50 mm), then the key
+  // (a landscape sheet's footer in two rows too, in its 14 mm)
   const land = B.o === 'l';
-  const fy = land ? m + 6 : m + 15, ly = land ? m + 6 : m + 5;
+  const fy = land ? m + 10 : m + 15, ly = land ? m + 3.5 : m + 5;
   const h = 0.175;
   lines.push({ a: [m, fy], b: [m + 50, fy], rgb: INK, w: 0.35, dash: [], cap: 0 });
   lines.push({ a: [m + h, fy - 2], b: [m + h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
   lines.push({ a: [m + 50 - h, fy - 2], b: [m + 50 - h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
   T(land ? '50 mm check line' : '50 mm check line: it must measure exactly 50 mm.', m + 54, fy - 1, 3, { bold: true });
-  const x0 = land ? m + 90 : m;
+  const x0 = m;
   const key = (x, k, label) => { const st = LINES[k]; lines.push({ a: [x, ly], b: [x + 9, ly], rgb: st.rgb, w: k === 'cut' ? 0.3 : 0.25, dash: st.dash }); T(label, x + 11, ly - 1, 2.6, { rgb: DARK }); };
   key(x0, 'cut', 'cut');
   key(x0 + 22, 'mountain', 'mountain fold');
@@ -1389,13 +1390,30 @@ export function sheetOf(L, pi, meta = {}) {
   T('12', x0 + 125, ly - 1, 2.8, { bold: true, rgb: RED });
   T('equal numbers join', x0 + 130, ly - 1, 2.6, { rgb: DARK });
   if (D.flat.length) key(x0 + 158, 'flat', 'flat, no fold');
-  return { B, D, texts, lines, rects };
+  // the credit: the app's logo and "Made with Paper Fold Studio", at the
+  // right of the check line's row, in the footer (clear of the pattern)
+  const polys = [];
+  {
+    const bold = 'Paper Fold Studio', lead = 'Made with ', fs = 2.8, lh = 6;
+    const wb = textW(bold, fs) * 1.06, wl = textW(lead, fs);
+    const xr = B.w - m;
+    T(bold, xr, fy - 1, fs, { bold: true, rgb: [0.094, 0.11, 0.22], anchor: 'end' });
+    T(lead.trim(), xr - wb - 0.9, fy - 1, fs, { rgb: DARK, anchor: 'end' });
+    const lx = xr - wb - wl - 1.2 - lh, ly0 = fy - lh / 2, s = lh / 24;
+    const P = (pts) => pts.map(([x, y]) => [lx + x * s, ly0 + (24 - y) * s]);
+    const edge = [0.137, 0.145, 0.227];
+    polys.push({ P: P([[2.6, 17.8], [12, 3], [12, 17.8]]), fill: [0.984, 0.965, 0.918], stroke: edge, w: 1.3 * s });
+    polys.push({ P: P([[12, 3], [21.4, 14.9], [12, 21]]), fill: [0.91, 0.784, 0.541], stroke: edge, w: 1.3 * s });
+    const [a, b] = P([[12, 4.6], [12, 19.6]]);
+    lines.push({ a, b, rgb: [0.847, 0.271, 0.184], w: 1.7 * s, dash: [2.6 * s, 1.9 * s], cap: 0 });
+  }
+  return { B, D, texts, lines, rects, polys };
 }
 
 // A sheet as SVG for the preview (the viewBox in mm; y down). meta.art(p)
 // adds each face's artwork (left out for thumbnails).
 export function sheetSVG(L, pi, meta = {}) {
-  const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
+  const { B, D, texts, lines, rects, polys } = sheetOf(L, pi, meta);
   const X = (p) => f2(p[0]), Y = (p) => f2(B.h - p[1]);
   const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
   const o = [];
@@ -1419,6 +1437,7 @@ export function sheetSVG(L, pi, meta = {}) {
     o.push(`<text x="${x}" y="${y}" font-size="${f2(t.size)}" fill="${rgb(c)}"${t.kind !== 'id' ? ' font-weight="700"' : ''} text-anchor="middle" dominant-baseline="central" transform="rotate(${f2(-t.ang * 180 / Math.PI)} ${x} ${y})">${esc(t.text)}</text>`);
   }
   for (const r of rects) o.push(`<rect x="${f2(r.x)}" y="${f2(B.h - r.y - r.h)}" width="${f2(r.w)}" height="${f2(r.h)}" fill="${rgb(r.rgb)}"/>`);
+  for (const q of polys) o.push(`<path d="M${q.P.map((p) => `${X(p)} ${Y(p)}`).join('L')}Z" fill="${rgb(q.fill)}" stroke="${rgb(q.stroke)}" stroke-width="${f2(q.w)}" stroke-linejoin="round"/>`);
   for (const l of lines) o.push(`<path d="M${X(l.a)} ${Y(l.a)}L${X(l.b)} ${Y(l.b)}" stroke="${rgb(l.rgb)}" stroke-width="${l.w}" stroke-linecap="${l.cap === 0 ? 'butt' : 'round'}"${l.dash.length ? ` stroke-dasharray="${l.dash.join(' ')}"` : ''}/>`);
   for (const t of texts) o.push(`<text x="${f2(t.x)}" y="${f2(B.h - t.y)}" font-size="${f2(t.size)}" fill="${rgb(t.rgb)}"${t.bold ? ' font-weight="700"' : ''}${t.anchor === 'end' ? ' text-anchor="end"' : ''}>${esc(t.t)}</text>`);
   o.push('</svg>');
@@ -1436,7 +1455,7 @@ export function netPDF(L, meta = {}) {
   const pageNums = [];
   const contents = [];
   pages.forEach((items, pi) => {
-    const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
+    const { B, D, texts, lines, rects, polys } = sheetOf(L, pi, meta);
     const c = [];
     const gsUsed = new Map();
     const gs = (o) => { const k = n3(o); if (!gsUsed.has(k)) gsUsed.set(k, `GS${gsUsed.size + 1}`); return gsUsed.get(k); };
@@ -1465,7 +1484,7 @@ export function netPDF(L, meta = {}) {
       const w = center ? textW(t, size) : 0;
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ox = x - ca * w / 2 + sa * size * 0.35, oy = y - sa * w / 2 - ca * size * 0.35;
-      const sx = anchor === 'end' ? x - textW(t, size) : x;
+      const sx = anchor === 'end' ? x - textW(t, size) * (bold ? 1.06 : 1) : x;
       c.push(`BT /F${bold ? 2 : 1} ${n3(size)} Tf ${n3(ca)} ${n3(sa)} ${n3(-sa)} ${n3(ca)} ${n3(center ? ox : sx)} ${n3(center ? oy : y)} Tm (${winAnsi(t)}) Tj ET`);
     };
     for (const t of D.texts) {
@@ -1474,6 +1493,7 @@ export function netPDF(L, meta = {}) {
     }
     // header and footer
     for (const r of rects) c.push(`${col(r.rgb)} rg ${n3(r.x)} ${n3(r.y)} ${n3(r.w)} ${n3(r.h)} re f`);
+    for (const q of polys) c.push(`${col(q.fill)} rg ${col(q.stroke)} RG ${n3(q.w)} w [] 0 d 1 j ${n3(q.P[0][0])} ${n3(q.P[0][1])} m ${q.P.slice(1).map((p) => `${n3(p[0])} ${n3(p[1])} l`).join(' ')} h B`);
     for (const l of lines) c.push(`${col(l.rgb)} RG ${l.w} w [${l.dash.join(' ')}] 0 d ${l.cap === 0 ? 0 : 1} J ${n3(l.a[0])} ${n3(l.a[1])} m ${n3(l.b[0])} ${n3(l.b[1])} l S`);
     for (const t of texts) { c.push(`${col(t.rgb)} rg`); text(t.t, t.x, t.y, t.size, 0, t.bold, false, t.anchor); }
     const body = c.join('\n');
