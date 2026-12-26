@@ -66,6 +66,7 @@ export class Sound {
     this.fileN = 0;
     this.aud = null;      // (Making Replay's preview playing: { src, g })
     this.duckers = new Set();
+    this.keepers = new Set();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => this.onVisibility());
   }
 
@@ -430,18 +431,25 @@ export class Sound {
     setTimeout(() => { try { g.disconnect(); } catch { /* ignore */ } }, 120);
   }
 
+  // Keep the audio device awake while `why` needs it (Making Replay records
+  // its sound live where the browser cannot encode it), whatever the
+  // workspace sound is.
+  keep(why, on) {
+    if (on) { this.keepers.add(why); this.wake(); } else { this.keepers.delete(why); if (this.mode === 'silent' && !this.aud && !this.duckers.size) this.sleepSoon(); }
+  }
+
   // After Silent the audio device sleeps (no work, no battery).
   sleepSoon() {
     clearTimeout(this.sleepT);
     this.sleepT = setTimeout(() => {
-      if (this.mode === 'silent' && !this.aud && !this.duckers.size && this.ctx && this.ctx.state === 'running') { this.asleep = true; this.ctx.suspend().catch(() => {}); }
+      if (this.mode === 'silent' && !this.aud && !this.duckers.size && !this.keepers.size && this.ctx && this.ctx.state === 'running') { this.asleep = true; this.ctx.suspend().catch(() => {}); }
     }, 250);
   }
 
   onVisibility() {
     if (!this.ctx) return;
     if (document.hidden) { this.asleep = true; this.ctx.suspend().catch(() => {}); }
-    else if (this.mode !== 'silent' || this.aud) { this.asleep = false; this.ctx.resume().catch(() => {}); }
+    else if (this.mode !== 'silent' || this.aud || this.keepers.size) { this.asleep = false; this.ctx.resume().catch(() => {}); }
   }
 
   buffer(mode) {

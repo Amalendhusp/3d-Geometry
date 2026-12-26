@@ -193,6 +193,9 @@ export class SolidsUI {
     });
     // Making Replay: Stop while it is being made.
     on('#tlStop', () => { if (this.tlBusy) this.tlBusy.abort(); });
+    // a replay that would be saved without the sound chosen
+    on('#rpRetry', () => this.rpRetry());
+    on('#rpSilent', () => this.rpDownloadSilent());
     on('#netShowBtn', () => this.showNetIssue());
     this.buildPlanner();
     this.buildSvgGallery();
@@ -744,6 +747,7 @@ export class SolidsUI {
     this.renderUVOffer();
     this.renderPlanner();
     this.renderReplay();
+    this.renderRpIssue();
     this.renderView();
     this.renderFoot();
   }
@@ -1234,7 +1238,7 @@ export class SolidsUI {
       // replay's length once, beside its scrubber)
       if (this.tlBusy) { label = 'Creating…'; detail = ''; }
       else if (made && this.rpMixing) { label = `Download ${made.ext.toUpperCase()}`; detail = 'Adding the sound…'; off = true; }
-      else if (made) { label = `Download ${made.ext.toUpperCase()}`; detail = made.sound !== 'silent' ? `With ${this.rpSoundName(made.sound)}` : ''; }
+      else if (made) { label = `Download ${made.ext.toUpperCase()}`; detail = this.rpSoundProblem(made) ? 'No sound' : made.sound !== 'silent' ? `With ${this.rpSoundName(made.sound)}` : ''; }
       else { label = 'Create Replay'; detail = this.exVideo && this.exVideo.sec ? `About ${lengthText(this.exVideo.sec)}` : (this.exVideo && this.exVideo.short) || ''; }
     }
     const working = this.exBusy === k || (k === 'video' && !!this.tlBusy);
@@ -1667,10 +1671,57 @@ export class SolidsUI {
     const t = this.tlMade();
     if (t && this.rpMixing) return;
     if (t) {
-      if (await this.download(t.blob, t.name)) this.note(`Saved ${t.name}.`, false, `Video saved: ${t.name}, ${t.width} × ${t.height}, ${lengthText(t.seconds)}.`);
+      const why = this.rpSoundProblem(t);
+      if (why) {
+        this.renderRpIssue();
+        // (the reason is in the card above: the line only says what to do)
+        this.note('Choose Retry or Download Silent.', true, `Not saved: no sound in this replay (${why}).`);
+        $('#rpRetry').focus({ preventScroll: true });
+        return;
+      }
+      if (await this.download(t.blob, t.name)) this.note(`Saved ${t.name}.`, false, `Video saved: ${t.name}, ${t.width} × ${t.height}, ${lengthText(t.seconds)}${t.sound !== 'silent' ? `, with ${this.rpSoundName(t.sound)}` : ''}.`);
       return;
     }
     return this.exportVideo();
+  }
+
+  // Why the replay made would be saved without the sound chosen (a short
+  // reason), or null: the sound could not be encoded or added, or the file's
+  // sound track does not play where it was checked.
+  rpSoundProblem(t = this.tlMade()) {
+    if (!t || this.rpSound === 'silent' || this.rpMixing) return null;
+    const key = this.rpSoundKey();
+    if ((t.want || t.sound) !== key) return t.mixFail && t.mixFail.key === key ? t.mixFail.why : null;
+    return t.soundFail || (t.sound === 'silent' ? 'the sound could not be added' : null);
+  }
+
+  // The reason, with Retry and Download Silent, under the choices.
+  renderRpIssue() {
+    const why = this.exKind === 'video' && !this.tlBusy ? this.rpSoundProblem() : null;
+    $('#rpIssue').hidden = !why;
+    if (!why) return;
+    $('#rpCheck').textContent = `No sound in this replay: ${why}.`;
+    for (const b of [$('#rpRetry'), $('#rpSilent')]) b.setAttribute('aria-disabled', String(!!this.rpMixing));
+  }
+
+  // Retry: the sound is made again (a replay recorded live is made again).
+  async rpRetry() {
+    if (this.tlBusy || this.rpMixing) return;
+    const t = this.tlMade();
+    if (!t) return;
+    this.clearExportMsg();
+    if (this.rpSound !== 'silent') this.app.sound?.wake?.();
+    if (t.video && this.ws.tlRemux) { await this.rpResound(true); if (!this.rpSoundProblem()) this.note(`Sound added: ${this.rpSoundName()}.`); return; }
+    return this.exportVideo();
+  }
+
+  // Download Silent: the same replay, with no sound track.
+  async rpDownloadSilent() {
+    const t = this.tlMade();
+    if (!t || this.tlBusy || this.rpMixing) return;
+    let blob = t.blob;
+    if (t.video && this.ws.tlRemux) { try { blob = (await this.ws.tlRemux(t.video, 'silent')).blob; } catch (e) { console.warn('replay sound', e); } }
+    if (await this.download(blob, t.name)) this.note(`Saved ${t.name}, without sound.`, false, `Video saved without sound: ${t.name}, ${t.width} × ${t.height}, ${lengthText(t.seconds)}.`);
   }
 
   buildReplay() {
@@ -1833,21 +1884,25 @@ export class SolidsUI {
   // A replay already made takes the new sound: the video is kept and only
   // its sound is made again (where the browser's recorder made it, Create
   // Replay makes it again).
-  async rpResound() {
+  async rpResound(force = false) {
     const t = this.tlLast;
-    if (!t || t.key !== this.tlKeyNow() || (t.want || t.sound) === this.rpSoundKey() || !t.video || !this.ws.tlRemux) return;
+    if (!t || t.key !== this.tlKeyNow() || (!force && (t.want || t.sound) === this.rpSoundKey()) || !t.video || !this.ws.tlRemux) return;
     const want = this.rpSound, wantKey = this.rpSoundKey();
     const n = (this.rpMixN = (this.rpMixN || 0) + 1);
     this.rpMixing = true;
-    this.renderFoot();
-    let r = null;
-    try { r = await this.ws.tlRemux(t.video, want); } catch (e) { console.warn('replay sound', e); }
+    this.renderExport();
+    let r = null, err = null;
+    try { r = await this.ws.tlRemux(t.video, want); } catch (e) { err = e; console.warn('replay sound', e); }
     if (n !== this.rpMixN) return;
     this.rpMixing = false;
-    if (r && this.tlLast === t) Object.assign(t, { blob: r.blob, bytes: r.blob.size, sound: r.sound, want: wantKey, soundNote: r.soundNote, audio: r.audio });
+    // (the file Download saves is always the one made for the sound chosen;
+    // where that failed, Download says why instead of saving the earlier one)
+    if (r && this.tlLast === t) Object.assign(t, { blob: r.blob, bytes: r.blob.size, sound: r.sound, want: wantKey, soundNote: r.soundNote, soundFail: r.soundFail || '', check: r.check || null, audio: r.audio, mixFail: null });
+    else if (this.tlLast === t) t.mixFail = { key: wantKey, why: `the sound could not be added (${(err && err.message) || 'no reason given'})` };
     this.renderExport();
-    if (!r) this.note('The sound could not be added: the replay keeps its earlier sound.', true);
-    else if (r.soundNote) this.note(r.soundNote, true);
+    const why = this.rpSoundProblem();
+    if (why) this.note('', true, `No sound in this replay: ${why}.`);
+    else if (r && r.soundNote) this.note(r.soundNote, true);
   }
 
   rpReveal() {
@@ -1936,11 +1991,13 @@ export class SolidsUI {
       if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
     }
     const name = `${base}.${r.ext}`;
-    this.tlLast = { sound: r.sound || 'silent', want: this.rpSoundKey(), soundNote: r.soundNote || '', audio: r.audio || null, video: r.video || null, blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.tlLast = { sound: r.sound || 'silent', want: this.rpSoundKey(), soundNote: r.soundNote || '', soundFail: r.soundFail || '', check: r.check || null, audio: r.audio || null, video: r.video || null, blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
     this.rpOpen = true;
     this.renderExport();
     this.rpReveal();
     const withSnd = r.sound && r.sound !== 'silent' ? `, with ${this.rpSoundName(r.sound)}` : '';
+    const why = this.rpSoundProblem();
+    if (why) { this.note('', true, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}, without its sound: ${why}.`); return; }
     this.note(r.soundNote || '', !!r.soundNote, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${withSnd}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
   }
 
