@@ -19,7 +19,11 @@
 //
 // track(mode, seconds) renders a sound off line for a Making Replay video
 // (the same calls and stream, scheduled ahead with a seeded random choice,
-// so the preview heard in Export and the MP4 are the same sound).
+// so the preview heard in Export and the MP4 are the same sound). Making
+// Replay can also take a sound file chosen on the device (mode 'file',
+// loadFile()): it is decoded here, on the device, and never sent anywhere;
+// a file shorter than the replay plays once or repeats (fileRepeat), and
+// every track fades out at the replay's end.
 
 import { makeSound, RATE } from './soundsynth.js';
 
@@ -57,6 +61,9 @@ export class Sound {
     this.engine = null;   // (where the last loop was made: 'worker' or 'page')
     this.seeds = {};      // (Making Replay: one seed per sound for this visit)
     this.tracks = new Map();
+    this.file = null;     // (Making Replay: a sound file chosen on the device)
+    this.fileRepeat = false;
+    this.fileN = 0;
     this.aud = null;      // (Making Replay's preview playing: { src, g })
     this.duckers = new Set();
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => this.onVisibility());
@@ -294,7 +301,69 @@ export class Sound {
   // clear level for a video (the workspace plays it low, in the background).
   // The same mode and length give the same track for this visit. Resolves
   // to an AudioBuffer, or null for Silent or where audio cannot be rendered.
+  // A sound file from the device, for Making Replay: decoded once (any
+  // format the browser can play: MP3, M4A/AAC, WAV, ...). Resolves to
+  // { name, seconds } or rejects with a short reason.
+  async loadFile(file) {
+    if (!file) throw new Error('no file');
+    const OAC = typeof window !== 'undefined' && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
+    if (!OAC) throw new Error('this browser cannot play sound files here');
+    const data = await file.arrayBuffer();
+    const ctx = new OAC(2, 1, 48000);
+    const buf = await new Promise((res, rej) => {
+      try {
+        const p = ctx.decodeAudioData(data, res, rej);
+        if (p && typeof p.then === 'function') p.then(res, rej);
+      } catch (e) { rej(e); }
+    }).catch(() => { throw new Error('the file could not be read as sound'); });
+    if (!buf || !(buf.duration > 0.05)) throw new Error('the file holds no sound');
+    const name = String(file.name || 'Sound file').replace(/\.[a-z0-9]{1,5}$/i, '');
+    this.file = { name, buf, seconds: buf.duration, id: ++this.fileN };
+    for (const k of [...this.tracks.keys()]) if (k.startsWith('file|')) this.tracks.delete(k);
+    return { name, seconds: buf.duration };
+  }
+
+  // The file as a replay track: from its start, once or repeated, fading
+  // out over the last seconds of the replay (and in over a moment, so it
+  // starts without a click). Its own loudness is kept (only brought down
+  // where it would clip).
+  fileTrack(seconds) {
+    const f = this.file;
+    const OAC = typeof window !== 'undefined' && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
+    if (!f || !OAC || !(seconds > 0)) return Promise.resolve(null);
+    const rate = 48000;
+    const n = Math.max(1, Math.round(seconds * rate));
+    const loop = !!this.fileRepeat && f.seconds < seconds;
+    const key = `file|${f.id}|${loop ? 1 : 0}|${n}`;
+    if (this.tracks.has(key)) return this.tracks.get(key);
+    const p = (async () => {
+      const ctx = new OAC(2, n, rate);
+      const g = ctx.createGain();
+      const end = n / rate, fade = Math.min(3, Math.max(0.6, end * 0.12));
+      g.gain.setValueAtTime(0, 0);
+      g.gain.linearRampToValueAtTime(1, Math.min(0.08, end / 4));
+      g.gain.setValueAtTime(1, Math.max(0.08, end - fade));
+      g.gain.linearRampToValueAtTime(0, end);
+      g.connect(ctx.destination);
+      const src = ctx.createBufferSource();
+      src.buffer = f.buf;
+      src.loop = loop;
+      src.connect(g);
+      src.start(0);
+      const buf = await ctx.startRendering();
+      let peak = 0;
+      for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
+      if (peak > 0.97) { const k = 0.97 / peak; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } }
+      return buf;
+    })();
+    p.catch(() => this.tracks.delete(key));
+    this.tracks.set(key, p);
+    while (this.tracks.size > 4) this.tracks.delete(this.tracks.keys().next().value);
+    return p;
+  }
+
   track(mode, seconds) {
+    if (mode === 'file') return this.fileTrack(seconds);
     if (!SOUND_LABELS[mode] || mode === 'silent' || !(seconds > 0)) return Promise.resolve(null);
     const OAC = typeof window !== 'undefined' && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
     if (!OAC) return Promise.resolve(null);

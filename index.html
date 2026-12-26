@@ -351,7 +351,10 @@
   /* Export: one compact glass dialog. Three slim tabs; the chosen output's
      preview right under them; its settings below; Cancel and the one
      saffron action in a footer that stays in view. */
-  .sheet.export { display: flex; flex-direction: column; overflow: hidden; padding: 0; width: min(480px, 100%); }
+  /* Export uses the screen as Open does: the tabs at the top and the footer
+     at the bottom stay in view; the room between goes to the preview. */
+  .sheet.export { display: flex; flex-direction: column; overflow: hidden; padding: 0; width: min(880px, 100%); height: min(100%, 760px); }
+  @media (orientation: portrait) and (max-width: 620px) { .sheet.export { height: 100%; } }
   .ex-tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
   .ex-tab {
     display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 40px; padding: 0 6px; margin: 0;
@@ -365,12 +368,14 @@
   .ex-tab[aria-disabled="true"] { opacity: 0.5; }
   #exportDialog :is(button, input, select):focus-visible { outline-color: var(--washi); }
   .sheet.export:focus { outline: none; }
-  .ex-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 2px; }
+  .ex-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px 2px; display: flex; flex-direction: column; }
   /* the preview: as large as the dialog allows, the footer always reachable */
-  .ex-view { margin: 0 0 10px; }
+  .ex-view { margin: 0 0 10px; flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; }
   .ex-view > [hidden] { display: none !important; }
-  .ex-shot { margin: 0; position: relative; display: grid; place-items: center; height: min(38vh, 300px); border-radius: 10px; background: #e4e0d6; overflow: hidden; }
-  .ex-shot img { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; }
+  .ex-view > :not([hidden]):not(.rp-bar) { flex: 1 1 auto; min-height: 0; }
+  .ex-set { flex: none; }
+  .ex-shot { margin: 0; position: relative; display: grid; place-items: center; height: auto; min-height: 160px; border-radius: 10px; background: #e4e0d6; overflow: hidden; }
+  .ex-shot img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .ex-shot canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .ex-shot.turn canvas { touch-action: none; cursor: grab; }
   .ex-shot.turn canvas:active { cursor: grabbing; }
@@ -382,17 +387,19 @@
   .ex-snap .i { width: 20px; height: 20px; }
   @media (hover: hover) { .ex-snap:hover { background: rgba(16, 19, 42, 0.68); } }
   .ex-snap:active { transform: scale(0.94); }
-  .rp-stage { position: relative; }
+  .rp-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
   .rp-pick { margin: 6px 0 0; }
   .ex-shot-cap { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--washi); background: rgba(16, 19, 42, 0.62); }
   /* Paper Pattern → SVG: a row of layouts, one a page; the chosen one ringed */
-  .ex-svgview { display: flex; flex-direction: column; gap: 4px; height: min(44vh, 340px); }
+  .ex-svgview { display: flex; flex-direction: column; gap: 4px; min-height: 180px; }
   .ex-svgview[hidden] { display: none; }
   .sg-row { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: 10px; }
   .sg-row::-webkit-scrollbar { display: none; }
   .sg-row > p { margin: auto; padding: 12px; font-size: 12.5px; color: #333; background: #fff; border-radius: 10px; text-align: center; }
   #sgRow .sg-page { position: relative; flex: 0 0 100%; min-width: 0; height: 100%; margin: 0; padding: 10px; border: 0; border-radius: 10px; background: #fff; box-sizing: border-box; scroll-snap-align: center; scroll-snap-stop: always; display: block; cursor: pointer; }
-  .sg-page > svg { display: block; width: 100%; height: 100%; }
+  .sg-page > svg, .sg-art, .sg-art > svg { display: block; width: 100%; height: 100%; }
+  .sg-wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: rgba(24, 28, 56, 0.5); }
+  .sg-outrow[hidden] { display: none; }
   #sgRow .sg-page[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--saffron); }
   .sg-page[aria-checked="true"]:focus-visible { outline-offset: -6px; }
   .sg-tick { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; display: none; place-items: center; background: var(--saffron); color: var(--ink); }
@@ -415,11 +422,13 @@
   .sg-meta { flex: none; display: flex; align-items: center; gap: 6px; min-height: 30px; }
   .sg-no { flex: 1; min-width: 0; font-size: 12.5px; color: rgba(246, 243, 234, 0.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sg-dots { padding: 0; }
+  .sg-dots[hidden] { display: none; }
   .sg-nav { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: var(--washi); display: grid; place-items: center; }
   .sg-nav[disabled] { opacity: 0.35; }
   .sg-nav svg.i { width: 18px; height: 18px; }
-  .pp-stage { display: flex; align-items: center; gap: 4px; }
-  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: min(42vh, 340px); }
+  .ex-pp { display: flex; flex-direction: column; }
+  .pp-stage { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; gap: 4px; }
+  .pp-page { flex: 1; min-width: 0; display: grid; place-items: center; height: 100%; min-height: 160px; }
   .pp-page svg { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; background: #fff; border-radius: 3px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
   .pp-page.land svg { width: 100%; height: auto; }
   .pp-page p { margin: 0; font-size: 12.5px; text-align: center; }
@@ -434,12 +443,14 @@
   .pp-thumbs button[aria-current="true"] { border-color: var(--saffron); box-shadow: 0 0 0 1px var(--saffron); }
   .pp-thumbs svg { display: block; width: 100%; height: 100%; background: #fff; border-radius: 2px; }
   .pp-thumbs i { display: none; }
-  .ex-replay video { display: block; width: 100%; height: min(36vh, 280px); object-fit: contain; margin: 0 0 6px; border-radius: 10px; background: #0d1024; }
+  .ex-replay { display: flex; flex-direction: column; }
+  .ex-replay video { display: block; flex: 1 1 auto; width: 100%; height: auto; min-height: 150px; object-fit: contain; margin: 0 0 6px; border-radius: 10px; background: #0d1024; }
   .rp-bar { display: flex; align-items: center; gap: 8px; }
   .rp-play { flex: none; width: 40px; min-height: 36px; padding: 0; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--washi); border: 0; }
   .rp-bar input[type="range"] { flex: 1; min-width: 0; accent-color: var(--saffron); height: 28px; }
   .rp-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--washi); }
-  .tl-progress canvas { display: block; margin: 0 auto 6px; width: 100%; height: min(36vh, 280px); object-fit: contain; border-radius: 10px; background: #0d1024; }
+  .tl-progress { display: flex; flex-direction: column; }
+  .tl-progress canvas { display: block; flex: 1 1 auto; margin: 0 auto 6px; width: 100%; height: auto; min-height: 150px; object-fit: contain; border-radius: 10px; background: #0d1024; }
   .tl-bar { display: flex; align-items: center; gap: 8px; }
   .tl-track { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
   .tl-track i { display: block; height: 100%; width: 0; background: var(--saffron); border-radius: 3px; transition: width 0.15s linear; }
@@ -459,9 +470,26 @@
   .ex-pace button { display: inline-flex; align-items: baseline; gap: 6px; }
   .ex-pace .pace-t { font-weight: 600; font-variant-numeric: tabular-nums; opacity: 0.72; }
   .ex-pace .pace-t[hidden] { display: none; }
-  /* Making Replay's sound: the Scenery panel's three, small */
-  .ex-sound button { display: inline-flex; align-items: center; gap: 5px; }
-  .ex-sound .i { width: 15px; height: 15px; flex: none; }
+  /* Making Replay's sound: one dropdown (Silent, Nature, Light dance, a
+     chosen file, Choose audio file…) and Repeat for a short file */
+  .rp-snd { position: relative; min-width: 0; }
+  .rp-sndbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; max-width: 100%; padding: 0 10px; margin: 0; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.1); color: var(--washi); font-size: 13px; font-weight: 700; }
+  .rp-sndbtn .i { width: 16px; height: 16px; flex: none; }
+  .rp-sndbtn .rp-sndchev { width: 14px; height: 14px; opacity: 0.8; }
+  .rp-sndname { min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-sndlist { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 5; min-width: 210px; max-width: min(320px, 86vw); padding: 5px; display: grid; gap: 2px; border-radius: 12px; background: rgba(22, 25, 52, 0.96); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+  .rp-sndlist[hidden] { display: none; }
+  .rp-sndlist > :is(button, label) { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; margin: 0; border: 0; border-radius: 8px; background: transparent; color: var(--washi); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-align: left; cursor: pointer; }
+  .rp-sndlist > [hidden] { display: none; }
+  .rp-sndlist > :is(button, label) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-sndlist > :is(button, label) .i { width: 16px; height: 16px; flex: none; }
+  .rp-sndlist > [aria-selected="true"] { background: rgba(246, 243, 234, 0.92); color: var(--ink); }
+  @media (hover: hover) { .rp-sndlist > :is(button, label):not([aria-selected="true"]):hover { background: rgba(255, 255, 255, 0.1); } }
+  .rp-sndlist > .rp-sndpick { border-top: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0 0 8px 8px; margin-top: 2px; }
+  .rp-repeat { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 10px; margin: 0; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.07); color: rgba(246, 243, 234, 0.85); font-size: 13px; font-weight: 700; }
+  .rp-repeat[hidden] { display: none; }
+  .rp-repeat .i { width: 15px; height: 15px; }
+  .rp-repeat[aria-pressed="true"] { background: rgba(246, 243, 234, 0.92); color: var(--ink); }
   .sheet p.ex-desc { margin: 6px 2px 8px; font-size: 12.5px; color: rgba(246, 243, 234, 0.75); }
   .ex-row .ex-desc { margin: 0 2px; }
   .pp-ctl { display: flex; align-items: center; gap: 8px; margin: 6px 0 6px; }
@@ -505,7 +533,7 @@
   @media (max-width: 360px) {
     .ex-tab svg.i { display: none; }
     .ex-seg button { padding: 0 7px; }
-    .ex-sound .i { display: none; }
+    .rp-sndname { max-width: 38vw; }
   }
 
   @media (max-width: 640px) {
@@ -1880,7 +1908,7 @@
         <div class="pp-meta"><b id="ppPageNo" aria-live="polite">Page 1 of 1</b><div class="pp-thumbs" id="ppThumbs" role="group" aria-label="Pages"></div></div>
       </section>
       <section class="ex-svgview" id="exSvgView" hidden aria-label="Pattern layouts">
-        <div class="sg-row" id="sgRow" role="radiogroup" aria-label="Pattern layouts: tap one to choose it"></div>
+        <div class="sg-row" id="sgRow" role="group" aria-label="Pattern layouts: tap to choose one or more"></div>
         <div class="sg-meta">
           <button type="button" class="sg-nav" id="sgPrev" aria-label="Previous layout"><svg class="i" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
           <span class="sg-no" id="sgNo" aria-live="polite"></span>
@@ -1914,6 +1942,10 @@
         <div class="ex-seg" role="radiogroup" aria-label="Paper pattern format"><button type="button" role="radio" data-fmt="net:pdf" aria-checked="true" aria-describedby="exDesc-net">PDF</button><button type="button" role="radio" data-fmt="net:svg" aria-checked="false" aria-describedby="exDesc-net">SVG</button></div>
         <p class="ex-desc" id="exDesc-net">Print, cut and fold</p>
       </div>
+      <div class="ex-row sg-outrow" id="sgOutRow" hidden>
+        <div class="ex-seg" id="sgOut" role="radiogroup" aria-label="Several layouts as"><button type="button" role="radio" data-out="one" aria-checked="true">One SVG</button><button type="button" role="radio" data-out="zip" aria-checked="false">ZIP of SVGs</button></div>
+        <p class="ex-desc" id="sgOutDesc"></p>
+      </div>
       <div class="pp-ctl" id="ppCtl"><label for="ppScale">Shortest edge</label><input type="range" id="ppScale" min="5" max="80" step="1" value="30"><output id="ppScaleOut" for="ppScale">30 mm</output></div>
       <div class="pp-choice" id="ppChoice" hidden>
         <p class="check" id="ppChoiceText" role="status"></p>
@@ -1925,7 +1957,18 @@
         <div class="ex-seg ex-pace" id="rpPace" role="radiogroup" aria-label="Replay length"><button type="button" role="radio" data-pace="1" aria-checked="true" aria-describedby="exDesc-video">Full<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.5" aria-checked="false" aria-describedby="exDesc-video">½<span class="pace-t" hidden></span></button><button type="button" role="radio" data-pace="0.25" aria-checked="false" aria-describedby="exDesc-video">¼<span class="pace-t" hidden></span></button></div>
       </div>
       <div class="ex-row">
-        <div class="ex-seg ex-sound" id="rpSound" role="radiogroup" aria-label="Replay sound"><button type="button" role="radio" data-snd="silent" aria-checked="true"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg>Silent</button><button type="button" role="radio" data-snd="nature" aria-checked="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg>Nature</button><button type="button" role="radio" data-snd="dance" aria-checked="false" tabindex="-1"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Light dance</button></div>
+        <div class="rp-snd" id="rpSound">
+          <button type="button" class="rp-sndbtn" id="rpSndBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="rpSndList" aria-label="Replay sound: Silent"><svg class="i" aria-hidden="true"><use id="rpSndIcon" href="#i-mute"/></svg><span class="rp-sndname" id="rpSndName">Silent</span><svg class="i rp-sndchev" aria-hidden="true"><use href="#i-chev-d"/></svg></button>
+          <div class="rp-sndlist" id="rpSndList" role="listbox" aria-label="Replay sound" hidden>
+            <button type="button" role="option" data-snd="silent" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-mute"/></svg><span>Silent</span></button>
+            <button type="button" role="option" data-snd="nature" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-leaf2"/></svg><span>Nature</span></button>
+            <button type="button" role="option" data-snd="dance" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span>Light dance</span></button>
+            <button type="button" role="option" data-snd="file" aria-selected="false" id="rpSndFileOpt" hidden><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span id="rpSndFileName">Sound file</span></button>
+            <label class="rp-sndpick" role="option" aria-selected="false" for="rpAudioFile" id="rpSndPick"><svg class="i" aria-hidden="true"><use href="#i-open"/></svg><span>Choose audio file…</span></label>
+          </div>
+          <input type="file" id="rpAudioFile" class="sr" accept="audio/*,.mp3,.m4a,.aac,.wav,.aif,.aiff,.caf,.ogg,.oga,.opus,.flac" tabindex="-1" aria-hidden="true">
+        </div>
+        <button type="button" class="rp-repeat" id="rpRepeat" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-rotate"/></svg>Repeat</button>
       </div>
       <p class="ex-desc" id="exDesc-video">Replay your process</p>
     </section>

@@ -1,5 +1,6 @@
 import { PRESETS } from './workspace.js';
-import { netSVGDoc, netLayoutA4, netPDF, sheetSVG, fitBudget, maxScale, fileBase, DEFAULT_SHORTEST, PAGE_BUDGET, MAX_BUDGET } from './netprint.js';
+import { zipFiles } from '../zip.js';
+import { netSVGDoc, netSVGSheet, netLayoutA4, netPDF, sheetSVG, fitBudget, maxScale, fileBase, DEFAULT_SHORTEST, PAGE_BUDGET, MAX_BUDGET } from './netprint.js';
 import { refusalText } from './validate.js';
 import { exportGLB, exportOBJ } from './export3d.js';
 import { makeBackup, readBackup, restoreBackup } from './backup.js';
@@ -93,6 +94,7 @@ export class SolidsUI {
     // with, whatever the workspace's sound is)
     this.tlPace = 1;
     this.rpSound = 'silent';
+    this.rpRepeat = false;
     this.exUV = { res: 4096, mtl: true };
     this.exUSDZ = { res: 4096 };
     this.pp = { open: false, edge: DEFAULT_SHORTEST, budget: PAGE_BUDGET, page: 0, key: null, keep: null };
@@ -124,20 +126,51 @@ export class SolidsUI {
       this.clearExportMsg();
       this.renderExport();
     }));
-    $$('#rpSound [data-snd]').forEach((b) => b.addEventListener('click', () => {
-      if (this.tlBusy) return;
-      const m = b.dataset.snd;
-      // (the audio device wakes inside the tap, as phones require)
-      if (m !== 'silent') this.app.sound?.wake?.();
-      if (this.rpSound !== m) {
-        this.rpSound = m;
-        this.rpPause();
-        this.clearExportMsg();
-        this.renderExport();
-        this.rpResound();
-      }
-      this.rpHear();
+    // Making Replay's sound: one dropdown. Choose audio file… is a label of
+    // the file input, so the device's own picker opens straight from the tap
+    // (also on an iPhone); the file is read here and never sent anywhere.
+    const sndList = $('#rpSndList'), sndBtn = $('#rpSndBtn');
+    const sndItems = () => [...sndList.children].filter((x) => !x.hidden);
+    const sndOpen = (open, focus = true) => {
+      sndList.hidden = !open;
+      sndBtn.setAttribute('aria-expanded', String(open));
+      if (open && focus) (sndItems().find((x) => x.getAttribute('aria-selected') === 'true') || sndItems()[0])?.focus({ preventScroll: true });
+    };
+    this.rpSndOpen = sndOpen;
+    sndBtn.addEventListener('click', () => { if (this.tlBusy) return; sndOpen(sndList.hidden); });
+    $$('#rpSndList [data-snd]').forEach((b) => b.addEventListener('click', () => {
+      sndOpen(false);
+      sndBtn.focus({ preventScroll: true });
+      this.rpChooseSound(b.dataset.snd);
     }));
+    $('#rpSndPick').addEventListener('click', (e) => {
+      if (this.tlBusy) { e.preventDefault(); return; }
+      // (the audio device wakes inside the tap, as phones require)
+      this.app.sound?.wake?.();
+      setTimeout(() => sndOpen(false, false), 0);
+    });
+    $('#rpSndPick').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#rpSndPick').click(); } });
+    $('#rpSndPick').tabIndex = 0;
+    $('#rpAudioFile').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) this.rpLoadFile(f);
+      e.target.value = '';
+    });
+    sndList.addEventListener('keydown', (e) => {
+      const items = sndItems(), i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sndOpen(false); sndBtn.focus({ preventScroll: true }); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus({ preventScroll: true }); }
+    });
+    document.addEventListener('pointerdown', (e) => { if (!sndList.hidden && !e.target.closest?.('#rpSound')) sndOpen(false, false); }, true);
+    $('#rpRepeat').addEventListener('click', () => {
+      if (this.tlBusy) return;
+      const k0 = this.rpSoundKey();
+      this.rpRepeat = !this.rpRepeat;
+      if (this.app.sound) this.app.sound.fileRepeat = this.rpRepeat;
+      this.app.sound?.wake?.();
+      if (this.rpSoundKey() !== k0) { this.rpPause(); this.clearExportMsg(); this.renderExport(); this.rpResound(); }
+      this.rpHear();
+    });
     on('#exGo', () => this.exAction());
     on('#uvShowBtn', () => this.showUVIssue());
     on('#uvSplitBtn', async () => {
@@ -698,12 +731,7 @@ export class SolidsUI {
       t.hidden = !L;
       b.setAttribute('aria-label', L ? `${PACE_WORDS[f]}, ${lengthText(L.sec)}` : PACE_WORDS[f]);
     }
-    for (const b of $$('#rpSound [data-snd]')) {
-      const on = b.dataset.snd === this.rpSound;
-      b.setAttribute('aria-checked', String(on));
-      b.tabIndex = on ? 0 : -1;
-      b.setAttribute('aria-disabled', String(busy));
-    }
+    this.renderSound(busy);
     const tex = this.exFmt.model === 'usdz' || this.exFmt.model === 'uv' || this.exFmt.model === 'glb';
     $('#texRes').hidden = !tex;
     for (const b of $$('#texRes [data-res]')) {
@@ -730,6 +758,8 @@ export class SolidsUI {
     let drag = null, queued = false;
     const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; this.drawModel(); }); } };
     const turned = () => { if (!this.mv.turned) { this.mv.turned = true; $('#exShotCap').hidden = true; } };
+    // (the preview takes the dialog's room: drawn again at its new size)
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (this.exKind === 'model' && this.mv.view && !$('#exportDialog').hidden) redraw(); }).observe($('#exShot'));
     cv.addEventListener('pointerdown', (e) => {
       if (this.exKind !== 'model' || !this.mv.view || e.button > 0) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, az: this.mv.az, el: this.mv.el };
@@ -793,12 +823,17 @@ export class SolidsUI {
     const v = this.mv.view;
     if (!v) return;
     let src = null;
-    try { src = v.render(this.mv.az, this.mv.el, { pixelRatio: 2 }); } catch { src = null; }
+    // (drawn at the preview's own size, which now takes the dialog's room)
+    const box = $('#exShot');
+    const bw = Math.min(1100, Math.round(box?.clientWidth || 0)), bh = Math.min(900, Math.round(box?.clientHeight || 0));
+    const size = bw > 40 && bh > 40 ? { width: bw, height: bh } : {};
+    const pr = Math.min(2, Math.max(1, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1));
+    try { src = v.render(this.mv.az, this.mv.el, { pixelRatio: size.width ? pr : 2, ...size }); } catch { src = null; }
     if (!src) return;
     const cv = $('#exShotCv');
     if (cv.width !== src.width || cv.height !== src.height) { cv.width = src.width; cv.height = src.height; }
     cv.getContext('2d').drawImage(src, 0, 0, cv.width, cv.height);
-    this.mv.drawn = `${this.mv.key}|${this.mv.az}|${this.mv.el}`;
+    this.mv.drawn = `${this.mv.key}|${this.mv.az}|${this.mv.el}|${bw}x${bh}`;
   }
 
   // Making Replay before it is made: the frame at the playhead, drawn from
@@ -938,7 +973,11 @@ export class SolidsUI {
       if (img.getAttribute('src') !== url) img.src = url;
       img.alt = k === 'model' ? 'The model with its artwork' : 'Poster frame: the model as the replay ends';
     }
-    if (model && this.mv.drawn !== `${this.mv.key}|${this.mv.az}|${this.mv.el}`) this.drawModel();
+    if (model) {
+      const box = $('#exShot');
+      const bw = Math.min(1100, Math.round(box?.clientWidth || 0)), bh = Math.min(900, Math.round(box?.clientHeight || 0));
+      if (this.mv.drawn !== `${this.mv.key}|${this.mv.az}|${this.mv.el}|${bw}x${bh}`) this.drawModel();
+    }
     if (still) {
       this.pickTime();
       if (!this.stillDrawn || !this.stillDrawn.startsWith(`${this.stillKey}|`)) this.drawStill();
@@ -954,103 +993,179 @@ export class SolidsUI {
     // first, then the other nets found for the model); tap one to choose it
     const svg = k === 'net' && this.exFmt.net === 'svg' && this.ws.shell.panels.length > 0;
     $('#exSvgView').hidden = !svg;
-    if (svg) this.renderSvgGallery();
+    if (svg) this.renderSvgGallery(); else $('#sgOutRow').hidden = true;
   }
 
-  // The SVG gallery's layouts for the model as it is now: the plan the
-  // model has, then the others (found once, just after the first is drawn).
+  // The SVG gallery's layouts: the same list as the round control's layout
+  // count in the workspace (ws.netLayouts), in its order and numbering,
+  // found once just after the first page is drawn. Pages are drawn as they
+  // come into view; tap pages to choose several.
   svgLayouts() {
     const n = this.netCache();
     const key = `${n.key}|${this.ws.comp.artRev || 0}`;
-    if (!this.sg || this.sg.key !== key) this.sg = { key, plans: n.plan.error ? [] : [n.plan], info: [], more: !n.plan.error, sel: 0, error: n.plan.error || null };
+    if (!this.sg || this.sg.key !== key) {
+      if (this.sg && this.sg.io) this.sg.io.disconnect();
+      this.sg = { key, L: null, pages: [{ k: -1 }], plans: new Map(), info: new Map(), sel: new Set([-1]), more: !n.plan.error, error: n.plan.error || null, out: this.sg ? this.sg.out : 'one' };
+    }
     return this.sg;
   }
 
-  // The chosen layout's plan (the model's own when nothing else is chosen).
-  svgPlan() {
-    const g = this.svgLayouts();
-    return g.plans[g.sel] || this.netCache().plan;
+  // Layout k's plan (k = -1, or the layout the model has: its own).
+  svgPlanAt(g, k) {
+    const own = this.netCache().plan;
+    if (k < 0 || !g.L || k === g.L.cur) return own;
+    if (!g.plans.has(k)) {
+      let p = null;
+      try { p = g.L.at(k); } catch (e) { console.warn('pattern layout', e); }
+      g.plans.set(k, p || own);
+    }
+    return g.plans.get(k);
   }
+
+  // The layouts chosen, in their order: [{ k, no, plan }].
+  svgChosen() {
+    const g = this.svgLayouts();
+    return g.pages.filter((p) => g.sel.has(p.k)).map((p) => ({ k: p.k, no: this.svgNo(g, p.k), plan: this.svgPlanAt(g, p.k) }));
+  }
+
+  // A page's number, as the round control counts (null: the layout as it
+  // is, when it is not one of the list's).
+  svgNo(g, k) { return k >= 0 ? k + 1 : g.L && g.L.cur >= 0 ? g.L.cur + 1 : g.L ? null : 1; }
 
   renderSvgGallery() {
     const g = this.svgLayouts();
     const row = $('#sgRow');
-    if (row.dataset.key !== g.key) {
+    if (row.dataset.key !== g.key || row.dataset.n !== String(g.pages.length)) {
       row.dataset.key = g.key;
+      row.dataset.n = String(g.pages.length);
+      if (g.io) g.io.disconnect();
       row.replaceChildren();
-      row.scrollLeft = 0;
       if (g.error) { const q = document.createElement('p'); q.textContent = g.error; row.appendChild(q); }
+      else {
+        g.io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) this.svgFill(g, e.target); }, { root: row, rootMargin: '0px 100% 0px 100%' }) : null;
+        g.pages.forEach((p, i) => { const b = this.svgPage(g, p.k, i); row.appendChild(b); if (g.io) g.io.observe(b); else this.svgFill(g, b); });
+        // (the layout the model has, in view)
+        const at = g.pages.findIndex((p) => g.sel.has(p.k));
+        requestAnimationFrame(() => { row.scrollLeft = Math.max(0, at) * (row.clientWidth + 10); this.svgDots(); });
+      }
     }
-    const pages = () => [...row.querySelectorAll('.sg-page')];
-    for (let i = pages().length; i < g.plans.length; i++) row.appendChild(this.svgPage(g, i));
-    // the other layouts, looked for after this frame, once for each model state
+    // the list, looked for after this frame, once for each model state
     if (g.more && !g.finding) {
       g.finding = true;
       setTimeout(() => {
         if (this.sg !== g) return;
-        let alts = [];
-        try { alts = this.ws.netAlternatives({ max: 11, budgetMs: 700 }); } catch (e) { console.warn('pattern layouts', e); }
-        g.plans.push(...alts);
+        let L = null;
+        try { L = this.ws.netLayouts(); } catch (e) { console.warn('pattern layouts', e); }
+        g.L = L;
+        if (L) {
+          g.pages = Array.from({ length: L.n }, (_, k) => ({ k }));
+          if (L.cur < 0) g.pages.unshift({ k: -1 });
+          // (what was chosen stays chosen: the layout as it is is its number)
+          if (g.sel.has(-1) && L.cur >= 0) { g.sel.delete(-1); g.sel.add(L.cur); }
+        }
         g.more = false;
         g.finding = false;
-        if (this.sg === g && !$('#exSvgView').hidden) { this.renderSvgGallery(); this.renderFoot(); }
+        if (this.sg === g && !$('#exSvgView').hidden) { this.renderSvgGallery(); this.renderFoot(); this.renderSvgOut(); }
       }, 80);
     }
-    const list = pages();
-    if (g.sel >= list.length) g.sel = 0;
-    list.forEach((p, i) => { const on = i === g.sel; p.setAttribute('aria-checked', String(on)); p.tabIndex = on ? 0 : -1; });
-    const inf = g.info[g.sel];
-    const total = list.length;
-    $('#sgNo').textContent = g.error ? '' : g.more ? 'Finding other layouts…' : total === 1 ? 'The only layout found' : `${g.sel === 0 ? 'As it is' : `Layout ${g.sel + 1}`} of ${total}${inf && inf.pieces > 1 ? ` · ${inf.pieces} pieces` : ''}`;
+    for (const b of row.querySelectorAll('.sg-page')) {
+      const on = g.sel.has(+b.dataset.k);
+      b.setAttribute('aria-checked', String(on));
+    }
     this.svgDots();
+    this.renderSvgOut();
   }
 
-  // One page: the layout drawn to fit it, its lines thick enough to see.
-  svgPage(g, i) {
-    const plan = g.plans[i];
+  // One page: a placeholder with its number until it comes into view.
+  svgPage(g, k, i) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'sg-page';
-    b.setAttribute('role', 'radio');
-    let r = null;
-    try { r = netSVGDoc(plan, { numbers: true, ids: false, tabs: false, legend: false, margin: 2, title: '', art: this.ppArt(), idPrefix: `sg${i}-` }); } catch (e) { console.warn('pattern layout', e); }
-    if (r) {
-      // (the page's own styles leave out: they would reach the whole app)
-      b.innerHTML = r.svg.replace(/<\?xml[^>]*>/, '').replace(/<style>[\s\S]*?<\/style>/, '');
-      const el = b.querySelector('svg');
-      if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false'); }
-      g.info[i] = { w: r.patternW, h: r.patternH, pieces: r.pieces };
-    } else b.textContent = 'This layout could not be drawn.';
+    b.dataset.k = String(k);
+    b.setAttribute('role', 'checkbox');
+    b.tabIndex = i === 0 ? 0 : -1;
+    const no = this.svgNo(g, k);
+    const asIs = k < 0 || (g.L && k === g.L.cur);
     const n = document.createElement('span');
     n.className = 'sg-n';
-    n.textContent = i === 0 ? 'As it is' : String(i + 1);
+    n.textContent = no ? `${no}${g.L ? ` / ${g.L.n}` : ''}${asIs ? ' · as it is' : ''}` : 'As it is';
     const t = document.createElement('span');
     t.className = 'sg-tick';
     t.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-tick"/></svg>';
-    b.append(n, t);
-    const inf = g.info[i];
-    b.setAttribute('aria-label', `${i === 0 ? 'The layout as it is' : `Layout ${i + 1}`}${inf ? `: ${Math.round(inf.w)} × ${Math.round(inf.h)} mm, ${inf.pieces} piece${inf.pieces === 1 ? '' : 's'}` : ''}`);
+    const w = document.createElement('span');
+    w.className = 'sg-wait';
+    w.textContent = 'Drawing…';
+    b.append(w, n, t);
+    b.setAttribute('aria-label', no ? `Layout ${no}${g.L ? ` of ${g.L.n}` : ''}${asIs ? ', as it is' : ''}` : 'The layout as it is');
     b.addEventListener('click', () => {
       if (this.sg !== g || this.exBusy) return;
-      g.sel = i;
+      if (g.sel.has(k)) g.sel.delete(k); else g.sel.add(k);
       this.clearExportMsg();
       this.renderSvgGallery();
       this.renderFoot();
-      b.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     });
     return b;
   }
 
-  // The dots under the gallery: the page in view.
+  // Draw a page's layout, fitted to it, its lines thick enough to see.
+  svgFill(g, b) {
+    if (b.dataset.drawn || this.sg !== g) return;
+    b.dataset.drawn = '1';
+    const k = +b.dataset.k;
+    let r = null;
+    try { r = netSVGDoc(this.svgPlanAt(g, k), { numbers: true, ids: false, tabs: false, legend: false, margin: 2, title: '', art: this.ppArt(), prefix: `sg${k + 1}-` }); } catch (e) { console.warn('pattern layout', e); }
+    b.querySelector('.sg-wait')?.remove();
+    if (r) {
+      // (the page's own styles leave out: they would reach the whole app)
+      const holder = document.createElement('span');
+      holder.className = 'sg-art';
+      holder.innerHTML = r.svg.replace(/<\?xml[^>]*>/, '').replace(/<style>[\s\S]*?<\/style>/, '');
+      const el = holder.querySelector('svg');
+      if (el) { el.removeAttribute('width'); el.removeAttribute('height'); el.setAttribute('preserveAspectRatio', 'xMidYMid meet'); el.setAttribute('aria-hidden', 'true'); el.setAttribute('focusable', 'false'); }
+      b.prepend(holder);
+      g.info.set(k, { w: r.patternW, h: r.patternH, pieces: r.pieces });
+      const inf = g.info.get(k);
+      b.setAttribute('aria-label', `${b.getAttribute('aria-label').split(':')[0]}: ${Math.round(inf.w)} × ${Math.round(inf.h)} mm, ${inf.pieces} piece${inf.pieces === 1 ? '' : 's'}`);
+      if (g.sel.has(k)) this.renderFoot();
+    } else { const q = document.createElement('span'); q.className = 'sg-wait'; q.textContent = 'This layout could not be drawn.'; b.prepend(q); }
+  }
+
+  // The line under the gallery: the page in view, of how many, and how
+  // many are chosen; dots for a short list.
   svgDots() {
+    const g = this.sg;
     const row = $('#sgRow');
     const n = row.querySelectorAll('.sg-page').length;
-    const at = row.clientWidth ? Math.round(row.scrollLeft / (row.clientWidth + 10)) : 0;
+    const at = row.clientWidth ? Math.max(0, Math.min(n - 1, Math.round(row.scrollLeft / (row.clientWidth + 10)))) : 0;
     const dots = $('#sgDots');
-    if (dots.childElementCount !== n) dots.replaceChildren(...Array.from({ length: n }, () => document.createElement('span')));
+    dots.hidden = n < 2 || n > 12;
+    if (!dots.hidden && dots.childElementCount !== n) dots.replaceChildren(...Array.from({ length: n }, () => document.createElement('span')));
     [...dots.children].forEach((d, i) => d.classList.toggle('on', i === at));
     $('#sgPrev').disabled = at <= 0;
     $('#sgNext').disabled = at >= n - 1;
+    if (!g) return;
+    const page = g.pages[at];
+    const sel = g.sel.size;
+    const chosen = sel === 0 ? 'none chosen' : `${sel} chosen`;
+    let text = '';
+    if (g.error) text = '';
+    else if (g.more) text = 'Finding the layouts…';
+    else if (g.pages.length === 1 && page && page.k <= 0) text = `The only layout found · ${chosen}`;
+    else if (page) { const no = this.svgNo(g, page.k); text = `${no ? `Layout ${no} of ${g.L ? g.L.n : 1}` : 'As it is'} · ${chosen}`; }
+    $('#sgNo').textContent = text;
+    // (the page in view takes the keyboard's focus stop)
+    row.querySelectorAll('.sg-page').forEach((b, i) => { b.tabIndex = i === at ? 0 : -1; });
+  }
+
+  // Several layouts chosen: one SVG (each a group, in numbered boxes) or a
+  // ZIP of one SVG each.
+  renderSvgOut() {
+    const g = this.sg;
+    const show = !!g && this.exKind === 'net' && this.exFmt.net === 'svg' && g.sel.size > 1;
+    $('#sgOutRow').hidden = !show;
+    if (!show) return;
+    for (const b of $$('#sgOut [data-out]')) b.setAttribute('aria-checked', String(b.dataset.out === g.out));
+    $('#sgOutDesc').textContent = g.out === 'zip' ? `${g.sel.size} SVG files in a ZIP` : `${g.sel.size} layouts, numbered, in one file`;
   }
 
   buildSvgGallery() {
@@ -1059,6 +1174,13 @@ export class SolidsUI {
     $('#sgPrev').addEventListener('click', () => go(-1));
     $('#sgNext').addEventListener('click', () => go(1));
     row.addEventListener('scroll', () => this.svgDots(), { passive: true });
+    for (const b of $$('#sgOut [data-out]')) b.addEventListener('click', () => {
+      if (!this.sg || this.exBusy) return;
+      this.sg.out = b.dataset.out;
+      this.clearExportMsg();
+      this.renderSvgOut();
+      this.renderFoot();
+    });
     // (a mouse wheel turns one page a turn)
     let last = 0;
     row.addEventListener('wheel', (e) => {
@@ -1089,8 +1211,13 @@ export class SolidsUI {
     } else if (k === 'net') {
       const f = this.exFmt.net;
       file = `${base}.${f}`;
-      if (f === 'svg' && this.sg && this.sg.sel && this.sg.plans[this.sg.sel]) file = `${base} layout ${this.sg.sel + 1}.svg`;
+      const g = f === 'svg' ? this.sg : null;
+      const many = g ? g.sel.size : 0;
+      if (g && many === 1) { const [k] = g.sel; const no = this.svgNo(g, k); if (g.L && no && g.L.n > 1) file = `${base} layout ${no}.svg`; }
+      if (g && many > 1) file = g.out === 'zip' ? `${base} ${many} layouts.zip` : `${base} ${many} layouts.svg`;
       if (!n) detail = 'Nothing on the table yet';
+      else if (f === 'svg' && g && !many && !g.more) { label = 'Download SVG'; detail = 'Choose a layout: tap it'; off = true; }
+      else if (f === 'svg' && many > 1) { label = g.out === 'zip' ? 'Download ZIP' : 'Download SVG'; detail = `${many} layouts · 1:1`; }
       else if (f === 'svg') { label = 'Download SVG'; detail = this.svgSizeText(); }
       else {
         label = 'Download PDF';
@@ -1107,7 +1234,7 @@ export class SolidsUI {
       // replay's length once, beside its scrubber)
       if (this.tlBusy) { label = 'Creating…'; detail = ''; }
       else if (made && this.rpMixing) { label = `Download ${made.ext.toUpperCase()}`; detail = 'Adding the sound…'; off = true; }
-      else if (made) { label = `Download ${made.ext.toUpperCase()}`; detail = made.sound !== 'silent' ? `With ${SOUND_NAMES[made.sound] || 'sound'}` : ''; }
+      else if (made) { label = `Download ${made.ext.toUpperCase()}`; detail = made.sound !== 'silent' ? `With ${this.rpSoundName(made.sound)}` : ''; }
       else { label = 'Create Replay'; detail = this.exVideo && this.exVideo.sec ? `About ${lengthText(this.exVideo.sec)}` : (this.exVideo && this.exVideo.short) || ''; }
     }
     const working = this.exBusy === k || (k === 'video' && !!this.tlBusy);
@@ -1136,7 +1263,7 @@ export class SolidsUI {
     const n = this.netCache();
     if (n.plan.error) return 'Not ready yet';
     const g = this.svgLayouts();
-    const inf = g.info[g.sel];
+    const inf = g.sel.size === 1 ? g.info.get([...g.sel][0]) : null;
     if (inf) return `1:1 · ${Math.round(inf.w)} × ${Math.round(inf.h)} mm`;
     if (!this.svgSz || this.svgSz.key !== n.key) {
       let text = 'At true size';
@@ -1586,12 +1713,90 @@ export class SolidsUI {
 
   rpPause() { const v = $('#rpVideo'); if (v && !v.paused) v.pause(); this.app.sound?.stopAudition?.(); }
 
+  // The sound as the replay takes it: the mode, and for a file which file
+  // and whether it repeats (a replay made with one is kept for that one).
+  rpSoundKey() {
+    const f = this.app.sound && this.app.sound.file;
+    return this.rpSound === 'file' ? `file:${f ? f.id : 0}:${this.rpRepeat ? 1 : 0}` : this.rpSound;
+  }
+
+  rpSoundName(k = this.rpSound) {
+    if (k === 'file' || String(k).startsWith('file')) return (this.app.sound && this.app.sound.file && this.app.sound.file.name) || 'your sound file';
+    return SOUND_NAMES[k] || 'sound';
+  }
+
+  rpChooseSound(m) {
+    if (this.tlBusy) return;
+    if (m === 'file' && !(this.app.sound && this.app.sound.file)) return;
+    // (the audio device wakes inside the tap, as phones require)
+    if (m !== 'silent') this.app.sound?.wake?.();
+    const k0 = this.rpSoundKey();
+    this.rpSound = m;
+    if (this.rpSoundKey() !== k0) {
+      this.rpPause();
+      this.clearExportMsg();
+      this.renderExport();
+      this.rpResound();
+    } else this.renderSound();
+    this.rpHear();
+  }
+
+  // A sound file chosen on the device: read here, then it is the sound.
+  async rpLoadFile(f) {
+    const snd = this.app.sound;
+    if (!snd || !snd.loadFile) return;
+    const n = (this.rpFileN = (this.rpFileN || 0) + 1);
+    this.rpReading = true;
+    this.renderSound();
+    let r = null, err = null;
+    try { r = await snd.loadFile(f); } catch (e) { err = e; }
+    if (n !== this.rpFileN) return;
+    this.rpReading = false;
+    if (!r) { this.renderSound(); this.note(`That file could not be used: ${(err && err.message) || 'it could not be read'}. Choose another (MP3, M4A, WAV or AAC), or one of the sounds.`, true); return; }
+    snd.fileRepeat = !!this.rpRepeat;
+    // (a new file is a new sound, even with the file already chosen)
+    this.rpSound = 'file';
+    this.rpPause();
+    this.clearExportMsg();
+    this.renderExport();
+    this.rpResound();
+    this.rpHear();
+    const sec = this.tlMade()?.seconds || this.rpSecondsFor(this.tlPace);
+    const short = sec && r.seconds < sec - 0.05;
+    this.note(`Sound: ${r.name} (${clockText(r.seconds)}).${short ? ` It is shorter than the replay (${clockText(sec)}): Repeat plays it again to the end.` : ''} It fades out as the replay ends.`);
+  }
+
+  // The dropdown as the sound is: its name and icon, the list's choices,
+  // and Repeat for a file shorter than the replay.
+  renderSound(busy = !!this.tlBusy) {
+    const snd = this.app.sound, f = snd && snd.file;
+    if (this.rpSound === 'file' && !f) this.rpSound = 'silent';
+    const name = this.rpReading ? 'Reading the file…' : this.rpSound === 'file' ? f.name : SOUND_NAMES[this.rpSound];
+    const icon = { silent: '#i-mute', nature: '#i-leaf2', dance: '#i-note', file: '#i-note' }[this.rpSound] || '#i-note';
+    $('#rpSndName').textContent = name;
+    $('#rpSndIcon').setAttribute('href', icon);
+    const btn = $('#rpSndBtn');
+    btn.setAttribute('aria-label', `Replay sound: ${name}`);
+    btn.setAttribute('aria-disabled', String(busy));
+    if (busy && this.rpSndOpen && !$('#rpSndList').hidden) this.rpSndOpen(false, false);
+    $('#rpSndFileOpt').hidden = !f;
+    if (f) $('#rpSndFileName').textContent = f.name;
+    for (const b of $$('#rpSndList [data-snd]')) b.setAttribute('aria-selected', String(b.dataset.snd === this.rpSound));
+    const sec = this.tlMade()?.seconds || this.rpSecondsFor(this.tlPace);
+    const rep = $('#rpRepeat');
+    const offer = this.rpSound === 'file' && !!f && !!sec && f.seconds < sec - 0.05;
+    rep.hidden = !offer;
+    rep.setAttribute('aria-pressed', String(!!this.rpRepeat));
+    rep.setAttribute('aria-label', offer ? `Repeat ${f.name} (${clockText(f.seconds)}) to the end of the replay (${clockText(sec)})` : 'Repeat');
+    rep.setAttribute('aria-disabled', String(busy));
+  }
+
   // The replay made for the record as it is now, with the sound chosen (or
   // one that can take it without being made again), or null.
   tlMade() {
     const t = this.tlLast;
     if (!t || this.tlBusy || t.key !== this.tlKeyNow()) return null;
-    return (t.want || t.sound) === this.rpSound || t.video ? t : null;
+    return (t.want || t.sound) === this.rpSoundKey() || t.video ? t : null;
   }
 
   // The replay's length at a pace, to the frame, as Create Replay makes it.
@@ -1615,9 +1820,9 @@ export class SolidsUI {
     let from = t ? ($('#rpVideo').currentTime || 0) : (this.stillU || 0);
     if (from > sec - 1.5) from = 0;
     const n = (this.rpHearN = (this.rpHearN || 0) + 1);
-    const want = this.rpSound;
+    const want = this.rpSound, wantKey = this.rpSoundKey();
     const buf = await snd.track(want, sec).catch((e) => { console.warn('replay sound', e); return null; });
-    if (n !== this.rpHearN || want !== this.rpSound || !buf || $('#exportDialog').hidden || this.exKind !== 'video' || this.tlBusy) return;
+    if (n !== this.rpHearN || wantKey !== this.rpSoundKey() || !buf || $('#exportDialog').hidden || this.exKind !== 'video' || this.tlBusy) return;
     if (t && !$('#rpVideo').paused) return;
     snd.audition(buf, from, 6);
   }
@@ -1627,8 +1832,8 @@ export class SolidsUI {
   // Replay makes it again).
   async rpResound() {
     const t = this.tlLast;
-    if (!t || t.key !== this.tlKeyNow() || (t.want || t.sound) === this.rpSound || !t.video || !this.ws.tlRemux) return;
-    const want = this.rpSound;
+    if (!t || t.key !== this.tlKeyNow() || (t.want || t.sound) === this.rpSoundKey() || !t.video || !this.ws.tlRemux) return;
+    const want = this.rpSound, wantKey = this.rpSoundKey();
     const n = (this.rpMixN = (this.rpMixN || 0) + 1);
     this.rpMixing = true;
     this.renderFoot();
@@ -1636,7 +1841,7 @@ export class SolidsUI {
     try { r = await this.ws.tlRemux(t.video, want); } catch (e) { console.warn('replay sound', e); }
     if (n !== this.rpMixN) return;
     this.rpMixing = false;
-    if (r && this.tlLast === t) Object.assign(t, { blob: r.blob, bytes: r.blob.size, sound: r.sound, want, soundNote: r.soundNote, audio: r.audio });
+    if (r && this.tlLast === t) Object.assign(t, { blob: r.blob, bytes: r.blob.size, sound: r.sound, want: wantKey, soundNote: r.soundNote, audio: r.audio });
     this.renderExport();
     if (!r) this.note('The sound could not be added: the replay keeps its earlier sound.', true);
     else if (r.soundNote) this.note(r.soundNote, true);
@@ -1728,11 +1933,11 @@ export class SolidsUI {
       if (this.tlBusy === ac) { this.tlBusy = null; c3.style.visibility = vis0; }
     }
     const name = `${base}.${r.ext}`;
-    this.tlLast = { sound: r.sound || 'silent', want: this.rpSound, soundNote: r.soundNote || '', audio: r.audio || null, video: r.video || null, blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
+    this.tlLast = { sound: r.sound || 'silent', want: this.rpSoundKey(), soundNote: r.soundNote || '', audio: r.audio || null, video: r.video || null, blob: r.blob, name, key: this.tlKeyNow(), seconds: r.seconds, frames: r.frames, width: r.width, height: r.height, codec: r.codec, bytes: r.blob.size, ext: r.ext, bitrate: r.bitrate, profile: r.profile, ms: Math.round(performance.now() - t0), pace: r.pace, taps: r.plan.taps.map((t) => ({ v: t.v, key: t.key, label: t.label })), caps: r.plan.caps.map((c) => ({ v: c.v, v1: c.v1, text: c.text, attention: !!c.attention })), duration: r.plan.duration };
     this.rpOpen = true;
     this.renderExport();
     this.rpReveal();
-    const withSnd = r.sound && r.sound !== 'silent' ? `, with ${SOUND_NAMES[r.sound]}` : '';
+    const withSnd = r.sound && r.sound !== 'silent' ? `, with ${this.rpSoundName(r.sound)}` : '';
     this.note(r.soundNote || '', !!r.soundNote, `Replay made: ${r.width} × ${r.height}, ${lengthText(r.seconds)}${withSnd}${r.ext === 'webm' ? ' (WebM: this browser cannot write MP4)' : ''}. Play, pause or scrub it in Export, then Download ${r.ext.toUpperCase()}.`);
   }
 
@@ -1896,15 +2101,40 @@ export class SolidsUI {
       return;
     }
     const g = this.svgLayouts();
-    const pick = g.plans[g.sel] ? g.sel : 0;
-    const chosen = g.plans[pick] || plan;
-    const r = netSVGDoc(chosen, { numbers: true, ids: false, tabs: false, legend: false, credit: true, title: ws.projectInfo().name, art: this.ppArt() });
-    const name = pick ? `${this.fileBase()} layout ${pick + 1}.svg` : `${this.fileBase()}.svg`;
-    this.lastNet = { fmt: 'svg', layout: pick + 1, layouts: g.plans.length, name, width: r.width, height: r.height, patternW: r.patternW, patternH: r.patternH, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
-    if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
+    const list = g.more ? [{ k: -1, no: 1, plan }] : this.svgChosen();
+    if (!list.length) { this.note('Choose a layout first: tap it.', true); return; }
+    const total = g.L ? g.L.n : 1;
+    const base = this.fileBase();
+    const title = ws.projectInfo().name;
+    const art = this.ppArt();
     const mm = (v) => (Math.round(v * 10) / 10).toString();
     const folded = plan.sources.includes('folded') ? ' It was opened out on a copy: the model stays as it is on the table.' : '';
-    this.note(`Saved ${name}.`, false, `Pattern saved: ${name}${pick ? ` (layout ${pick + 1} of ${g.plans.length})` : ''}, the pattern ${mm(r.patternW)} × ${mm(r.patternH)} mm, 1:1 in millimetres (the model's own size), to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers, with the Paper Fold Studio credit below it.${folded}`);
+    const one = (it) => netSVGDoc(it.plan, { numbers: true, ids: false, tabs: false, legend: false, credit: true, title, art });
+    const nameOf = (it) => (it.no && total > 1 ? `${base} layout ${it.no}.svg` : `${base}.svg`);
+    if (list.length === 1) {
+      const it = list[0];
+      const r = one(it);
+      const name = nameOf(it);
+      this.lastNet = { fmt: 'svg', layout: it.no, layouts: total, name, width: r.width, height: r.height, patternW: r.patternW, patternH: r.patternH, pieces: r.pieces, panels: r.panels, cutRuns: r.cutRuns, splits: r.splits, joins: r.joins, tabs: r.tabs, clashes: r.clashes, counts: r.counts, sources: plan.sources, bytes: r.svg.length, svg: r.svg };
+      if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
+      this.note(`Saved ${name}.`, false, `Pattern saved: ${name}${it.no && total > 1 ? ` (layout ${it.no} of ${total})` : ''}, the pattern ${mm(r.patternW)} × ${mm(r.patternH)} mm, 1:1 in millimetres (the model's own size), to edit: ${r.panels} panel paths, ${r.counts.mountain + r.counts.valley + r.counts.fold + r.counts.flat} fold paths and the cut outline, in layers, with the Paper Fold Studio credit below it.${folded}`);
+      return;
+    }
+    const nos = list.map((it) => it.no || 'as it is').join(', ');
+    if (g.out === 'zip') {
+      const files = list.map((it) => ({ it, r: one(it) }));
+      const blob = zipFiles(files.map(({ it, r }) => ({ name: nameOf(it), data: r.svg })));
+      const name = `${base} ${list.length} layouts.zip`;
+      this.lastNet = { fmt: 'svg-zip', name, layouts: total, chosen: list.map((it) => it.no), files: files.map(({ it, r }) => ({ name: nameOf(it), bytes: r.svg.length, patternW: r.patternW, patternH: r.patternH, svg: r.svg })), bytes: blob.size };
+      if (!(await this.download(blob, name))) return;
+      this.note(`Saved ${name}.`, false, `Patterns saved: ${name}, ${list.length} SVG files (layouts ${nos} of ${total}), each 1:1 in millimetres with its own panels, folds, cut outline and credit, in layers.${folded}`);
+      return;
+    }
+    const r = netSVGSheet(list.map((it) => ({ plan: it.plan, no: it.no || 0, of: total, label: it.k < 0 || (g.L && it.k === g.L.cur) ? 'as it is' : '' })), { title, art });
+    const name = `${base} ${list.length} layouts.svg`;
+    this.lastNet = { fmt: 'svg-sheet', name, layouts: total, chosen: list.map((it) => it.no), width: r.width, height: r.height, boxes: r.layouts, bytes: r.svg.length, svg: r.svg };
+    if (!(await this.download(new Blob([r.svg], { type: 'image/svg+xml' }), name))) return;
+    this.note(`Saved ${name}.`, false, `Patterns saved: ${name}, layouts ${nos} of ${total} in one SVG ${mm(r.width)} × ${mm(r.height)} mm, 1:1 in millimetres. Each layout is its own group (Layout ${list[0].no || ''}…) with its panels, artwork, folds, cut outline and join numbers, in a numbered box. The boxes and numbers (Frames) and the credit are layers of their own, apart from the patterns: hide or delete them before cutting.${folded}`);
   }
 
   // 3D Model → USDZ · Paint in Procreate: the same checked UV map (faces

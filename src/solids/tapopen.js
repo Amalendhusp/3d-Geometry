@@ -16,6 +16,10 @@
 //    that has closed) this is what a tap on such a face does, unless folding
 //    the face back would close the form (two or more of its edges meet):
 //    then it folds shut, as before. A net built flat keeps folding up.
+//    With the round control set to Unfold, every tap opens toward flat: a
+//    face in line with the face it hangs from always brings its section
+//    down (a raised strip of faces opens from the tapped face, wherever on
+//    it the tap lands); it never folds shut or up.
 // The swing is checked first: if it would pass a face through another, or
 // go down through the table, nothing moves; the face in the way is shown red
 // with the hinge that was to open, and a face that can open now (one that
@@ -151,8 +155,10 @@ W.tapDecide = function (P) {
   let step = null, section = false;
   if (folded(first)) step = first;
   else {
-    if (this.restFlat(this.componentOf(P))) return null;   // a net being folded up: P folds on
-    if (this.tapWouldClose(P, first)) return null;           // folding P back closes the form
+    // (the round control set to Unfold: the tap opens toward flat, always)
+    const toFlat = this.foldOn === false;
+    if (!toFlat && this.restFlat(this.componentOf(P))) return null;   // a net being folded up: P folds on
+    if (!toFlat && this.tapWouldClose(P, first)) return null;           // folding P back closes the form
     step = hp.path.find(folded);
     if (!step) return null;
     section = true;
@@ -296,7 +302,8 @@ W.tapOpenText = function (plan, tap, no, opened, joined = '') {
   else s = `P${T.no} came down with P${X.no} as one section (${n} faces), ${angleText(tap.from)} about hinge ${no}; ${where}.`;
   // what the next tap on it does
   let next;
-  if (down) next = 'Tap it again to fold it back up.';
+  if (this.foldOn === false && this.state.mtool === 'fold') next = this.tapDecide(T) ? 'Tap it again to keep opening.' : 'To fold it back, set the round control to Fold and tap it.';
+  else if (down) next = 'Tap it again to fold it back up.';
   else if (this.tapDecide(T)) next = 'Tap it again to keep opening.';
   else {
     const hp = this.hingePathFrom(T);

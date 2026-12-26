@@ -187,6 +187,20 @@ W.foldTap = function (hit) {
   const { opts, all, table } = this.foldChoices(P);
   if (!opts.length) {
     this.tapClear();
+    if (all.length && !up && this.lyingFlat(P)) {
+      // On the table, with the round control at Unfold: name a raised face
+      // that can open now (its hinge in green), or say that all lies flat.
+      const comp = [...this.shell.hingeComponent(P)].filter((p) => p !== P && !this.lyingFlat(p));
+      const cy = (p) => this.shell.worldPoly(p).reduce((a, v) => a + v.y, 0) / p.verts.length;
+      comp.sort((a, b) => cy(b) - cy(a));
+      const sug = comp.length && this.tapOpenSuggest ? this.tapOpenSuggest(comp.slice(0, 6), new Set([P.id])) : null;
+      if (sug) this.tapMarks = new Map(sug.e.uses.map((u) => [`${u.panel.id}#${u.i}`, '#2fbf71']));
+      this.refreshStyles();
+      this.note(sug ? `P${P.no} lies flat on the table, so there is nothing to open there. Tap P${sug.panel.no} to open it (its hinge in green), or set the round control to Fold to fold P${P.no} up.`
+        : comp.length ? `P${P.no} lies flat on the table, so there is nothing to open there. Tap a raised face to open it, or set the round control to Fold to fold P${P.no} up.`
+          : `P${P.no} stays: the net lies flat. Set the round control to Fold to fold it up.`, true);
+      return;
+    }
     if (all.length) {
       this.refreshStyles();
       this.note(up ? `P${P.no} stays: it is already folded about its hinges, and the round control is set to Fold. Tap the round control for Unfold to open it, or drag it to another angle.` : `P${P.no} stays: it is already flat about its hinges, and the round control is set to Unfold. Tap the round control for Fold to fold it up, or drag it to another angle.`, true);
@@ -332,18 +346,26 @@ W.layoutTarget = function () {
 // has (1), then the other overlap-free single nets found for its form, each
 // once (not the same layout turned or mirrored). The count is what was
 // found; one layout (a net cut into pieces, say) shows 1/1.
+// The list is kept for each object (its faces and their shapes), so the
+// round control and Export → Paper Pattern → SVG show the same layouts, in
+// the same order, with the same numbers.
 const hingeKey = (sh, c) => { const ids = new Set(c.map((p) => p.id)); return sh.edges.filter((e) => e.uses.length === 2 && e.type === 'hinge' && e.uses.every((u) => ids.has(u.panel.id))).map(pairKey).sort().join(';'); };
+const shapeKey = (c) => c.map((p) => p.verts.map((v) => `${v.x.toFixed(4)},${v.y.toFixed(4)},${(v.z || 0).toFixed(4)}`).join(' ')).join('|');
 W.layoutList = function (c, { compute = true } = {}) {
   const ids = c.map((p) => p.id).sort().join(',');
   const hk = hingeKey(this.shell, c);
-  const L = this.layoutData;
-  if (L && L.ids === ids) {
+  const shape = shapeKey([...c].sort((a, b) => (a.id < b.id ? -1 : 1)));
+  const cache = this.layoutCache || (this.layoutCache = new Map());
+  if (this.layoutData === null && cache.size) cache.clear();   // (2D starts the count again)
+  const L = cache.get(ids);
+  if (L && L.shape === shape) {
     const i = L.list.findIndex((x) => x.key === hk);
-    if (i >= 0) { L.index = i; return L; }
+    if (i >= 0) { L.index = i; this.layoutData = L; return L; }
   }
   if (!compute) return null;
+  const keep = (d) => { d.shape = shape; cache.set(ids, d); while (cache.size > 8) cache.delete(cache.keys().next().value); return (this.layoutData = d); };
   const f = this.unfoldSub(c);
-  if (f.error) return (this.layoutData = { ids, list: [{ key: hk }], index: 0, why: f.error });
+  if (f.error) return keep({ ids, list: [{ key: hk }], index: 0, why: f.error });
   const { sub, curSet, flatPose } = f;
   const sigOf = (h) => { flatPose(h); return this.layoutSig(sub.panels.map((p) => sub.worldPoly(p))); };
   const list = [{ key: hk, sig: sigOf(curSet), hinges: curSet }];
@@ -353,7 +375,7 @@ W.layoutList = function (c, { compute = true } = {}) {
     if (list.some((o) => o.sig === sig)) continue;
     list.push({ key: [...h].map(pairKey).sort().join(';'), sig, hinges: h });
   }
-  return (this.layoutData = { ids, list, index: 0, sub, closed: f.closed, flatPose });
+  return keep({ ids, list, index: 0, sub, closed: f.closed, flatPose });
 };
 
 // What the round control shows: n and N of the layouts found ('' while
