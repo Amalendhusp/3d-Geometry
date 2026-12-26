@@ -1905,13 +1905,18 @@ W.moveStart = function (comp, grab, det = null) {
     }
     extras = det.partners.map((pc) => ({ verts: pc.verts.map((v) => v.clone()), normal: polyNormal(pc.verts) }));
   }
-  // Free edges of the moving panels that lie flat on the surface (Shape).
+  // Free edges of the moving panels that lie flat on the surface (Shape);
+  // and, on a raised panel too, a level edge it was cut along (it can go
+  // back there, standing as it stood).
   const movEdges = [];
+  const level = (w, i) => Math.abs(w[i].y - w[(i + 1) % w.length].y) < this.edgeLen * 1e-4;
   for (const p of comp) {
-    if (startN.get(p).y > -0.9999) continue;
+    const flat = startN.get(p).y <= -0.9999;
     p.edges.forEach((e, i) => {
-      if (e.uses.length === 1 && !this.isSeamed(p, i)) movEdges.push({ p, i });
-      else if (e.uses.length === 2 && e.type !== 'hinge' && !moving.has(sh.other(e, p)) && !sh.intact(e)) movEdges.push({ p, i, rejoin: e });
+      const home = !flat && e.uses.length === 1 && this.cutHomes ? this.cutHomes.get(`${p.id}#${i}`) : null;
+      if (flat && e.uses.length === 1 && !this.isSeamed(p, i)) movEdges.push({ p, i });
+      else if (home && level(start.get(p), i)) movEdges.push({ p, i, home });
+      else if (e.uses.length === 2 && e.type !== 'hinge' && !moving.has(sh.other(e, p)) && !sh.intact(e) && (flat || level(start.get(p), i))) movEdges.push({ p, i, rejoin: e });
     });
   }
   return { comp, moving, ids: new Set(comp.map((p) => p.id)), M0, start, startN, movEdges, grab: grab.clone(), det, extras,
@@ -2089,7 +2094,12 @@ W.edgeSnapAt = function (job, prev, D) {
   const sh = this.shell;
   const fix = [];
   for (const p of sh.panels) {
-    if (job.moving.has(p) || sh.worldNormal(p).normalize().y > -0.9999) continue;
+    if (job.moving.has(p)) continue;
+    // (a raised panel: only the other side of a cut the moving part came away from)
+    if (sh.worldNormal(p).normalize().y > -0.9999) {
+      p.edges.forEach((e, i) => { if (e.uses.length === 2 && e.type !== 'hinge' && job.moving.has(sh.other(e, p))) fix.push({ p, i, rejoin: e }); });
+      continue;
+    }
     p.edges.forEach((e, i) => {
       if (e.uses.length === 1 && !this.isSeamed(p, i)) fix.push({ p, i });
       // The other side of a cut the moving part came away from (or of the
@@ -2106,6 +2116,7 @@ W.edgeSnapAt = function (job, prev, D) {
     const am = a0.clone().add(a1).multiplyScalar(0.5);
     for (const f of fix) {
       if ((m.rejoin || null) !== (f.rejoin || null)) continue;
+      if (m.home && m.home !== `${f.p.id}#${f.i}`) continue;
       const wf = sh.worldPoly(f.p), nf = wf.length;
       const b0 = wf[f.i], b1 = wf[(f.i + 1) % nf];
       if (Math.abs(b0.distanceTo(b1) - la) > la * 1e-6 || Math.abs(b0.y - a0.y) > la * 1e-4) continue;
@@ -2212,6 +2223,18 @@ W.commitSnap = function (job, snap, before, prefix = '', { checked = false, quie
   // rest frame of the panel it joins, so the hinge is a real fold line.
   const Mm = job.M0.get(snap.m.p), MP = snap.f.p.M.clone();
   const R = MP.clone().invert().multiply(snap.T).multiply(Mm);
+  // A raised panel (back on the edge it was cut from) joins the net laid
+  // flat beyond that edge, folded up as it stands: its rest shape goes into
+  // the plane of the panel it joins, and the hinge carries the fold.
+  const nm = job.startN.get(snap.m.p).clone().transformDirection(snap.T);
+  const nf = sh.worldNormal(snap.f.p).normalize();
+  if (nm.dot(nf) < 0.9999) {
+    const wf = sh.worldPoly(snap.f.p), b0 = wf[snap.f.i], b1 = wf[(snap.f.i + 1) % wf.length];
+    const u = b1.clone().sub(b0).normalize();
+    const a = Math.atan2(new THREE.Vector3().crossVectors(nm, nf).dot(u), nm.dot(nf));
+    const Fi = new THREE.Matrix4().makeTranslation(b0.x, b0.y, b0.z).multiply(new THREE.Matrix4().makeRotationAxis(u, a)).multiply(new THREE.Matrix4().makeTranslation(-b0.x, -b0.y, -b0.z));
+    R.copy(MP.clone().invert().multiply(Fi).multiply(snap.T).multiply(Mm));
+  }
   const key = [`${snap.m.p.id}#${snap.m.i}`, `${snap.f.p.id}#${snap.f.i}`].sort().join('|');
   const fno = snap.f.p.no, name = shapeName(snap.m.p.verts.length).toLowerCase();
   const many = job.comp.length > 1;
@@ -3327,8 +3350,23 @@ T.beginCutJoinShape = function (ptr, hit) {
   // pull comes from (within 70° of straight behind it) and take what comes
   // away; or, with no such hinge, take the whole object (a loose piece or a
   // net) to join it somewhere.
+  // Which way edge i of P lies, across the table (the pull is read on the
+  // table, wherever the face stands): from the face's centre toward the
+  // edge; for an edge along the foot of a raised face (straight below its
+  // centre), toward the face it stands on (or the place it was cut from).
+  const sideOf = (x, i) => {
+    const m = wP[i].clone().add(wP[(i + 1) % wP.length]).multiplyScalar(0.5);
+    const out = m.clone().sub(cW).setY(0);
+    if (out.length() > ws.edgeLen * 0.2) return out.normalize();
+    let Q = x.uses.length === 2 ? sh.other(x, P) : null;
+    if (!Q && ws.cutHomes) { const h = ws.cutHomes.get(`${P.id}#${i}`); if (h) Q = sh.panelById.get(h.slice(0, h.lastIndexOf('#'))); }
+    if (!Q) return null;
+    const wq = sh.worldPoly(Q);
+    const o2 = wq.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(wq.length).sub(m).setY(0);
+    return o2.length() > ws.edgeLen * 0.2 ? o2.normalize() : null;
+  };
   const planFor = (dir) => {
-    const dd = dir.clone().addScaledVector(nW, -dir.dot(nW));
+    const dd = dir.clone().setY(0);
     if (dd.length() < 1e-9) return null;
     dd.normalize();
     // Pulled back toward an edge it was cut from: the part goes back whole
@@ -3338,14 +3376,14 @@ T.beginCutJoinShape = function (ptr, hit) {
       const home = x.uses.length === 1 && ws.cutHomes && ws.cutHomes.has(`${P.id}#${i}`);
       // (or a cut edge to a part not hinged to this one, such as the anchor it was cut from)
       if (!home && (!x.shared || x.type === 'hinge' || x.uses.length !== 2 || mineH.has(sh.other(x, P)))) return false;
-      const out = wP[i].clone().add(wP[(i + 1) % wP.length]).multiplyScalar(0.5).sub(cW);
-      return out.addScaledVector(nW, -out.dot(nW)).normalize().dot(dd) > 0.7;
+      const out = sideOf(x, i);
+      return !!out && out.dot(dd) > 0.7;
     });
     let e = null, bd = homeward ? -Infinity : -0.34;
     P.edges.forEach((x, i) => {
       if (!x.shared || x.type !== 'hinge') return;
-      const out = wP[i].clone().add(wP[(i + 1) % wP.length]).multiplyScalar(0.5).sub(cW);
-      out.addScaledVector(nW, -out.dot(nW)).normalize();
+      const out = sideOf(x, i);
+      if (!out) return;
       const dot = out.dot(dd);
       if (dot < bd) { bd = dot; e = x; }
     });
