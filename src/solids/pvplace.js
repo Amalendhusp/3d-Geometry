@@ -31,7 +31,7 @@ T.down = function (ptr, override) {
   const pv = ws.pvPick(ptr.ray);
   if (!pv) return down0.call(this, ptr, override);
   const hit = ptr.pick ? ptr.pick() : null;
-  if (hit && hit.panel && hit.distance <= pv.dist + 1e-6) return down0.call(this, ptr, override);
+  if (hit && hit.panel && (hit.distance <= pv.dist + 1e-6 || (ws.modelFirst && ws.modelFirst(hit)))) return down0.call(this, ptr, override);
   // (Mirror's green image in front of the preview is Mirror's)
   const ghost = ws.mirrorGhostHit ? ws.mirrorGhostHit(ptr) : null;
   if (ghost !== null && ghost !== undefined && ghost <= pv.dist + 1e-6) return down0.call(this, ptr, override);

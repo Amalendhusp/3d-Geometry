@@ -49,7 +49,7 @@ export function modelParts(shell, comp, { pose = 'assembled' } = {}) {
         panels: [],
       });
     }
-    parts.get(key).panels.push({ no: p.no, pts, n: n.normalize() });
+    parts.get(key).panels.push({ no: p.no, pts, n: n.normalize(), p });
   }
   return [...parts.values()].sort((a, b) => a.index - b.index);
 }
@@ -70,10 +70,22 @@ function hexRGB(hex) {
 
 // ------------------------------------------------------------------- GLB
 
-export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper Fold Studio', meta = {} } = {}) {
+// tex (optional): { png: Uint8Array, uv: Map(panel → [[u, v], …] per corner,
+// v up) } — the colours and artwork on the model as one texture on one
+// material, white paper where nothing is painted (assembled pose only).
+export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper Fold Studio', meta = {}, tex = null } = {}) {
   const parts = modelParts(shell, comp, { pose });
   const materials = [];
   const matIndex = new Map();
+  if (tex && !(tex.png && tex.uv && pose === 'assembled')) tex = null;
+  if (tex) {
+    matIndex.set('artwork', 0);
+    materials.push({
+      name: 'paper_artwork',
+      pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0, texCoord: 0 }, metallicFactor: 0, roughnessFactor: 0.85 },
+      doubleSided: true,
+    });
+  }
   const bin = [];
   let byteLength = 0;
   const bufferViews = [], accessors = [];
@@ -88,7 +100,7 @@ export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper 
   const meshes = [], nodes = [];
   let triangles = 0;
   for (const part of parts) {
-    if (!matIndex.has(part.material)) {
+    if (!tex && !matIndex.has(part.material)) {
       const [r, g, b] = hexRGB(part.color);
       matIndex.set(part.material, materials.length);
       materials.push({
@@ -98,11 +110,16 @@ export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper 
         doubleSided: true,
       });
     }
-    const pos = [], nrm = [], idx = [];
+    const pos = [], nrm = [], idx = [], st = [];
     for (const pn of part.panels) {
       const base = pos.length / 3;
-      for (const v of pn.pts) { pos.push(v.x, v.y, v.z); nrm.push(pn.n.x, pn.n.y, pn.n.z); }
-      for (const [a, b, c] of convexTriangles(pn.pts, pn.n)) idx.push(base + a, base + b, base + c);
+      const c = tex ? tex.uv.get(pn.p) : null;
+      pn.pts.forEach((v, i) => {
+        pos.push(v.x, v.y, v.z); nrm.push(pn.n.x, pn.n.y, pn.n.z);
+        // (glTF's texture origin is the image's top left: t = 1 − v)
+        if (tex) st.push(c && c[i] ? c[i][0] : 0, c && c[i] ? 1 - c[i][1] : 0);
+      });
+      for (const [a, b, c2] of convexTriangles(pn.pts, pn.n)) idx.push(base + a, base + b, base + c2);
     }
     triangles += idx.length / 3;
     const P = new Float32Array(pos), N = new Float32Array(nrm);
@@ -115,9 +132,17 @@ export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper 
     accessors.push({ bufferView: nv, componentType: 5126, count: N.length / 3, type: 'VEC3' });
     accessors.push({ bufferView: iv, componentType: big ? 5125 : 5123, count: I.length, type: 'SCALAR' });
     const a = accessors.length;
-    meshes.push({ name: part.name, primitives: [{ attributes: { POSITION: a - 3, NORMAL: a - 2 }, indices: a - 1, material: matIndex.get(part.material), mode: 4 }] });
+    const attributes = { POSITION: a - 3, NORMAL: a - 2 };
+    if (tex) {
+      const T = new Float32Array(st);
+      accessors.push({ bufferView: push(T, 34962), componentType: 5126, count: T.length / 2, type: 'VEC2' });
+      attributes.TEXCOORD_0 = accessors.length - 1;
+    }
+    meshes.push({ name: part.name, primitives: [{ attributes, indices: a - 1, material: matIndex.get(tex ? 'artwork' : part.material), mode: 4 }] });
     nodes.push({ name: part.name, mesh: meshes.length - 1 });
   }
+  let image = null;
+  if (tex) image = push(tex.png, undefined);
   const box = modelBounds(parts);
   const size = box.getSize(new THREE.Vector3());
   const json = {
@@ -138,6 +163,12 @@ export function exportGLB(shell, comp, { pose = 'assembled', generator = 'Paper 
     meshes, materials, accessors, bufferViews,
     buffers: [{ byteLength }],
   };
+  if (tex) {
+    delete bufferViews[image].target;
+    json.images = [{ name: 'artwork', bufferView: image, mimeType: 'image/png' }];
+    json.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }];
+    json.textures = [{ name: 'artwork', source: 0, sampler: 0 }];
+  }
   // The scene's root is the parent node; list it, not each child.
   json.scenes[0].nodes = [0];
   const enc = new TextEncoder();

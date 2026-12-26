@@ -206,7 +206,12 @@ const ukey = (p, i) => `${p.id}#${i}`;
 // The model's net, worked out on a copy of its poses. Returns
 //   { ok, pieces, folds, joins, free, shortest, objects, sources, notes }
 // or { error, panels } naming what blocks it.
-W.netPlan = function () {
+// opts.alt (the SVG gallery's other layouts): Map from an object's index to
+// { pts: Map(face -> its flat corners, in mm, seen from the printed side),
+// keys: the hinges of that layout }: the object is laid out so, as one
+// piece, instead of as it is on the table.
+W.netPlan = function (opts = {}) {
+  const alt = opts.alt || null;
   const sh = this.shell;
   if (!sh || !sh.panels.length) return { error: 'There is nothing on the table to export yet.' };
   if (this.anim) return { error: 'Something is still moving. Export again when it has settled.' };
@@ -254,7 +259,7 @@ W.netPlan = function () {
   const saved = sh.panels.map((p) => p.M.clone());
   try {
     const fold = new Set();
-    objs.forEach((c, k) => { if (!flatObj[k]) for (const p of c) fold.add(p); });
+    objs.forEach((c, k) => { if (!flatObj[k] && !(alt && alt.has(k))) for (const p of c) fold.add(p); });
     if (fold.size) {
       const flatA = sh.flatAngles(F), cur = sh.forestAngles(F);
       const ang = new Map();
@@ -272,6 +277,7 @@ W.netPlan = function () {
   const frames = [];
   for (let k = 0; k < objs.length; k++) {
     const comp = objs[k];
+    if (alt && alt.has(k)) { pieces.push({ obj: k, faces: comp.slice(), pts: alt.get(k).pts, arranged: false }); continue; }
     const groups = new Map();
     for (const p of comp) { const r = rootOf.get(p) || p; if (!groups.has(r)) groups.set(r, []); groups.get(r).push(p); }
     let common = null;
@@ -310,8 +316,11 @@ W.netPlan = function () {
     if (Math.abs(phi - Math.PI) < 1e-6) return 'fold';
     return phi < Math.PI ? 'mountain' : 'valley';
   };
+  // (a hinge of the layout: the model's own, or the other layout's)
+  const ekey = (e) => e.uses.map((u) => ukey(u.panel, u.i)).sort().join('|');
+  const hingeIn = (pc, e) => (alt && alt.has(pc.obj) ? alt.get(pc.obj).keys.has(ekey(e)) : !e.locked && e.type === 'hinge');
   for (const pc of pieces) for (const p of pc.faces) p.edges.forEach((e, i) => {
-    if (!e.shared || e.locked || e.type !== 'hinge' || isFold.has(ukey(p, i))) return;
+    if (!e.shared || !hingeIn(pc, e) || isFold.has(ukey(p, i))) return;
     const u = e.uses.find((x) => x.panel !== p);
     if (!u || pieceOf.get(u.panel) !== pc) return;
     const [a, b] = seg(p, i), [c, d] = seg(u.panel, u.i);
@@ -366,9 +375,100 @@ W.netPlan = function () {
   }
   let shortest = Infinity, longest = 0;
   for (const p of sh.panels) for (let i = 0; i < p.verts.length; i++) { const d = p.verts[i].distanceTo(p.verts[(i + 1) % p.verts.length]) * MM; shortest = Math.min(shortest, d); longest = Math.max(longest, d); }
-  const plan = { ok: true, pieces, folds, joins, free, shortest, longest, objects: objs.length, sources, panels: sh.panels.length, splits: 0 };
+  const plan = { ok: true, pieces, folds, joins, free, shortest, longest, objects: objs.length, sources, panels: sh.panels.length, splits: 0, alt: !!alt };
   splitOverlaps(plan);
   return plan;
+};
+
+// The layouts of the model's net for Export → Paper Pattern → SVG: the same
+// list the round control steps through for each object (layoutList: the
+// layout counted first, then every other overlap-free net found, each once),
+// in the same order, numbered alike. With several objects, layout k takes
+// each object's k-th (or, where it has fewer, its last). Returns
+// { n, cur, at(k) } where at(k) makes layout k's plan when it is wanted
+// (null for the layout the model has now: its own plan), or null.
+W.netLayouts = function () {
+  const sh = this.shell;
+  if (!sh || !sh.panels.length || this.anim) return null;
+  const objs = sh.pieces();
+  const per = objs.map((comp) => { try { return { comp, L: this.layoutList(comp) }; } catch { return { comp, L: null }; } });
+  const lens = per.map(({ L }) => (L && L.list ? L.list.length : 1));
+  const n = Math.max(1, ...lens);
+  const pick = (oi, k) => Math.min(k, lens[oi] - 1);
+  // (the layout the model has: each object's own index, when they agree)
+  const idx = per.map(({ L }) => (L ? L.index || 0 : 0));
+  const cur = idx.every((i, oi) => i === pick(oi, idx[0])) ? idx[0] : -1;
+  const at = (k) => {
+    const alt = new Map();
+    per.forEach(({ comp, L }, oi) => {
+      if (!L || !L.sub || !L.flatPose) return;
+      const j = pick(oi, k);
+      if (j === (L.index || 0)) return;   // (as it is)
+      const e = L.list[j];
+      if (!e || !e.hinges) return;
+      const { sub } = L;
+      const F = L.flatPose(e.hinges);
+      const root = F.roots[0] || sub.panels[0];
+      const fr = frameFor(sub.worldNormal(root).normalize(), sub.worldPoly(root)[0]);
+      const pts = new Map();
+      for (const sp of sub.panels) { const p = sh.panelById.get(sp.id); if (p) pts.set(p, sub.worldPoly(sp).map((v) => fr.to2(v))); }
+      if (pts.size !== comp.length) return;
+      const keys = new Set([...e.hinges].map((h) => h.uses.map((u) => ukey(u.panel, u.i)).sort().join('|')));
+      alt.set(oi, { pts, keys });
+    });
+    if (!alt.size) return null;
+    const plan = this.netPlan({ alt });
+    return plan && plan.ok ? plan : null;
+  };
+  return { n, cur, at, objects: objs.length };
+};
+
+// Other layouts of the model's net, for the SVG gallery: the overlap-free
+// single nets found for each object (the same search as the layout control's,
+// each layout once, not the same turned or mirrored, and not the one the
+// model has). With several objects, the n-th layout takes each object's n-th
+// (or, where it has fewer, the one it has). Returns up to `max` plans.
+W.netAlternatives = function ({ max = 11, budgetMs = 700 } = {}) {
+  const sh = this.shell;
+  if (!sh || !sh.panels.length || this.anim) return [];
+  const objs = sh.pieces();
+  const per = objs.map((comp) => {
+    let f;
+    try { f = this.unfoldSub(comp); } catch { return []; }
+    if (!f || f.error) return [];
+    const { sub, flatPose, curSet } = f;
+    const sigOf = (h) => { flatPose(h); return this.layoutSig(sub.panels.map((p) => sub.worldPoly(p))); };
+    const seen = new Set();
+    try { seen.add(sigOf(curSet)); } catch { /* (its own layout may not lie flat) */ }
+    let found;
+    try { found = sub.findNets(Math.max(40, max * 6), budgetMs, 11); } catch { return []; }
+    const list = [];
+    for (const h of found.nets) {
+      const sig = sigOf(h);
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      const F = flatPose(h);
+      const root = F.roots[0] || sub.panels[0];
+      const fr = frameFor(sub.worldNormal(root).normalize(), sub.worldPoly(root)[0]);
+      const pts = new Map();
+      for (const sp of sub.panels) { const p = sh.panelById.get(sp.id); if (p) pts.set(p, sub.worldPoly(sp).map((v) => fr.to2(v))); }
+      if (pts.size !== comp.length) continue;
+      const keys = new Set([...h].map((e) => e.uses.map((u) => ukey(u.panel, u.i)).sort().join('|')));
+      list.push({ pts, keys });
+      if (list.length >= max) break;
+    }
+    return list;
+  });
+  const n = Math.min(max, Math.max(0, ...per.map((l) => l.length)));
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const alt = new Map();
+    per.forEach((l, oi) => { if (l.length) alt.set(oi, l[Math.min(k, l.length - 1)]); });
+    let plan;
+    try { plan = this.netPlan({ alt }); } catch { plan = null; }
+    if (plan && plan.ok) out.push(plan);
+  }
+  return out;
 };
 
 // ------------------------------------------------------ splitting pieces
@@ -535,6 +635,33 @@ function workCopy(plan) {
 
 // The net at the model's own size: pieces of a flat layout where they lie
 // (unless they or their tabs would overlap), otherwise packed in rows.
+// The turn for a pattern to edit: its faces' edges square to the page where
+// that takes little more room than the smallest box (else the smallest).
+function squareTurn(pcs, P) {
+  const cand = orientations(P);
+  const best = cand[0].w * cand[0].h;
+  const segs = [];
+  for (const pc of pcs) for (const p of pc.faces) { const q = pc.pts.get(p); if (q) for (let i = 0; i < q.length; i++) segs.push([q[i], q[(i + 1) % q.length]]); }
+  const angs = new Set(cand.map((c) => c.t));
+  for (const [a, b] of segs) { let t = -Math.atan2(b[1] - a[1], b[0] - a[0]); t = ((t % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2); angs.add(Math.round(t * 1e6) / 1e6); }
+  let pick = null;
+  for (const t of angs) {
+    const c = Math.cos(t), s = Math.sin(t);
+    let al = 0, tot = 0;
+    for (const [a, b] of segs) {
+      const len = dist(a, b); tot += len;
+      const ra = rot(a, c, s), rb = rot(b, c, s);
+      if (Math.min(Math.abs(rb[0] - ra[0]), Math.abs(rb[1] - ra[1])) < len * 0.01) al += len;
+    }
+    const bx = boxOf(P.map((p) => rot(p, c, s)));
+    const area = (bx[2] - bx[0]) * (bx[3] - bx[1]);
+    if (area > best * 1.5) continue;
+    const score = al / (tot || 1);
+    if (!pick || score > pick.score + 1e-6 || (Math.abs(score - pick.score) <= 1e-6 && area < pick.area)) pick = { t, score, area };
+  }
+  return pick ? pick.t : cand[0].t;
+}
+
 export function netLayoutSVG(plan0, { tabs: withTabs = true } = {}) {
   const plan = workCopy(plan0);
   const T = withTabs ? makeTabs(plan, plan.pieces, 1) : { tabs: new Map(), clashes: 0 };
@@ -547,9 +674,13 @@ export function netLayoutSVG(plan0, { tabs: withTabs = true } = {}) {
     for (let a = 0; a < S.length && keep; a++) for (let b = a + 1; b < S.length && keep; b++) for (const x of S[a].all) { if (S[b].all.some((y) => shapesOverlap(x, y, 0.05))) { keep = false; break; } }
   }
   const place = new Map();   // piece -> { t, dx, dy }
-  if (keep) for (const pc of plan.pieces) place.set(pc, { t: 0, dx: 0, dy: 0 });
-  else {
-    const items = plan.pieces.map((pc) => { const P = pts(pc); const o = orientations(P)[0]; const c = Math.cos(o.t), s = Math.sin(o.t); const b = boxOf(P.map((p) => rot(p, c, s))); return { pc, t: o.t, b, w: b[2] - b[0], h: b[3] - b[1] }; });
+  if (keep) {
+    // (turned as a whole to its smallest box, so the pattern sits square)
+    const all = plan.pieces.flatMap((pc) => pts(pc));
+    const t = all.length >= 3 ? squareTurn(plan.pieces, all) : 0;
+    for (const pc of plan.pieces) place.set(pc, { t, dx: 0, dy: 0 });
+  } else {
+    const items = plan.pieces.map((pc) => { const P = pts(pc); const t = squareTurn([pc], P); const c = Math.cos(t), s = Math.sin(t); const b = boxOf(P.map((p) => rot(p, c, s))); return { pc, t, b, w: b[2] - b[0], h: b[3] - b[1] }; });
     const area = items.reduce((s, it) => s + (it.w + 10) * (it.h + 10), 0);
     const width = Math.max(...items.map((it) => it.w), Math.sqrt(area) * 1.3);
     items.sort((a, b) => b.h - a.h);
@@ -880,8 +1011,74 @@ function chains(segs, tol = 1e-4) {
 // named P1, P2, …), the artwork, the glue tabs, the fold lines (a path per
 // fold, by kind), the cut outline (a path per run) and the labels.
 // opts: { numbers, ids, tabs, title, art(p) }.
+// The flat pattern as an SVG to edit: 1:1 in millimetres (one unit is one
+// millimetre of the model as it stands), each panel a closed path, each fold
+// a path, the cut outline, the artwork and the join numbers, in layers. No
+// glue tabs unless opts.tabs. The legend and instructions are a group of
+// their own, clear of the pattern below it.
+// opts: legend (the key, notes and check line below the pattern; on unless
+// false), credit (the app's logo and name below the pattern instead), margin
+// (mm around it), title, art, numbers, ids, tabs.
+// The app's mark and name, h mm tall at (x, y): for the SVG canvas (once).
+export const CREDIT_TEXT = 'Made with Paper Fold Studio';
+function creditMark(x, y, h, id = 'credit') {
+  const s = h / 24;
+  return `<g id="${id}" inkscape:groupmode="layer" inkscape:label="Credit (not for cutting)"><g transform="translate(${f2(x)} ${f2(y)}) scale(${f2(s)})"><path d="M2.6 17.8 12 3v14.8Z" fill="#fbf6ea" stroke="#23253a" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 3 21.4 14.9 12 21Z" fill="#e8c88a" stroke="#23253a" stroke-width="1.3" stroke-linejoin="round"/><path d="M12 4.6v15" fill="none" stroke="#d8452f" stroke-width="1.7" stroke-dasharray="2.6 1.9"/></g><text class="key-text" x="${f2(x + h + 2.5)}" y="${f2(y + h / 2)}" font-size="3.6" style="dominant-baseline:central">Made with <tspan class="key-title">Paper Fold Studio</tspan></text></g>`;
+}
+const SVG_STYLE = '.panel{fill:#fff;stroke:none}.cut{stroke:#000;stroke-width:0.3;fill:none}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.fold{stroke:#555;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}.tabfold{stroke:#d4462a;stroke-width:0.25;stroke-dasharray:4 1.2 0.8 1.2}.tab{fill:#e4e4e4;stroke:none}path{fill:none;stroke-linecap:round;stroke-linejoin:round}path.panel,path.tab{stroke:none}path.panel{fill:#fff}path.tab{fill:#e4e4e4}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.join{fill:#b3261e;font-weight:700}.split{fill:#1e6ad4;font-weight:700}.id{fill:#555}.key-text{fill:#333;text-anchor:start}.key-title{fill:#181c38;font-weight:700;text-anchor:start}.check-line{stroke:#000;stroke-width:0.3;fill:none}';
+
+// Several layouts in one SVG, 1:1 in millimetres: each layout its own named
+// group (Layout 5, ...), in a numbered box, the boxes spaced apart in rows.
+// The boxes and their numbers, and the credit, are groups of their own,
+// apart from every cut and fold path: hide or delete them before cutting.
+// items: [{ plan, no, of, label? }] (no: the layout's number).
+export function netSVGSheet(items, opts = {}) {
+  const pad = 6, band = 9, gap = 14, margin = 10, creditH = 9;
+  const docs = items.map((it) => {
+    const r = netSVGDoc(it.plan, { numbers: true, ids: false, tabs: false, legend: false, credit: false, margin: 0, title: '', art: opts.art, prefix: `L${it.no}-` });
+    const head = `Layout ${it.no}${it.of ? ` of ${it.of}` : ''}`;
+    const mm = (v) => String(Math.round(v * 10) / 10);
+    const info = `${mm(r.patternW)} × ${mm(r.patternH)} mm · ${r.pieces} piece${r.pieces === 1 ? '' : 's'}${it.label ? ` · ${it.label}` : ''}`;
+    // (the box is at least as wide as its line of text)
+    const headW = head.length * 4 * 0.6, infoW = info.length * 3 * 0.55;
+    return { it, r, head, info, headW, w: Math.max(r.width + 2 * pad, 3 + headW + 3 + infoW + 3), h: r.height + 2 * pad + band };
+  });
+  // rows about as wide as the whole is tall, never narrower than the widest box
+  const area = docs.reduce((a, d) => a + (d.w + gap) * (d.h + gap), 0);
+  const rowMax = Math.max(...docs.map((d) => d.w), Math.sqrt(area) * 1.3);
+  let x = 0, y = 0, rowH = 0, wide = 0;
+  for (const d of docs) {
+    if (x > 0 && x + d.w > rowMax) { x = 0; y += rowH + gap; rowH = 0; }
+    d.x = margin + x; d.y = margin + y;
+    x += d.w + gap; rowH = Math.max(rowH, d.h); wide = Math.max(wide, x - gap);
+  }
+  const Wd = Math.max(wide, 70) + 2 * margin;
+  const top = margin + y + rowH;
+  const Ht = top + gap + creditH + margin;
+  const n = docs.length;
+  const out = [];
+  out.push('<?xml version="1.0" encoding="UTF-8"?>');
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
+  out.push(`<title>${esc(opts.title || 'Net')}: ${n} layout${n === 1 ? '' : 's'}</title>`);
+  out.push(`<desc>1:1 in millimetres: one unit is one millimetre of the model. ${n} layouts of the same net, each its own group (${docs.map((d) => `Layout ${d.it.no}`).join(', ')}), seen from the printed side (the outside of the form), with its own Panels, Artwork, Folds, Cut and Labels layers. The numbered boxes (Frames) and the Credit are layers of their own, apart from the patterns: hide or delete them before cutting.</desc>`);
+  out.push(`<style>${SVG_STYLE}.frame{fill:none;stroke:#8a90a8;stroke-width:0.35}.frame-no{fill:#181c38;font-weight:700;text-anchor:start}.frame-info{fill:#555;text-anchor:start}</style>`);
+  out.push(`<g id="layouts" inkscape:groupmode="layer" inkscape:label="Layouts">`);
+  for (const d of docs) out.push(`<g id="layout-${d.it.no}" inkscape:groupmode="layer" inkscape:label="Layout ${d.it.no}" transform="translate(${f2(d.x + (d.w - d.r.width) / 2)} ${f2(d.y + band + pad)})">\n${d.r.body}\n</g>`);
+  out.push('</g>');
+  const fr = docs.map((d) => `<g id="frame-${d.it.no}"><rect class="frame" x="${f2(d.x)}" y="${f2(d.y)}" width="${f2(d.w)}" height="${f2(d.h)}" rx="2"/><text class="frame-no" x="${f2(d.x + 3)}" y="${f2(d.y + band / 2 + 0.5)}" font-size="4">${esc(d.head)}</text><text class="frame-info" x="${f2(d.x + 3 + d.headW + 3)}" y="${f2(d.y + band / 2 + 0.5)}" font-size="3">${esc(d.info)}</text></g>`);
+  out.push(`<g id="frames" inkscape:groupmode="layer" inkscape:label="Frames and numbers (not for cutting)">${fr.join('')}</g>`);
+  out.push(creditMark(margin, top + gap, creditH));
+  out.push('</svg>');
+  return { svg: out.join('\n'), width: Wd, height: Ht, layouts: docs.map((d) => ({ no: d.it.no, x: d.x, y: d.y, w: d.w, h: d.h, patternW: d.r.patternW, patternH: d.r.patternH, pieces: d.r.pieces, panels: d.r.panels, cutRuns: d.r.cutRuns, counts: d.r.counts })) };
+}
+
+// opts.prefix starts every id (for several layouts in one file); the result's
+// body is the pattern's layers alone, at (0, 0) to (width, height).
 export function netSVGDoc(plan, opts = {}) {
-  const L = netLayoutSVG(plan, { tabs: opts.tabs !== false });
+  const pre = opts.prefix || '';
+  const L = netLayoutSVG(plan, { tabs: opts.tabs === true });
+  const withLegend = opts.legend !== false;
+  const withCredit = !withLegend && !!opts.credit;
   const fs = Math.max(2.5, Math.min(6, plan.shortest * 0.09));
   const D = drawList(L, (pc) => L.place.get(pc), { ids: !!opts.ids, numbers: opts.numbers !== false, fs });
   // bounds
@@ -889,19 +1086,45 @@ export function netSVGDoc(plan, opts = {}) {
   for (const f of D.faces) all.push(...f.P);
   for (const t of D.tab) all.push(...t);
   const b = boxOf(all);
-  const margin = 10, legendH = 22, legendW = 140;
-  const Wd = Math.max(b[2] - b[0] + 2 * margin, legendW), Ht = b[3] - b[1] + 2 * margin + legendH;
-  const ox = (Wd - (b[2] - b[0])) / 2;
+  const pw = b[2] - b[0], ph = b[3] - b[1];
+  // The legend: its lines laid out first, to know its size.
+  const margin = opts.margin !== undefined ? opts.margin : 10, gap = withLegend ? 16 : 8;
+  const lgW = withLegend ? Math.max(pw, 150) : withCredit ? Math.max(pw, 62) : pw;
+  const lfs = 3.2, cw = lfs * 0.53;               // (Helvetica, about half an em a letter)
+  const wrap = (text, width, fs) => {
+    const n = Math.max(12, Math.floor(width / (fs * 0.53)));
+    const lines = [];
+    let line = '';
+    for (const w of String(text).split(/\s+/)) {
+      if (line && (line + ' ' + w).length > n) { lines.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const kinds = [['cut', 'cut'], ['mountain', 'mountain fold'], ['valley', 'valley fold']];
+  if (D.fold.length) kinds.push(['fold', 'fold']);
+  if (D.flat.length) kinds.push(['flat', 'flat join']);
+  if (D.tab.length) kinds.push(['tab', 'glue tab']);
+  const notes = wrap(`Cut on the solid line and fold on the dashed lines, seen from this side: it is the outside of the form. Equal numbers join. No glue flaps: tape the joins, or add flaps here.`, lgW, lfs);
+  const sizeLine = `Pattern ${f2(pw)} × ${f2(ph)} mm, 1:1 in millimetres: the model's own size. Shortest edge ${f2(plan.shortest)} mm.`;
+  const sizeLines = wrap(sizeLine, lgW, lfs);
+  const titleFs = 4.2;
+  const lh = lfs * 1.55;
+  const creditH = 9;
+  const legendH = withLegend ? titleFs * 1.6 + lh /* key */ + lh * 0.5 + notes.length * lh + sizeLines.length * lh + lh * 0.6 + 6 /* check line */ : withCredit ? creditH : 0;
+  const Wd = Math.max(pw, lgW) + 2 * margin, Ht = ph + 2 * margin + (legendH ? gap + legendH : 0);
+  const ox = margin + (Math.max(pw, lgW) - pw) / 2;
   const X = (p) => f2(p[0] - b[0] + ox), Y = (p) => f2(b[3] - p[1] + margin);
   const out = [];
-  const layer = (id, label, body) => out.push(`<g id="${id}" inkscape:groupmode="layer" inkscape:label="${label}">${body}</g>`);
+  const layer = (id, label, body) => out.push(`<g id="${pre}${id}" inkscape:groupmode="layer" inkscape:label="${label}">${body}</g>`);
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
   out.push(`<title>${esc(opts.title || 'Net')}</title>`);
-  out.push(`<desc>Full size, units mm (the model's own size, as Preview shows the net). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork, Glue tabs, Folds (one path per fold), Cut (the outline), Labels.</desc>`);
-  out.push('<style>.panel{fill:#fff;stroke:none}.cut{stroke:#000;stroke-width:0.3;fill:none}.mountain{stroke:#d4462a;stroke-width:0.3;stroke-dasharray:4 1.2 0.8 1.2}.valley{stroke:#1e6ad4;stroke-width:0.3;stroke-dasharray:2.4 1.6}.fold{stroke:#555;stroke-width:0.3;stroke-dasharray:2.4 1.6}.flat{stroke:#9a9a9a;stroke-width:0.2;stroke-dasharray:0.6 1.2}.tabfold{stroke:#d4462a;stroke-width:0.25;stroke-dasharray:4 1.2 0.8 1.2}.tab{fill:#e4e4e4;stroke:none}path{fill:none;stroke-linecap:round;stroke-linejoin:round}path.panel,path.tab{stroke:none}path.panel{fill:#fff}path.tab{fill:#e4e4e4}text{font-family:Helvetica,Arial,sans-serif;text-anchor:middle;dominant-baseline:central}.join{fill:#b3261e;font-weight:700}.split{fill:#1e6ad4;font-weight:700}.id{fill:#555}.legend{fill:#333;text-anchor:start}</style>');
+  out.push(`<desc>1:1 in millimetres: one unit is one millimetre of the model (the pattern is ${f2(pw)} × ${f2(ph)} mm). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork,${D.tab.length ? ' Glue tabs,' : ''} Folds (one path per fold), Cut (the outline), Labels (join numbers)${withLegend ? ", and Legend (below the pattern, apart from it)" : withCredit ? ", and Credit (below the pattern)" : ""}.</desc>`);
+  out.push(`<style>${SVG_STYLE}</style>`);
+  const bodyAt = out.length;
   const poly = (P) => `M${P.map((q) => `${X(q)} ${Y(q)}`).join('L')}Z`;
-  layer('panels', 'Panels', D.faces.map(({ p, P }) => `<path id="P${p.no}" class="panel" d="${poly(P)}"/>`).join(''));
+  layer('panels', 'Panels', D.faces.map(({ p, P }) => `<path id="${pre}P${p.no}" class="panel" d="${poly(P)}"/>`).join(''));
   if (opts.art) {
     const artOut = [];
     let n = 0;
@@ -909,22 +1132,22 @@ export function netSVGDoc(plan, opts = {}) {
       const a = opts.art(p);
       if (!a || (!a.fill && !(a.tex && a.tex.src) && !(a.strokes && a.strokes.length) && !(a.regions && a.regions.length))) continue;
       const q = P.map((v) => [+X(v), +Y(v)]);
-      artOut.push(artSVG(p, a, q, `art${n++}`));
+      artOut.push(artSVG(p, a, q, `${opts.idPrefix || pre}art${n++}`));
     }
     if (artOut.length) layer('artwork', 'Artwork', artOut.join(''));
   }
-  if (D.tab.length) layer('tabs', 'Glue tabs', D.tabsOf.map((t, i) => `<path id="tab-${t.no}${D.tabsOf.findIndex((u) => u.no === t.no) === i ? '' : `-${i}`}" class="tab" d="${poly(t.poly)}"/>`).join(''));
+  if (D.tab.length) layer('tabs', 'Glue tabs', D.tabsOf.map((t, i) => `<path id="${pre}tab-${t.no}${D.tabsOf.findIndex((u) => u.no === t.no) === i ? '' : `-${i}`}" class="tab" d="${poly(t.poly)}"/>`).join(''));
   const seg = ([a, c]) => `M${X(a)} ${Y(a)}L${X(c)} ${Y(c)}`;
   const folds = [];
   const ord = { flat: 0, fold: 1, valley: 2, mountain: 3 };
-  D.folds.slice().sort((x, y) => ord[x.kind] - ord[y.kind]).forEach((f) => folds.push(`<path id="fold-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`));
-  D.tabFold.forEach((sg, i) => folds.push(`<path id="tabfold-${i + 1}" class="tabfold" d="${seg(sg)}"/>`));
+  D.folds.slice().sort((x, y) => ord[x.kind] - ord[y.kind]).forEach((f) => folds.push(`<path id="${pre}fold-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`));
+  D.tabFold.forEach((sg, i) => folds.push(`<path id="${pre}tabfold-${i + 1}" class="tabfold" d="${seg(sg)}"/>`));
   if (folds.length) layer('folds', 'Folds', folds.join(''));
   const runs = chains(D.cut);
   if (runs.length) layer('cut', 'Cut', runs.map((r, i) => {
     const closed = r.length > 3 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-3;
     const pts = closed ? r.slice(0, -1) : r;
-    return `<path id="cut-${i + 1}" class="cut" d="M${pts.map((q) => `${X(q)} ${Y(q)}`).join('L')}${closed ? 'Z' : ''}"/>`;
+    return `<path id="${pre}cut-${i + 1}" class="cut" d="M${pts.map((q) => `${X(q)} ${Y(q)}`).join('L')}${closed ? 'Z' : ''}"/>`;
   }).join(''));
   if (D.texts.length) {
     const tx = [];
@@ -934,17 +1157,44 @@ export function netSVGDoc(plan, opts = {}) {
     }
     layer('labels', 'Labels', tx.join(''));
   }
-  const ly = Ht - legendH + 7, m = margin;
+  const body = out.slice(bodyAt).join('\n');
+  // The credit: the app's logo and name below the pattern (its own layer).
+  if (withCredit) out.push(creditMark(margin + (Math.max(pw, lgW) - lgW) / 2, margin + ph + gap, creditH, `${pre}credit`));
+  if (!withLegend) {
+    out.push('</svg>');
+    const count = (k) => D[k].length;
+    return { svg: out.join('\n'), body, width: Wd, height: Ht, patternW: pw, patternH: ph, pieces: L.plan.pieces.length, joins: L.plan.joins.length, splits: L.plan.splits || 0, tabs: D.tab.length, clashes: L.clashes, kept: L.kept, panels: D.faces.length, cutRuns: runs.length, counts: { cut: count('cut'), mountain: count('mountain'), valley: count('valley'), fold: count('fold'), flat: count('flat') } };
+  }
+  // The legend, below the pattern and apart from it (its own layer: hide or
+  // delete it without touching the pattern).
+  const m = margin + (Math.max(pw, lgW) - lgW) / 2;
+  let y = margin + ph + gap;
   const lg = [];
-  lg.push(`<path class="cut" d="M${m} ${f2(ly)}h8"/><text class="legend" x="${m + 10}" y="${f2(ly)}">cut</text>`);
-  lg.push(`<path class="mountain" d="M${m + 22} ${f2(ly)}h8"/><text class="legend" x="${m + 32}" y="${f2(ly)}">mountain fold</text>`);
-  lg.push(`<path class="valley" d="M${m + 58} ${f2(ly)}h8"/><text class="legend" x="${m + 68}" y="${f2(ly)}">valley fold</text>`);
-  lg.push(`<rect class="tab" x="${m + 90}" y="${f2(ly - 2)}" width="8" height="4"/><text class="legend" x="${m + 100}" y="${f2(ly)}">glue tab</text>`);
-  lg.push(`<text class="legend" x="${m}" y="${f2(ly + 7)}">Millimetres, 1:1 (the model's own size). Printed side = outside of the form. Equal numbers join.</text>`);
-  out.push(`<g id="legend" inkscape:groupmode="layer" inkscape:label="Legend" font-size="3">${lg.join('')}</g>`);
+  const base = (yy, fs) => f2(yy + fs * 0.8);     // (a line's baseline, from its top)
+  lg.push(`<text class="key-title" x="${f2(m)}" y="${base(y, titleFs)}" font-size="${titleFs}">${esc(opts.title || 'Paper pattern')}: paper pattern</text>`);
+  y += titleFs * 1.6;
+  let x = m;
+  const my = y + lh / 2;
+  for (const [k, label] of kinds) {
+    if (k === 'tab') lg.push(`<rect class="tab" x="${f2(x)}" y="${f2(my - 2)}" width="8" height="4"/>`);
+    else lg.push(`<path class="${k}" d="M${f2(x)} ${f2(my)}h10"/>`);
+    lg.push(`<text class="key-text" x="${f2(x + 12)}" y="${base(y + (lh - lfs) / 2, lfs)}" font-size="${lfs}">${esc(label)}</text>`);
+    x += 12 + label.length * cw + 7;
+  }
+  y += lh * 1.5;
+  for (const t of notes) { lg.push(`<text class="key-text" x="${f2(m)}" y="${base(y, lfs)}" font-size="${lfs}">${esc(t)}</text>`); y += lh; }
+  for (const t of sizeLines) { lg.push(`<text class="key-text" x="${f2(m)}" y="${base(y, lfs)}" font-size="${lfs}">${esc(t)}</text>`); y += lh; }
+  // a 50 mm line with 10 mm ticks: measure it after printing at 100%
+  y += lh * 0.6;
+  const cl = Math.min(50, Math.max(10, Math.floor(lgW * 0.4 / 10) * 10));
+  const ticks = [];
+  for (let i = 0; i <= cl; i += 10) ticks.push(`M${f2(m + i)} ${f2(y)}v${i % 50 === 0 || i === cl ? 3 : 2}`);
+  lg.push(`<path class="check-line" d="M${f2(m)} ${f2(y)}h${cl}${ticks.join('')}"/>`);
+  lg.push(`<text class="key-text" x="${f2(m + cl + 4)}" y="${base(y - lfs * 0.4, lfs)}" font-size="${lfs}">${cl} mm check: measure after printing at 100%</text>`);
+  out.push(`<g id="legend" inkscape:groupmode="layer" inkscape:label="Legend">${lg.join('')}</g>`);
   out.push('</svg>');
   const count = (k) => D[k].length;
-  return { svg: out.join('\n'), width: Wd, height: Ht, pieces: L.plan.pieces.length, joins: L.plan.joins.length, splits: L.plan.splits || 0, tabs: D.tab.length, clashes: L.clashes, kept: L.kept, panels: D.faces.length, cutRuns: runs.length, counts: { cut: count('cut'), mountain: count('mountain'), valley: count('valley'), fold: count('fold'), flat: count('flat') } };
+  return { svg: out.join('\n'), width: Wd, height: Ht, patternW: pw, patternH: ph, pieces: L.plan.pieces.length, joins: L.plan.joins.length, splits: L.plan.splits || 0, tabs: D.tab.length, clashes: L.clashes, kept: L.kept, panels: D.faces.length, cutRuns: runs.length, counts: { cut: count('cut'), mountain: count('mountain'), valley: count('valley'), fold: count('fold'), flat: count('flat') } };
 }
 
 // A face's artwork, clipped to the face, from its rest coordinates to the
@@ -961,11 +1211,11 @@ function artSVG(p, a, q, id) {
   if (a.fill) out.push(`<polygon points="${pts}" fill="${a.fill}" stroke="none"${op(a.fillO)}/>`);
   if (a.tex && a.tex.src) {
     const p0 = map(a.tex.p0), pi = map(a.tex.pi), pj = map(a.tex.pj);
-    out.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${a.tex.src}"/>`);
+    out.push(`<image width="${a.tex.w}" height="${a.tex.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" xlink:href="${a.tex.src}"/>`);
   }
   for (const g of a.regions || []) {
     const p0 = map(g.p0), pi = map(g.pi), pj = map(g.pj);
-    out.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" href="${g.src}"${op(g.o)}/>`);
+    out.push(`<image width="${g.w}" height="${g.h}" preserveAspectRatio="none" transform="matrix(${f2(pi[0] - p0[0])} ${f2(pi[1] - p0[1])} ${f2(pj[0] - p0[0])} ${f2(pj[1] - p0[1])} ${f2(p0[0])} ${f2(p0[1])})" xlink:href="${g.src}"${op(g.o)}/>`);
   }
   // (artwork is drawn at the face's own scale: q is already in output units)
   const k = dist(q[0], q[1]) / (p.verts[0].distanceTo(p.verts[1]) || 1);
@@ -1122,14 +1372,15 @@ export function sheetOf(L, pi, meta = {}) {
   }
   T(`Shortest edge ${n3(L.shortest)} mm (the model's ${n3(Math.round(L.plan.shortest * 10) / 10)} mm, at ${Math.round(L.scale * 1000) / 10}%). Printed side = outside of the form. Cut the solid lines, fold the dashed ones, glue equal numbers.`, m, top - 15.5, 2.5, { rgb: GREY });
   // footer: the 50 mm check line (square ends: exactly 50 mm), then the key
+  // (a landscape sheet's footer in two rows too, in its 14 mm)
   const land = B.o === 'l';
-  const fy = land ? m + 6 : m + 15, ly = land ? m + 6 : m + 5;
+  const fy = land ? m + 10 : m + 15, ly = land ? m + 3.5 : m + 5;
   const h = 0.175;
   lines.push({ a: [m, fy], b: [m + 50, fy], rgb: INK, w: 0.35, dash: [], cap: 0 });
   lines.push({ a: [m + h, fy - 2], b: [m + h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
   lines.push({ a: [m + 50 - h, fy - 2], b: [m + 50 - h, fy + 2], rgb: INK, w: 0.35, dash: [], cap: 0 });
   T(land ? '50 mm check line' : '50 mm check line: it must measure exactly 50 mm.', m + 54, fy - 1, 3, { bold: true });
-  const x0 = land ? m + 90 : m;
+  const x0 = m;
   const key = (x, k, label) => { const st = LINES[k]; lines.push({ a: [x, ly], b: [x + 9, ly], rgb: st.rgb, w: k === 'cut' ? 0.3 : 0.25, dash: st.dash }); T(label, x + 11, ly - 1, 2.6, { rgb: DARK }); };
   key(x0, 'cut', 'cut');
   key(x0 + 22, 'mountain', 'mountain fold');
@@ -1139,13 +1390,30 @@ export function sheetOf(L, pi, meta = {}) {
   T('12', x0 + 125, ly - 1, 2.8, { bold: true, rgb: RED });
   T('equal numbers join', x0 + 130, ly - 1, 2.6, { rgb: DARK });
   if (D.flat.length) key(x0 + 158, 'flat', 'flat, no fold');
-  return { B, D, texts, lines, rects };
+  // the credit: the app's logo and "Made with Paper Fold Studio", at the
+  // right of the check line's row, in the footer (clear of the pattern)
+  const polys = [];
+  {
+    const bold = 'Paper Fold Studio', lead = 'Made with ', fs = 2.8, lh = 6;
+    const wb = textW(bold, fs) * 1.06, wl = textW(lead, fs);
+    const xr = B.w - m;
+    T(bold, xr, fy - 1, fs, { bold: true, rgb: [0.094, 0.11, 0.22], anchor: 'end' });
+    T(lead.trim(), xr - wb - 0.9, fy - 1, fs, { rgb: DARK, anchor: 'end' });
+    const lx = xr - wb - wl - 1.2 - lh, ly0 = fy - lh / 2, s = lh / 24;
+    const P = (pts) => pts.map(([x, y]) => [lx + x * s, ly0 + (24 - y) * s]);
+    const edge = [0.137, 0.145, 0.227];
+    polys.push({ P: P([[2.6, 17.8], [12, 3], [12, 17.8]]), fill: [0.984, 0.965, 0.918], stroke: edge, w: 1.3 * s });
+    polys.push({ P: P([[12, 3], [21.4, 14.9], [12, 21]]), fill: [0.91, 0.784, 0.541], stroke: edge, w: 1.3 * s });
+    const [a, b] = P([[12, 4.6], [12, 19.6]]);
+    lines.push({ a, b, rgb: [0.847, 0.271, 0.184], w: 1.7 * s, dash: [2.6 * s, 1.9 * s], cap: 0 });
+  }
+  return { B, D, texts, lines, rects, polys };
 }
 
 // A sheet as SVG for the preview (the viewBox in mm; y down). meta.art(p)
 // adds each face's artwork (left out for thumbnails).
 export function sheetSVG(L, pi, meta = {}) {
-  const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
+  const { B, D, texts, lines, rects, polys } = sheetOf(L, pi, meta);
   const X = (p) => f2(p[0]), Y = (p) => f2(B.h - p[1]);
   const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
   const o = [];
@@ -1169,6 +1437,7 @@ export function sheetSVG(L, pi, meta = {}) {
     o.push(`<text x="${x}" y="${y}" font-size="${f2(t.size)}" fill="${rgb(c)}"${t.kind !== 'id' ? ' font-weight="700"' : ''} text-anchor="middle" dominant-baseline="central" transform="rotate(${f2(-t.ang * 180 / Math.PI)} ${x} ${y})">${esc(t.text)}</text>`);
   }
   for (const r of rects) o.push(`<rect x="${f2(r.x)}" y="${f2(B.h - r.y - r.h)}" width="${f2(r.w)}" height="${f2(r.h)}" fill="${rgb(r.rgb)}"/>`);
+  for (const q of polys) o.push(`<path d="M${q.P.map((p) => `${X(p)} ${Y(p)}`).join('L')}Z" fill="${rgb(q.fill)}" stroke="${rgb(q.stroke)}" stroke-width="${f2(q.w)}" stroke-linejoin="round"/>`);
   for (const l of lines) o.push(`<path d="M${X(l.a)} ${Y(l.a)}L${X(l.b)} ${Y(l.b)}" stroke="${rgb(l.rgb)}" stroke-width="${l.w}" stroke-linecap="${l.cap === 0 ? 'butt' : 'round'}"${l.dash.length ? ` stroke-dasharray="${l.dash.join(' ')}"` : ''}/>`);
   for (const t of texts) o.push(`<text x="${f2(t.x)}" y="${f2(B.h - t.y)}" font-size="${f2(t.size)}" fill="${rgb(t.rgb)}"${t.bold ? ' font-weight="700"' : ''}${t.anchor === 'end' ? ' text-anchor="end"' : ''}>${esc(t.t)}</text>`);
   o.push('</svg>');
@@ -1186,7 +1455,7 @@ export function netPDF(L, meta = {}) {
   const pageNums = [];
   const contents = [];
   pages.forEach((items, pi) => {
-    const { B, D, texts, lines, rects } = sheetOf(L, pi, meta);
+    const { B, D, texts, lines, rects, polys } = sheetOf(L, pi, meta);
     const c = [];
     const gsUsed = new Map();
     const gs = (o) => { const k = n3(o); if (!gsUsed.has(k)) gsUsed.set(k, `GS${gsUsed.size + 1}`); return gsUsed.get(k); };
@@ -1215,7 +1484,7 @@ export function netPDF(L, meta = {}) {
       const w = center ? textW(t, size) : 0;
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ox = x - ca * w / 2 + sa * size * 0.35, oy = y - sa * w / 2 - ca * size * 0.35;
-      const sx = anchor === 'end' ? x - textW(t, size) : x;
+      const sx = anchor === 'end' ? x - textW(t, size) * (bold ? 1.06 : 1) : x;
       c.push(`BT /F${bold ? 2 : 1} ${n3(size)} Tf ${n3(ca)} ${n3(sa)} ${n3(-sa)} ${n3(ca)} ${n3(center ? ox : sx)} ${n3(center ? oy : y)} Tm (${winAnsi(t)}) Tj ET`);
     };
     for (const t of D.texts) {
@@ -1224,6 +1493,7 @@ export function netPDF(L, meta = {}) {
     }
     // header and footer
     for (const r of rects) c.push(`${col(r.rgb)} rg ${n3(r.x)} ${n3(r.y)} ${n3(r.w)} ${n3(r.h)} re f`);
+    for (const q of polys) c.push(`${col(q.fill)} rg ${col(q.stroke)} RG ${n3(q.w)} w [] 0 d 1 j ${n3(q.P[0][0])} ${n3(q.P[0][1])} m ${q.P.slice(1).map((p) => `${n3(p[0])} ${n3(p[1])} l`).join(' ')} h B`);
     for (const l of lines) c.push(`${col(l.rgb)} RG ${l.w} w [${l.dash.join(' ')}] 0 d ${l.cap === 0 ? 0 : 1} J ${n3(l.a[0])} ${n3(l.a[1])} m ${n3(l.b[0])} ${n3(l.b[1])} l S`);
     for (const t of texts) { c.push(`${col(t.rgb)} rg`); text(t.t, t.x, t.y, t.size, 0, t.bold, false, t.anchor); }
     const body = c.join('\n');

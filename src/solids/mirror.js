@@ -79,7 +79,13 @@ W.tap = function (ptr) {
   }
   if (!hit || !hit.panel) { if (this.mirrorPlan) { this.mirrorClear(); this.app.toast('Mirror cancelled: nothing was added.', 2000); } return; }
   const plan = this.mirrorPlanFor(hit);
-  if (plan.error) { this.mirrorClear(); this.app.toast(plan.error, 7000); return; }
+  if (plan.error) {
+    this.mirrorClear();
+    // (what stands in the way, in red until the next tap)
+    if (plan.blockers && plan.blockers.length) { this.blockPanels = new Set(plan.blockers); this.mirrorBlock = true; this.refreshStyles(); }
+    this.app.toast(plan.error, 7000);
+    return;
+  }
   this.mirrorShow(plan);
 };
 
@@ -91,7 +97,7 @@ W.mirrorPlanFor = function (hit) {
   const comp = this.componentOf(hit.panel);
   const cls = this.mirrorClassify(comp);
   if (cls.kind === 'flat') return this.mirrorPlanShape(hit);
-  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls) };
+  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls), blockers: cls.faces };
   return this.mirrorPlanSolid(hit, cls);
 };
 
@@ -125,12 +131,13 @@ W.mirrorClassify = function (comp) {
 // Why a form that is still open is left as it is. Across a face the mirror
 // image is joined to the form face to face, as one closed form.
 W.mirrorOpenWhy = function (comp, cls) {
-  const tail = 'Mirror across a face needs a closed form (the image is joined to it face to face), so it is left as it is.';
-  const flat = 'unfold it to mirror the flat net across a free edge.';
-  const edges = `${cls.open} edge${cls.open === 1 ? '' : 's'} still open, on ${faceList(cls.faces)}`;
-  if (this.restClosed(comp)) return `Not mirrored: this form is opened part way (${edges}). ${tail} Refold closes it, or ${flat}`;
-  if (this.restFlat(comp)) return `Not mirrored: this net is folded part way (${edges}). ${tail} Close it (Refold, or Fold by hand), or ${flat}`;
-  return `Not mirrored: this form has an opening (${edges}). ${tail} U${flat.slice(1)}`;
+  const where = `open edges on ${faceList(cls.faces)}, in red`;
+  const need = 'Mirror needs a net lying flat (tap a free edge) or a closed form (tap a face).';
+  const raised = comp.filter((p) => !this.lyingFlat(p));
+  if (comp.length === raised.length && comp.length <= 2) return `Not mirrored: ${faceList(comp)} ${comp.length === 1 ? 'stands' : 'stand'} up off the table (${where}). ${need} Lay it flat with Fold, or join it to a form first.`;
+  if (this.restClosed(comp)) return `Not mirrored: this form is opened part way (${where}). ${need} Refold closes it.`;
+  if (this.restFlat(comp)) return `Not mirrored: this net is folded part way (${where}). ${need} Unfold lays it flat.`;
+  return `Not mirrored: this form has an opening (${where}). ${need}`;
 };
 
 // Why a closed form is not a solid its mirror image can be joined to (null
@@ -186,7 +193,7 @@ W.mirrorPlanSolid = function (hit, cls) {
   const P = hit.panel;
   const comp = this.componentOf(P);
   cls = cls || this.mirrorClassify(comp);
-  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls) };
+  if (cls.kind === 'open') return { error: this.mirrorOpenWhy(comp, cls), blockers: cls.faces };
   if (cls.kind === 'flat') return { error: 'Mirror across a face works on a closed 3D form; on a net lying flat, tap a free edge.' };
   const w = sh.worldPoly(P);
   const n = sh.worldNormal(P).normalize();

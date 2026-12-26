@@ -191,7 +191,13 @@ W.pvTapped = function (pv) {
 
 // A press on the Preview, in any tool: the Preview takes it (a drag moves
 // it, a tap inspects), never the tool. (Earlier Edit: a corner or an edge of
-// the model within reach comes first, as before.)
+// the model within reach comes first, as before.) In Fold, Cut & Join and
+// Mirror the model comes first wherever it shows through the see-through
+// Preview: a tap on a panel seen through the ghost folds, cuts or mirrors
+// that panel (the ghost is still dragged where no model is behind it).
+W.modelFirst = function (hit) {
+  return !!(hit && hit.panel) && ['fold', 'cut', 'mirror'].includes(this.state.mtool);
+};
 const down0 = T.down;
 T.down = function (ptr, override) {
   const ws = this.ws;
@@ -202,7 +208,7 @@ T.down = function (ptr, override) {
     const pv = ws.pvPick(ptr.ray);
     if (pv) {
       const hit = ptr.pick();
-      if (!hit || !hit.panel || hit.distance > pv.dist + 1e-6) {
+      if (!hit || !hit.panel || (hit.distance > pv.dist + 1e-6 && !ws.modelFirst(hit))) {
         const g = this.beginPreviewDrag(ptr, pv);
         if (g) { this.active.set(ptr.id, g); return true; }
       }
@@ -224,7 +230,7 @@ W.tap = function (ptr) {
   const hist = this.history ? this.history.length : 0;
   const placing = !!this.placing;
   // (a tap on the Preview: pvlink.js inspects it)
-  const onPv = pvOn && ptr && ptr.ray && (() => { const pv = this.pvPick(ptr.ray); const h = ptr.pick ? ptr.pick() : null; return pv && (!h || !h.panel || h.distance > pv.dist); })();
+  const onPv = pvOn && ptr && ptr.ray && (() => { const pv = this.pvPick(ptr.ray); const h = ptr.pick ? ptr.pick() : null; return pv && (!h || !h.panel || (h.distance > pv.dist && !this.modelFirst(h))); })();
   const r = tap0.call(this, ptr);
   if (!pvOn || onPv || placing || !ptr || !ptr.pick) return r;
   const hit = ptr.pick();

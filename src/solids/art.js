@@ -230,13 +230,31 @@ const brushPath = (cx, smp) => {
 };
 
 // A region's mask (run lengths, alternating, starting with "out") as a
-// canvas in its colour (kept for the record: records never change).
-const maskCanvases = new WeakMap(), whiteMasks = new WeakMap();
-// a region's mask in its colour (or in white: the paper's mask)
+// canvas in its colour, or in white (the paper's mask). The canvases are
+// kept in one cache by content, within a fixed budget, the least recently
+// used freed first. (They were kept per record: Undo, Redo and Open bring
+// records back as new objects while the replay recorder holds the old
+// ones, so every Undo after a fill kept another canvas for the rest of the
+// visit, and a phone limits the memory all canvases may hold together.)
+const MASK_BUDGET = 32 * 1048576;
+const maskCache = new Map();
+const maskIds = new WeakMap();
+let maskBytes = 0;
+const maskId = (g) => {
+  let k = maskIds.get(g);
+  if (k) return k;
+  const d = g.m.d;
+  let h = 2166136261;
+  for (let i = 0; i < d.length; i++) { h ^= d[i]; h = Math.imul(h, 16777619); }
+  k = `${g.m.w}x${g.m.h}:${d.length}:${(h >>> 0).toString(36)}`;
+  maskIds.set(g, k);
+  return k;
+};
+export const maskCacheBytes = () => maskBytes;
 const maskCanvas = (g, white = false) => {
-  const cache = white ? whiteMasks : maskCanvases;
-  let cv = cache.get(g);
-  if (cv) return cv;
+  const key = `${white ? 'white' : g.c}|${maskId(g)}`;
+  let cv = maskCache.get(key);
+  if (cv) { maskCache.delete(key); maskCache.set(key, cv); return cv; }
   const { w, h, d } = g.m;
   cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -250,7 +268,16 @@ const maskCanvas = (g, white = false) => {
     at += run; on = !on;
   }
   cx.putImageData(img, 0, 0);
-  cache.set(g, cv);
+  maskCache.set(key, cv);
+  maskBytes += w * h * 4;
+  // (each use draws the canvas at once, so one let go is no longer needed)
+  for (const [k, c] of maskCache) {
+    if (maskBytes <= MASK_BUDGET) break;
+    if (c === cv) continue;
+    maskCache.delete(k);
+    maskBytes -= c.width * c.height * 4;
+    c.width = 0; c.height = 0;
+  }
   return cv;
 };
 

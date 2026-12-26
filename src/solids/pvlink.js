@@ -226,7 +226,7 @@ W.tap = function (ptr) {
   if (pvOn && ptr && ptr.ray) {
     const pv = this.pvPick(ptr.ray);
     const hit = ptr.pick ? ptr.pick() : null;
-    if (pv && (!hit || !hit.panel || hit.distance > pv.dist)) { this.pvTapped(pv); return; }
+    if (pv && (!hit || !hit.panel || (hit.distance > pv.dist && !(this.modelFirst && this.modelFirst(hit))))) { this.pvTapped(pv); return; }
   }
   // A tap that places, removes or changes something is not a face link.
   const placing = !!this.placing, hist = this.history ? this.history.length : 0;
@@ -254,7 +254,7 @@ T.down = function (ptr, override) {
     const pv = ws.state.tool === 'modify2d' && ws.modifyPickAt(ptr) ? null : ws.pvPick(ptr.ray);
     if (pv) {
       const hit = ptr.pick();
-      if (!hit || !hit.panel || hit.distance > pv.dist + 1e-6) {
+      if (!hit || !hit.panel || (hit.distance > pv.dist + 1e-6 && !(ws.modelFirst && ws.modelFirst(hit)))) {
         const g = this.beginPreviewDrag(ptr, pv);
         if (g) { this.active.set(ptr.id, g); return true; }
       }

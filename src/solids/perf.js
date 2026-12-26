@@ -1,4 +1,5 @@
 import { SolidsWorkspace } from './workspace.js';
+import { maskCacheBytes } from './art.js';
 
 // How long things take on this device, for Info: the last few actions
 // (time to the first change you can see, time to completion) and Edit moves.
@@ -50,12 +51,58 @@ W.modifyTo = function (job, d) {
   return r;
 };
 
+// What the app itself holds for graphics, in MB (an estimate: browsers
+// report neither graphics memory nor canvas memory), and what the browser
+// does report about the device.
+W.gfxMemory = function () {
+  const r = this.app.renderer, gl = r.getContext();
+  const MB = (b) => Math.round(b / 1048576);
+  const cv = r.domElement;
+  let gpu = 0, canvas = maskCacheBytes();
+  // the 3D view's drawing buffer (colour, depth, and the smoothing samples)
+  const at = gl.getContextAttributes ? gl.getContextAttributes() : null;
+  const samples = at && at.antialias ? Math.max(1, gl.getParameter(gl.SAMPLES) || 4) : 0;
+  gpu += cv.width * cv.height * (8 + samples * 8);
+  const seen = new Set();
+  const add = (t) => {
+    if (!t || seen.has(t) || !t.isTexture) return;
+    seen.add(t);
+    const im = t.image;
+    const w = (im && (im.width || im.videoWidth)) || 0, h = (im && (im.height || im.videoHeight)) || 0;
+    const n = t.isCubeTexture ? 6 : 1;
+    gpu += w * h * 4 * n * (t.generateMipmaps === false ? 1 : 1.33);
+    if (im && im.getContext) canvas += w * h * 4;
+  };
+  this.app.scene.traverse((o) => {
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const mt of ms) for (const k of ['map', 'alphaMap', 'emissiveMap', 'normalMap', 'roughnessMap', 'envMap']) add(mt[k]);
+    if (o.isLight && o.shadow && o.shadow.map) gpu += o.shadow.map.width * o.shadow.map.height * 8;
+  });
+  add(this.app.scene.background); add(this.app.scene.environment);
+  for (const c of [this.artTex, this.artMasks]) if (c) for (const t of c.values()) add(t);
+  if (this.artLive) add(this.artLive.tex);
+  const pt = this.app.paint;
+  if (pt) for (const c of [pt.front && pt.front.canvas, pt.back && pt.back.canvas, pt.scratch]) if (c) canvas += c.width * c.height * 4;
+  let dev = '';
+  if (!gl.isContextLost()) try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '';
+    dev = `drawing at ${Math.round(r.getPixelRatio() * 100) / 100}× (${cv.width} × ${cv.height} px), largest texture ${gl.getParameter(gl.MAX_TEXTURE_SIZE)} px${name ? `, graphics “${String(name).slice(0, 40)}”` : ''}${navigator.deviceMemory ? `, about ${navigator.deviceMemory} GB of memory` : ''}`;
+  } catch { /* not reported */ }
+  return { gpu: MB(gpu), canvas: MB(canvas), dev };
+};
+
 W.perfText = function () {
   const out = [];
   const p = this.app.perf;
   if (p) out.push(`Display ${p.fps || '…'} frames/s${p.level ? ` · reduced quality (${p.level === 1 ? 'no shadows' : 'no shadows, lower resolution'}) because frames were slow` : ''}`);
   const r = this.app.renderer;
-  if (r) out.push(`Graphics: ${r.info.programs ? r.info.programs.length : '?'} shaders, ${r.info.memory.textures} textures${p && p.pauses ? ` · ${p.pauses} pause${p.pauses > 1 ? 's' : ''} (a single long frame)` : ''}${this.app.glLost ? ` · the 3D view stopped ${this.app.glLost}× (graphics memory)${this.app.glDown ? ', not back yet' : ', back again'}` : ''}`);
+  if (r) {
+    const m = this.gfxMemory();
+    out.push(`Graphics: ${r.info.programs ? r.info.programs.length : '?'} shaders, ${r.info.memory.textures} textures${p && p.pauses ? ` · ${p.pauses} pause${p.pauses > 1 ? 's' : ''} (a single long frame)` : ''}${this.app.glLost ? ` · the 3D view stopped ${this.app.glLost}× (the browser gave no reason)${this.app.glDown ? ', not back yet' : ', back again'}` : ''}`);
+    out.push(`Memory in use, as this app counts it (browsers do not report it): about ${m.gpu} MB of graphics memory, ${m.canvas} MB of canvases`);
+    if (m.dev) out.push(`This device: ${m.dev}`);
+  }
   for (const e of (this.perfLog || []).slice(-4).reverse()) {
     out.push(`${e.label}: ${Math.round(e.sync)} ms to start${e.first != null ? `, first change after ${Math.round(e.first)} ms` : ''}${e.total - e.sync > 5 ? `, done in ${(e.total / 1000).toFixed(1)} s` : ''}`);
   }
