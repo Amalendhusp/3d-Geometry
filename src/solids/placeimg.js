@@ -4,15 +4,24 @@ import { texPut, TEX_SIDE } from './texstore.js';
 
 // Place Image: a photo or picture on one face.
 //
-// The image button sits on the left, just above Brush. Select a face and tap
-// it, or tap it first and then a face: the device's picker opens (Photo
-// Library, Take Photo or Files where the device offers them). The image then
-// shows on that face only, cut to its outline, covering it and upright as
-// you look at it. Drag on the face to move it, pinch to scale it, twist two
-// fingers to turn it (with a mouse: drag, the wheel to scale, Shift and the
-// wheel to turn). Tap the image again (or Place) to put it there: the whole
-// placement is one Undo step. Cancel, Escape or Undo leaves the face as it
-// was. A gesture that starts off the face still moves the view.
+// The image button sits on the left, just above Brush. Tap it, then a face
+// (or select a face first, then tap it): the device's picker opens at once
+// (Photo Library, Take Photo or Files where the device offers them). There
+// is no bar and no button of the app's own on the way. The image then shows
+// on that face only, cut to its outline, covering it and upright as you look
+// at it, with a dashed outline round the face while it can be adjusted. Drag
+// on the face to move it, pinch to scale it, twist two fingers to turn it
+// (with a mouse: drag, the wheel to scale, Shift and the wheel to turn). A
+// tap on empty space, off the object, places it: the whole placement is one
+// Undo step. Undo or Escape before then leaves the face as it was; Undo after
+// it takes the image off again. A drag that starts off the face moves the
+// view and places nothing; a toolbar button never places it (a tool that
+// changes the model, or the image button itself, lets it go).
+//
+// The picker needs the tap itself (a user gesture). iPhone Safari counts a
+// finger's lift (touchend) as one, but not the pointer event the app hears
+// first; so where the browser says the tap is not yet a gesture, the picker
+// opens from the touchend (or click) of that same tap.
 //
 // The image is the face's painting (art.js, a.t), as an image brought back
 // from a painting app is: kept in this browser by id (texstore.js), mapped to
@@ -110,10 +119,23 @@ W.imgButton = function () {
   this.tools.finishAll();
   this.imgBindInput();
   this.imgPlace = { stage: 'face' };
+  this.imgClearMarks();
   if (sel && this.meshes.get(sel)) this.imgChoose(sel);
   else this.app.toast('Place Image: tap the face for the image. Tap the image button again to stop.', 4000);
   this.app.notify?.();
 };
+
+// Nothing lit on the model while placing: no selection, no tap marks.
+W.imgClearMarks = function () {
+  this.linkClear?.();
+  if (this.selComp) this.selComp = null;
+  if (this.sel && (this.sel.panel || this.sel.hinge)) { this.sel.panel = null; this.sel.hinge = null; }
+  this.refreshStyles?.();
+};
+
+// Is this moment part of a user gesture the browser lets open a picker?
+// (unknown in older browsers: then yes)
+const gestureNow = () => { const u = typeof navigator !== 'undefined' && navigator.userActivation; return !u || u.isActive; };
 
 // A face for the image: the picker opens (this runs from the tap itself, so
 // the browser lets it open).
@@ -122,13 +144,23 @@ W.imgChoose = function (P) {
   if (!st) return;
   st.stage = 'pick';
   st.pid = P.id;
-  // (the face lit as selected, without Select's own messages)
-  if (this.sel) { this.sel.panel = P; this.sel.hinge = null; this.refreshStyles?.(); }
-  const input = document.getElementById('wsImageFile');
-  if (!input) { this.app.toast('Images cannot be chosen here.', 3000); st.stage = 'face'; return; }
-  input.value = '';
-  try { input.click(); } catch { /* (the button in the bar opens it too) */ }
+  st.pend = null;
+  this.imgClearMarks();
+  if (!document.getElementById('wsImageFile')) { this.app.toast('Images cannot be chosen here.', 3000); st.stage = 'face'; return; }
+  // (not yet a gesture, as on iPhone Safari at the pointer's lift: the
+  // touchend or click of this same tap opens it, see imgBindInput)
+  if (gestureNow()) this.imgOpenPicker();
+  else st.pend = { at: performance.now() };
   this.app.notify?.();
+};
+
+W.imgOpenPicker = function () {
+  const st = this.imgPlace;
+  if (st) st.pend = null;
+  const input = document.getElementById('wsImageFile');
+  if (!input) return;
+  input.value = '';
+  try { input.click(); } catch { /* (a tap on the face again tries once more) */ }
 };
 
 // Back from the picker with nothing chosen: ready for another face.
@@ -136,7 +168,7 @@ W.imgPickCancelled = function () {
   const st = this.imgPlace;
   if (!st || st.stage !== 'pick') return;
   st.stage = 'face';
-  this.imgUnselect(st.pid);
+  st.pend = null;
   this.app.toast('No image chosen. Tap a face to choose one, or the image button to stop.', 3500);
   this.app.notify?.();
 };
@@ -209,7 +241,12 @@ W.imgBegin = function (P, tex) {
   const co = Math.cos(th), si = Math.sin(th);
   for (const [u, v] of fr.uv) { const x = u - c[0], y = v - c[1]; ex = Math.max(ex, Math.abs(x * co + y * si)); ey = Math.max(ey, Math.abs(-x * si + y * co)); }
   const s = Math.max((2 * ex) / tex.w, (2 * ey) / tex.h) * 1.001;
-  Object.assign(st, { stage: 'adjust', pid: P.id, tex, c, s, th, mir: front ? 1 : -1, front, before, prev, hadArt: !!had, s0: s });
+  // the dashed outline: about 3 screen pixels wide where the face is now
+  const dist = Math.max(1e-3, cam.position.distanceTo(pW));
+  const el = this.app.renderer.domElement;
+  const perPx = (2 * dist * Math.tan(((cam.fov || 50) * Math.PI) / 360)) / Math.max(1, el.clientHeight || 600);
+  const dw = Math.min(0.06 * Math.min(fr.w, fr.h), Math.max(0.012 * Math.min(fr.w, fr.h), 3 * perPx));
+  Object.assign(st, { stage: 'adjust', pid: P.id, tex, c, s, th, mir: front ? 1 : -1, front, before, prev, hadArt: !!had, s0: s, dw });
   this.imgApply(true);
   this.imgOutline();
   this.app.toast(this.imgHint(), 5000);
@@ -218,7 +255,7 @@ W.imgBegin = function (P, tex) {
 
 W.imgHint = function () {
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  return touch ? 'Drag to move · pinch to scale · twist to turn · tap the image to place it' : 'Drag to move · wheel to scale · Shift+wheel to turn · click the image to place it';
+  return touch ? 'Drag on the face to move the image · pinch to scale · twist to turn · tap empty space to place it' : 'Drag on the face to move the image · wheel to scale · Shift+wheel to turn · click empty space to place it';
 };
 
 // The image's map: its pixels (0..1 across, 0..1 down) to the face's frame
@@ -254,28 +291,54 @@ W.imgApply = function (first = false) {
   this.imgOutline();
 };
 
-// A thin outline of the whole image (where it runs past the face), on the
-// face's plane, so it can be lined up.
+// A dashed outline round the face while the image can be adjusted:
+// alternate saffron and dark dashes just inside its edges, so it reads on
+// any picture, over the face's artwork, hidden by what stands in front.
+const dashMats = {};
+const dashMat = (color) => dashMats[color] || (dashMats[color] = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -12, toneMapped: false }));
 W.imgOutline = function (clear = false) {
-  if (this.imgLine) { this.imgLine.parent?.remove(this.imgLine); this.imgLine.geometry.dispose(); this.imgLine.material.dispose(); this.imgLine = null; }
+  if (this.imgLine) {
+    this.imgLine.parent?.remove(this.imgLine);
+    this.imgLine.traverse((o) => o.geometry && o.geometry.dispose());
+    this.imgLine = null;
+  }
   const st = this.imgPlace;
   if (clear || !st || st.stage !== 'adjust') return;
   const P = this.shell.panelById.get(st.pid);
   const m = P && this.meshes.get(P);
   if (!m) return;
-  const fr = frameOf(P.verts, P.normal);
-  const a = this.comp.art.get(P.id);
-  if (!a) return;
-  const { Tv } = this.imgMats(a, fr);
-  const eps = this.edgeLen * 0.004 * (st.front ? 1 : -1);
-  const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => { const [u, v] = apply(Tv, x, y); return fr.O.clone().addScaledVector(fr.ux, u).addScaledVector(fr.vy, v).addScaledVector(fr.nn, eps); });
-  const g = new THREE.BufferGeometry().setFromPoints(pts);
-  const line = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: 0xf0b44c, transparent: true, opacity: 0.95, depthTest: false }));
-  line.renderOrder = 9;
-  line.raycast = () => {};
-  line.userData.ui = true;
-  m.group.add(line);
-  this.imgLine = line;
+  const w = P.verts, n = w.length;
+  const nn = P.normal.clone().normalize();
+  const cen = w.reduce((acc, v) => acc.add(v), new THREE.Vector3()).divideScalar(n);
+  const dw = st.dw || this.edgeLen * 0.02;
+  const dl = Math.max(dw * 2.6, this.edgeLen * 0.05);
+  const pos = [[], []];
+  const quad = (arr, p0, p1, k) => {
+    const q0 = p0.clone().addScaledVector(k, dw), q1 = p1.clone().addScaledVector(k, dw);
+    arr.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, q1.x, q1.y, q1.z, p0.x, p0.y, p0.z, q1.x, q1.y, q1.z, q0.x, q0.y, q0.z);
+  };
+  for (let i = 0; i < n; i++) {
+    const a0 = w[i], b0 = w[(i + 1) % n];
+    const e = b0.clone().sub(a0), L = e.length();
+    if (L < 1e-9) continue;
+    const k = new THREE.Vector3().crossVectors(nn, e).normalize();
+    if (k.dot(cen.clone().sub(a0)) < 0) k.negate();
+    const cnt = Math.max(2, Math.round(L / dl));
+    for (let j = 0; j < cnt; j++) quad(pos[j % 2], a0.clone().addScaledVector(e, j / cnt), a0.clone().addScaledVector(e, (j + 1) / cnt), k);
+  }
+  const grp = new THREE.Group();
+  ['#f0b44c', '#15151c'].forEach((col, i) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos[i], 3));
+    const mesh = new THREE.Mesh(g, dashMat(col));
+    mesh.renderOrder = 9;
+    mesh.raycast = () => {};
+    grp.add(mesh);
+  });
+  grp.userData.ui = true;
+  grp.name = 'imgDash';
+  m.group.add(grp);
+  this.imgLine = grp;
 };
 
 // Place it: one Undo step.
@@ -287,21 +350,11 @@ W.imgConfirm = function () {
   this.pushHistory(st.before);
   this.imgOutline(true);
   this.imgPlace = { stage: 'face' };
-  this.imgUnselect(st.pid);
   this.artTouch([st.pid]);
   const kept = st.tex.stored ? '' : ' (this browser would not keep the image: it shows until the page is closed)';
   this.app.toast(`Image placed on ${P ? `P${P.no}` : 'the face'}. Undo takes it back.${kept}`, 3500);
   this.app.ui2?.logDetail?.(`Place Image on ${P ? `P${P.no}` : 'a face'}: ${st.tex.name}, ${st.tex.w} × ${st.tex.h} px, ${Math.round(st.s * st.tex.w * 1000)} × ${Math.round(st.s * st.tex.h * 1000)} mm, turned ${Math.round((((st.th * 180) / Math.PI) % 360 + 360) % 360)}°${st.mir < 0 ? ', placed from the back of the paper' : ''}. Undo takes it back.`);
   this.app.notify?.();
-};
-
-// The face lit while placing goes back to plain, so the result shows to its edges.
-W.imgUnselect = function (pid) {
-  if (this.sel && this.sel.panel && this.sel.panel.id === pid) {
-    this.sel.panel = null;
-    this.sel.hinge = null;
-    this.refreshStyles?.();
-  }
 };
 
 // Leave the face as it was.
@@ -318,7 +371,6 @@ W.imgCancel = function (quiet = false) {
     this.imgOutline(true);
     this.artSync([st.pid]);
     this.imgPlace = { stage: 'face' };
-    this.imgUnselect(st.pid);
     if (!quiet) this.app.toast('Image not placed: the face is as it was.', 2500);
     this.app.notify?.();
     return true;
@@ -326,21 +378,10 @@ W.imgCancel = function (quiet = false) {
   return false;
 };
 
-// Choose another image for the same face (the one being placed is let go).
-W.imgChange = function () {
-  const st = this.imgPlace;
-  if (!st || !st.pid) return;
-  const P = this.shell.panelById.get(st.pid);
-  if (st.stage === 'adjust') this.imgCancel(true);
-  if (P) this.imgChoose(P);
-};
-
 // Put the tool away (cancelling a placement in progress).
 W.imgOff = function (quiet = false) {
   if (!this.imgPlace) return false;
-  const pid = this.imgPlace.pid;
   this.imgCancel(true);
-  if (pid) this.imgUnselect(pid);
   this.imgPlace = null;
   if (!quiet) this.app.toast('Place Image put away.', 1800);
   this.app.notify?.();
@@ -388,6 +429,16 @@ W.imgBindInput = function () {
     input.addEventListener('change', () => { const f = input.files && input.files[0]; input.value = ''; if (f) ws.imgFile(f); else ws.imgPickCancelled(); });
     input.addEventListener('cancel', () => ws.imgPickCancelled());
   }
+  // (the same tap's touchend or click: a gesture where its pointer lift was not)
+  const opener = () => {
+    const st = ws.imgPlace;
+    if (!st || st.stage !== 'pick' || !st.pend) return;
+    if (performance.now() - st.pend.at > 1200) { st.pend = null; return; }
+    if (!gestureNow()) return;
+    ws.imgOpenPicker();
+  };
+  addEventListener('touchend', opener, { capture: true, passive: true });
+  addEventListener('click', opener, true);
   // (Enter places it, with a keyboard)
   addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !ws.imgAdjusting() || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -395,6 +446,12 @@ W.imgBindInput = function () {
     e.preventDefault();
     ws.imgConfirm();
   });
+  // (no round pointer cursor over the model while placing)
+  const app = this.app;
+  if (app.updateHoverCursor && app.hoverCursor) {
+    const hc0 = app.updateHoverCursor.bind(app);
+    app.updateHoverCursor = (ptr) => { if (ws.imgPlace) { app.hoverCursor.visible = false; app.activeTools?.hover?.(ptr, null); return; } return hc0(ptr); };
+  }
   const pts = new Map();
   let g = null;
   const base = () => {
@@ -459,7 +516,7 @@ W.imgBindInput = function () {
     const wasTap = g && g.tap && pts.size === 1 && performance.now() - g.start < 600 && !cancel;
     pts.delete(e.pointerId);
     try { el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-    if (wasTap) { g = null; ws.imgConfirm(); return; }
+    if (wasTap) { g = null; ws.app.toast(ws.imgHint(), 3500); return; }
     if (pts.size) { const keep = g; base(); if (g && keep) g.tap = false; } else g = null;
   };
   root.addEventListener('pointerup', (e) => up(e), true);
@@ -498,8 +555,10 @@ W.selectObject = function (P) {
   return selectObject0.call(this, P);
 };
 
-// Choosing a face (the tool on, no image yet): a tap on a face; a tap on
-// empty space puts the tool away. While placing, a tap off the face says how.
+// Choosing a face (the tool on, no image yet): a tap on a face opens the
+// picker; a tap on empty space puts the tool away. While adjusting, a tap
+// off the object (empty space, or another object) places the image; a tap on
+// the object itself says how.
 const tap0 = W.tap;
 W.tap = function (ptr) {
   const st = this.imgPlace;
@@ -510,7 +569,27 @@ W.tap = function (ptr) {
     else this.imgOff();
     return;
   }
-  if (st.stage === 'adjust') this.app.toast(`${this.imgHint()}; Cancel leaves the face as it was.`, 3500);
+  if (st.stage === 'adjust') {
+    const P = this.shell.panelById.get(st.pid);
+    const same = hit && hit.panel && P && (hit.panel === P || this.componentOf(P).includes(hit.panel));
+    if (same) this.app.toast(`${this.imgHint()}. Undo leaves the face as it was.`, 3500);
+    else this.imgConfirm();
+  }
+};
+
+// The top bar's actions put Place Image away as they do any tool (a
+// placement not yet made is let go: the face as it was).
+const toolOn0 = W.toolOn;
+W.toolOn = function () { return !!this.imgPlace || toolOn0.call(this); };
+const toolsOff0 = W.toolsOff;
+W.toolsOff = function () { if (this.imgPlace) this.imgOff(true); return toolsOff0.call(this); };
+
+// No hover highlight on the model meanwhile (the image and its dashed
+// outline are what show).
+const hover0 = T.hover;
+T.hover = function (ptr, hit) {
+  if (this.ws.imgPlace) return hover0.call(this, ptr, null);
+  return hover0.call(this, ptr, hit);
 };
 
 // No other tool works on the model meanwhile: a drag moves the view.

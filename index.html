@@ -1026,12 +1026,6 @@
   .ws-placebar .pb-done { margin-left: auto; }
   /* Activity (Info → Make another net for this cube): one step at a time */
   .act-bar .act-msg { font-weight: 600; }
-  /* Place Image: what to do, then Choose image, Cancel and Place */
-  .img-bar .pb-row > button { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; font-size: 13.5px; font-weight: 700; }
-  .img-bar .pb-row > button svg.i { width: 18px; height: 18px; }
-  .img-bar .pb-row > button[hidden] { display: none; }
-  .img-bar .pb-gap { flex: 1; }
-  @media (max-width: 360px) { .img-bar #imgChange span { display: none; } }
   .act-bar .act-sub { font-size: 12.5px; line-height: 1.35; color: var(--washi); opacity: 0.92; padding: 0 4px; max-height: 6.8em; overflow: auto; }
   .act-bar .act-sub[hidden], .act-bar .act-answer[hidden] { display: none; }
   .act-bar .act-sub[data-tone="ok"] { color: #8ff0b8; opacity: 1; }
@@ -1488,7 +1482,7 @@
     <button type="button" id="wsPicker3dMore" class="glass ws-more" title="Choose another 3D object" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-grid"/></svg><span class="sr">Choose another 3D object</span></button>
   </div>
   <div class="glass ws-col ws-inkcol" role="group" aria-label="Draw">
-    <button type="button" id="wsImage" class="ws-inkbtn" aria-pressed="false" title="Place Image: tap a face, then choose a photo (tap again to finish)"><svg class="i"><use href="#i-image"/></svg><span class="sr">Place Image</span></button>
+    <button type="button" id="wsImage" class="ws-inkbtn" aria-pressed="false" title="Place Image: tap a face, then choose a photo"><svg class="i"><use href="#i-image"/></svg><span class="sr">Place Image</span></button>
     <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
     <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
   </div>
@@ -1529,15 +1523,6 @@
 <div class="glass ws-pop pop" id="wsInfo" hidden></div>
 <div class="glass ws-pop pop" id="wsErrors" hidden></div>
 
-<div class="glass ws-placebar img-bar" id="imgBar" hidden role="group" aria-label="Place Image">
-  <div class="pb-msg" id="imgMsg" role="status" aria-live="polite"></div>
-  <div class="pb-row">
-    <button type="button" id="imgChange"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg><span>Choose image</span></button>
-    <span class="pb-gap"></span>
-    <button type="button" id="imgCancel">Cancel</button>
-    <button type="button" id="imgOk" class="pb-ok"><svg class="i" aria-hidden="true"><use href="#i-tick"/></svg><span>Place</span></button>
-  </div>
-</div>
 <input type="file" id="wsImageFile" accept="image/*" hidden tabindex="-1" aria-hidden="true">
 <div class="glass ws-placebar act-bar" id="actBar" hidden role="group" aria-label="Activity: Make another net for this cube">
   <div class="pb-msg act-msg" id="actMsg" role="status" aria-live="polite"></div>
