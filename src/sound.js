@@ -87,7 +87,7 @@ export class Sound {
     if (mode === 'silent') { this.sleepSoon(); return Promise.resolve(); }
     const ctx = this.context();
     if (!ctx) return Promise.resolve();
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (ctx.state !== 'running' || this.asleep) { this.asleep = false; ctx.resume().catch(() => {}); }
     return this.buffer(mode).then((buf) => {
       if (token !== this.token || this.mode !== mode) return;   // (another choice came first)
       this.play(buf, mode);
@@ -240,9 +240,12 @@ export class Sound {
 
   // Wake the audio device (from a tap, as browsers require); null where
   // there is none.
+  // (a sleep asked for and not yet done still reads 'running': it is
+  // called off, and the device asked to run after it)
   wake() {
+    clearTimeout(this.sleepT);
     const ctx = this.context();
-    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (ctx && (ctx.state !== 'running' || this.asleep)) { this.asleep = false; ctx.resume().catch(() => {}); }
     return ctx;
   }
 
@@ -429,15 +432,16 @@ export class Sound {
 
   // After Silent the audio device sleeps (no work, no battery).
   sleepSoon() {
+    clearTimeout(this.sleepT);
     this.sleepT = setTimeout(() => {
-      if (this.mode === 'silent' && !this.aud && this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+      if (this.mode === 'silent' && !this.aud && !this.duckers.size && this.ctx && this.ctx.state === 'running') { this.asleep = true; this.ctx.suspend().catch(() => {}); }
     }, 250);
   }
 
   onVisibility() {
     if (!this.ctx) return;
-    if (document.hidden) this.ctx.suspend().catch(() => {});
-    else if (this.mode !== 'silent') this.ctx.resume().catch(() => {});
+    if (document.hidden) { this.asleep = true; this.ctx.suspend().catch(() => {}); }
+    else if (this.mode !== 'silent' || this.aud) { this.asleep = false; this.ctx.resume().catch(() => {}); }
   }
 
   buffer(mode) {

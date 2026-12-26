@@ -1818,7 +1818,10 @@ export class SolidsUI {
     const sec = t ? t.seconds : this.rpSecondsFor(this.tlPace);
     if (!sec) return;
     let from = t ? ($('#rpVideo').currentTime || 0) : (this.stillU || 0);
-    if (from > sec - 1.5) from = 0;
+    // (from the start where little is left to hear: near the end, or past
+    // the end of a sound file that does not repeat)
+    const f = snd.file;
+    if (from > sec - 4 || (this.rpSound === 'file' && f && !(this.rpRepeat && f.seconds < sec) && from > f.seconds - 2)) from = 0;
     const n = (this.rpHearN = (this.rpHearN || 0) + 1);
     const want = this.rpSound, wantKey = this.rpSoundKey();
     const buf = await snd.track(want, sec).catch((e) => { console.warn('replay sound', e); return null; });
