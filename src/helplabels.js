@@ -246,6 +246,7 @@ export class HelpLabels {
       delete: [[on ? 'Delete whole object' : 'Delete a face']],
       move: [on ? ['Tap to slide', '↕ Drag to lift'] : ['Tap to rotate']],
       layouts: [['Try another net']],
+      merge: [[on ? 'Merge off' : 'Merge panels']],
     }[k];
     if (R) lines($('#wsMode'), R[0], R[1]);
     const brush = ws.state?.draw?.tool !== 'fill';

@@ -69,6 +69,7 @@ import './solids/uvtex.js'; // Apply Artwork: a texture painted on that export, 
 import './solids/pvhold.js'; // Preview holds steady: its kind, your camera; no-tool taps inspect in both views
 import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no longer swings the panel
 import './solids/placeimg.js'; // Place Image: a photo on one face, moved, scaled and turned, one Undo step
+import './solids/merge.js'; // Merge (Cut & Join): adjoining panels as one pattern piece, kept whole by every net search
 import './notips.js'; // no hover tooltips: controls keep their names; ? shows the short labels
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';

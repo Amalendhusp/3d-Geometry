@@ -326,7 +326,7 @@ W.netPlan = function (opts = {}) {
     const [a, b] = seg(p, i), [c, d] = seg(u.panel, u.i);
     if (!((dist(a, d) < tol2 && dist(b, c) < tol2) || (dist(a, c) < tol2 && dist(b, d) < tol2))) return;
     isFold.add(ukey(p, i)); isFold.add(ukey(u.panel, u.i));
-    folds.push({ a: { p, i }, b: { p: u.panel, i: u.i }, kind: kindOf(p, i, u.panel, e) });
+    folds.push({ a: { p, i }, b: { p: u.panel, i: u.i }, kind: kindOf(p, i, u.panel, e), ...(e.pm ? { pm: true } : {}) });
   });
   // Every other side of a face is cut. Those glued to another make a join.
   const cuts = [];
@@ -369,7 +369,7 @@ W.netPlan = function (opts = {}) {
   for (const g of groups.values()) {
     // (two sides that lie together in the same piece: the paper is whole
     // there, so it is a fold, not a cut to glue back)
-    if (g.length === 2 && together(g[0], g[1])) { folds.push({ a: g[0], b: g[1], kind: kindOf(g[0].p, g[0].i, g[1].p, g[0].p.edges[g[0].i]), mended: true }); continue; }
+    if (g.length === 2 && together(g[0], g[1])) { folds.push({ a: g[0], b: g[1], kind: kindOf(g[0].p, g[0].i, g[1].p, g[0].p.edges[g[0].i]), mended: true, ...(g[0].p.edges[g[0].i].pm ? { pm: true } : {}) }); continue; }
     if (g.length >= 2) joins.push({ no: joins.length + 1, sides: g });
     else free.push(g[0]);
   }
@@ -520,6 +520,7 @@ function foldBetween(plan, pc, a, b) {
   // (the side sizes, as if each fold on the path were cut alone)
   let best = null;
   for (const f of path) {
+    if (f.pm && path.some((x) => !x.pm)) continue;   // (a merged piece stays whole)
     const side = new Set([f.a.p]);
     const st = [f.a.p];
     while (st.length) { const p = st.pop(); for (const { q, fold } of g.get(p)) if (fold !== f && !side.has(q)) { side.add(q); st.push(q); } }
@@ -527,7 +528,7 @@ function foldBetween(plan, pc, a, b) {
     const bal = Math.abs(pc.faces.length - 2 * side.size);
     if (!best || bal < best.bal) best = { f, bal };
   }
-  return best ? best.f : path[0];
+  return best ? best.f : (path.find((x) => !x.pm) || path[0]);
 }
 
 // No piece may overlap itself: split along fold lines until none does.
@@ -824,6 +825,7 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
       while (st.length) { const p = st.pop(); for (const { q, fold } of tree.get(p)) if (fold !== f && !side.has(q)) { side.add(q); st.push(q); } }
       if (side.has(f.b.p)) continue;
       const cuts = mine.filter((h) => side.has(h.a.p) !== side.has(h.b.p));
+      if (cuts.some((h) => h.pm)) continue;   // (merged panels stay one piece: never split to fit a page)
       const A = [...side], B = big.faces.filter((p) => !side.has(p));
       for (const part of [A, B]) {
         const P = [];
@@ -865,7 +867,8 @@ export function netLayoutA4(plan0, shortest = DEFAULT_SHORTEST) {
   }
   if (!pages) {
     const it = items.find((x) => !fitsSheet(x.P)) || items[0];
-    return { scale, shortest, tooBig: { piece: it.pc, w: it.os[0].w, h: it.os[0].h }, pages: [], orient: [] };
+    const pm = plan.folds.some((f) => f.pm && it.pc.faces.includes(f.a.p));
+    return { scale, shortest, tooBig: { piece: it.pc, w: it.os[0].w, h: it.os[0].h, ...(pm ? { merged: it.pc.faces.map((p) => p.no) } : {}) }, pages: [], orient: [] };
   }
   // Which sheet each face is on, and the split joins numbered S1, S2, …
   const pageOf = new Map();
@@ -925,7 +928,15 @@ function drawList(L, place, { ids = false, numbers = true, fs = 3.2, page = null
   const poly = (p) => { const pc = pieceOf.get(p); return pc.pts.get(p).map(tf(pc)); };
   const side = (s) => { const P = poly(s.p); return [P[s.i], P[(s.i + 1) % P.length]]; };
   for (const pc of shown) for (const p of pc.faces) out.faces.push({ p, P: poly(p) });
-  for (const f of plan.folds) if (pieceOf.has(f.a.p)) { const sg = side(f.a); out[f.kind].push(sg); out.folds.push({ kind: f.kind, seg: sg, a: f.a.p.no, b: f.b.p.no }); }
+  for (const f of plan.folds) if (pieceOf.has(f.a.p)) {
+    const sg = side(f.a);
+    if (f.pm) {
+      const [a, b] = sg, len = dist(a, b), t = Math.min(3, len * 0.12) / (len || 1);
+      const d = [(b[0] - a[0]) * t, (b[1] - a[1]) * t];
+      out[f.kind].push([a, [a[0] + d[0], a[1] + d[1]]], [[b[0] - d[0], b[1] - d[1]], b]);
+    } else out[f.kind].push(sg);
+    out.folds.push({ kind: f.kind, seg: sg, a: f.a.p.no, b: f.b.p.no, ...(f.pm ? { pm: true } : {}) });
+  }
   for (const s of plan.free) if (pieceOf.has(s.p)) out.cut.push(side(s));
   // the numbers sit inside the face, along the edge, upright as far as possible
   const label = (s, text, kind = 'join') => {

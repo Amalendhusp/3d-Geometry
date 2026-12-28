@@ -3381,7 +3381,7 @@ T.beginCutJoinShape = function (ptr, hit) {
     });
     let e = null, bd = homeward ? -Infinity : -0.34;
     P.edges.forEach((x, i) => {
-      if (!x.shared || x.type !== 'hinge') return;
+      if (!x.shared || x.type !== 'hinge' || x.pm) return;
       const out = sideOf(x, i);
       if (!out) return;
       const dot = out.dot(dd);

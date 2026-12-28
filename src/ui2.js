@@ -489,6 +489,7 @@ export class WorkspaceUI {
       ws.joySet(0, e.key === 'ArrowUp' ? 0.5 : -0.5);
     });
     box.addEventListener('keyup', (e) => { if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && ws.joy) ws.joyEnd?.(); });
+    $('#wsMergeGuides')?.addEventListener('click', () => ws.setMergeGuides?.(!ws.mergeGuides));
   }
 
   renderMode() {
@@ -496,10 +497,12 @@ export class WorkspaceUI {
     const box = $('#wsMode');
     const k = ws.roundKind?.() || null;
     box.hidden = !k;
+    // (Merge's Guides: merged edges shown, and a tap on one releases it)
+    { const g = $('#wsMergeGuides'); if (g) { const show = k === 'merge' && !!ws.mergeOn; if (g.hidden === show) g.hidden = !show; const p = String(!!ws.mergeGuides); if (g.getAttribute('aria-pressed') !== p) g.setAttribute('aria-pressed', p); } }
     if (!k) { if (box.classList.contains('lifting') && ws.joy) ws.joyCancel?.(); return; }
     const on = !!ws.roundOn?.();
     // (Move: a turning arrow with ↕ while a drag on it lifts; four arrows to slide)
-    const ICON = { edit: 't-leaf', fold: on ? 't-foldup' : 't-unfold', delete: 't-delface', move: on ? 't-rotlift' : 't-slidemode', recess: 't-guides', layouts: 'a-alt' };
+    const ICON = { edit: 't-leaf', fold: on ? 't-foldup' : 't-unfold', delete: 't-delface', move: on ? 't-rotlift' : 't-slidemode', recess: 't-guides', layouts: 'a-alt', merge: 't-merge' };
     const NAME = {
       edit: on ? 'Edit with folds (on). Tap for Earlier Edit' : 'Earlier Edit (off). Tap for Edit with folds',
       fold: on ? 'Fold: a tap folds a panel up toward 3D. Tap for Unfold' : 'Unfold: a tap opens a panel toward flat. Tap for Fold',
@@ -507,6 +510,7 @@ export class WorkspaceUI {
       move: on ? 'Turn and lift (on, as Move starts): drag the object to turn it; drag this up or down to raise or lower it. Tap to slide it along the table instead' : 'Slide (off): drag the object to slide it along the table. Tap to turn and lift it again',
       recess: on ? 'Guides on: dashed lines show the edges a drag slides along; a cut snaps to marks at their midpoints and ends. Tap to turn the guides off' : 'Guides off. Tap to show the edges a drag slides along (dashed), with marks a cut snaps to',
       layouts: 'Next layout of the selected net',
+      merge: on ? 'Merge on: tap the edge between two panels to make them one pattern piece. Tap to turn Merge off' : 'Merge off. Tap to merge panels into one pattern piece by tapping the edges between them',
     };
     const use = box.querySelector('use');
     if (use.getAttribute('href') !== `#${ICON[k]}`) use.setAttribute('href', `#${ICON[k]}`);
@@ -1030,7 +1034,7 @@ export class WorkspaceUI {
     this.renderMode();
     this.renderPlaceOpts();
     // (the joystick is Cut & Join's; Move lifts with its swirl)
-    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !(ok && ws.palmApplies?.()); if (!ok && ws.joy) ws.joyCancel?.(); }
+    { const jb = $('#wsJoy'); const ok = !!ws.joyApplies?.(); jb.hidden = !(ok && ws.palmApplies?.()) || !!ws.mergeHidesJoy?.(); if (!ok && ws.joy) ws.joyCancel?.(); }
     $('#wsUndo').disabled = !ws.history.length;
     $('#wsRedo').disabled = !ws.canRedo();
     // Tools: Edit · Recess · Fold · Delete, then Move · Cut & Join · Mirror

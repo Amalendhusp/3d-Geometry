@@ -1579,7 +1579,7 @@ export class SolidsUI {
         box.classList.remove('land');
         box.replaceChildren();
         const p = document.createElement('p');
-        p.textContent = `No pages at ${pp.edge} mm: ${L.tooBig.panel ? `face P${L.tooBig.panel.no}` : 'a piece'} does not fit an A4 page.`;
+        p.textContent = `No pages at ${pp.edge} mm: ${L.tooBig.panel ? `face P${L.tooBig.panel.no}` : L.tooBig.merged ? `the merged piece (${L.tooBig.merged.map((n) => `P${n}`).join(', ')}), which is never split,` : 'a piece'} does not fit an A4 page.`;
         box.appendChild(p);
         box.setAttribute('aria-label', p.textContent);
       } else {
