@@ -71,6 +71,7 @@ import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no
 import './solids/placeimg.js'; // Place Image: a photo on one face, moved, scaled and turned, one Undo step
 import './solids/merge.js'; // Merge (Cut & Join): adjoining panels as one pattern piece, kept whole by every net search
 import './solids/texture.js'; // Texture: Place Image with swatches and a photo on a face, a merged piece or an object
+import './solids/keepview.js'; // the camera eases out after 2D, another layout or 3D when the form would be partly off screen
 import './notips.js'; // no hover tooltips: controls keep their names; ? shows the short labels
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
