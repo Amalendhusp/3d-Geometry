@@ -297,7 +297,10 @@ W.previewBuild = function (items) {
       const base = red ? rn : n;
       for (const v of w) P.push(v.x, v.y, v.z);
       for (let i = 1; i < w.length - 1; i++) I.push(base, base + i, base + i + 1);
-      for (let i = 0; i < w.length; i++) { const a = w[i], b = w[(i + 1) % w.length]; line.push(a.x, a.y, a.z, b.x, b.y, b.z); }
+      for (let i = 0; i < w.length; i++) {
+        if (this.previewEdgeHidden?.(it.ids && it.ids[j], i)) continue;   // (an edge inside a merged piece: merge.js)
+        const a = w[i], b = w[(i + 1) % w.length]; line.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
       if (red) rn += w.length; else n += w.length;
     });
   }

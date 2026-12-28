@@ -638,6 +638,14 @@ W.buildRibbon = function (p, m, okEdges) {
 
 // A painted face's highlight frame (paintedges.js) leaves out its merged
 // edges too, so a selected piece is framed round its outside only.
+// The Preview ghost hides the lines inside merged pieces too (Guides shows them).
+W.previewEdgeHidden = function (id, i) {
+  if (!id || (this.mergeGuides && this.mergeOn)) return false;
+  const P = this.shell && this.shell.panelById.get(id);
+  const e = P && P.edges[i];
+  return !!(e && e.pm);
+};
+
 const tint0 = W.paintTintSync;
 if (tint0) {
   W.paintTintSync = function () {
