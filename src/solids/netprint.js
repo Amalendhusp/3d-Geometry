@@ -1131,7 +1131,7 @@ export function netSVGDoc(plan, opts = {}) {
   out.push('<?xml version="1.0" encoding="UTF-8"?>');
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(Wd)}mm" height="${f2(Ht)}mm" viewBox="0 0 ${f2(Wd)} ${f2(Ht)}">`);
   out.push(`<title>${esc(opts.title || 'Net')}</title>`);
-  out.push(`<desc>1:1 in millimetres: one unit is one millimetre of the model (the pattern is ${f2(pw)} × ${f2(ph)} mm). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork,${D.tab.length ? ' Glue tabs,' : ''} Folds (one path per fold), Cut (the outline), Labels (join numbers)${withLegend ? ", and Legend (below the pattern, apart from it)" : withCredit ? ", and Credit (below the pattern)" : ""}.</desc>`);
+  out.push(`<desc>1:1 in millimetres: one unit is one millimetre of the model (the pattern is ${f2(pw)} × ${f2(ph)} mm). Seen from the printed side (the outside of the form). Shortest edge ${f2(plan.shortest)} mm. ${plan.panels} faces in ${L.plan.pieces.length} piece${L.plan.pieces.length === 1 ? '' : 's'}; ${L.plan.joins.length} joins (equal numbers join). Layers: Panels (one closed path per panel, P1, P2, ...), Artwork,${D.tab.length ? ' Glue tabs,' : ''} Folds (one path per fold${D.folds.some((f) => f.pm) ? '; inside a merged piece only its ends' : ''}),${D.folds.some((f) => f.pm) ? ' Merged folds (hidden: the whole folds inside merged pieces),' : ''} Cut (the outline), Labels (join numbers)${withLegend ? ", and Legend (below the pattern, apart from it)" : withCredit ? ", and Credit (below the pattern)" : ""}.</desc>`);
   out.push(`<style>${SVG_STYLE}</style>`);
   const bodyAt = out.length;
   const poly = (P) => `M${P.map((q) => `${X(q)} ${Y(q)}`).join('L')}Z`;
@@ -1149,11 +1149,20 @@ export function netSVGDoc(plan, opts = {}) {
   }
   if (D.tab.length) layer('tabs', 'Glue tabs', D.tabsOf.map((t, i) => `<path id="${pre}tab-${t.no}${D.tabsOf.findIndex((u) => u.no === t.no) === i ? '' : `-${i}`}" class="tab" d="${poly(t.poly)}"/>`).join(''));
   const seg = ([a, c]) => `M${X(a)} ${Y(a)}L${X(c)} ${Y(c)}`;
-  const folds = [];
+  const folds = [], merged = [];
   const ord = { flat: 0, fold: 1, valley: 2, mountain: 3 };
-  D.folds.slice().sort((x, y) => ord[x.kind] - ord[y.kind]).forEach((f) => folds.push(`<path id="${pre}fold-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`));
+  D.folds.slice().sort((x, y) => ord[x.kind] - ord[y.kind]).forEach((f) => {
+    if (!f.pm) { folds.push(`<path id="${pre}fold-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`); return; }
+    // a fold inside a merged piece: short marks at its ends over the artwork,
+    // the whole line in a hidden layer (show it to score the fold)
+    const [a, b] = f.seg, len = dist(a, b), t = Math.min(3, len * 0.12) / (len || 1);
+    const d = [(b[0] - a[0]) * t, (b[1] - a[1]) * t];
+    folds.push(`<path id="${pre}fold-P${f.a}-P${f.b}-ends" class="${f.kind}" d="${seg([a, [a[0] + d[0], a[1] + d[1]]])}${seg([[b[0] - d[0], b[1] - d[1]], b])}"/>`);
+    merged.push(`<path id="${pre}merged-P${f.a}-P${f.b}" class="${f.kind}" d="${seg(f.seg)}"/>`);
+  });
   D.tabFold.forEach((sg, i) => folds.push(`<path id="${pre}tabfold-${i + 1}" class="tabfold" d="${seg(sg)}"/>`));
   if (folds.length) layer('folds', 'Folds', folds.join(''));
+  if (merged.length) out.push(`<g id="${pre}merged-folds" inkscape:groupmode="layer" inkscape:label="Merged folds (hidden)" style="display:none">${merged.join('')}</g>`);
   const runs = chains(D.cut);
   if (runs.length) layer('cut', 'Cut', runs.map((r, i) => {
     const closed = r.length > 3 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-3;

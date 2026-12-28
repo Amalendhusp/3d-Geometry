@@ -171,10 +171,11 @@ W.texRepeat = function (mm) {
   const key = st && st.stage === 'adjust' && st.mat.kind === 'swatch' ? st.mat.key : ui.sel && ui.sel.kind === 'swatch' ? ui.sel.key : null;
   if (!key || !swatch(key).repeat) return;
   ui.mm[key] = mm;
-  if (st && st.stage === 'adjust' && st.rep) {
-    st.rep.tile = mm / 1000;
+  if (st && st.rep && (st.stage === 'loading' || st.mat.key === key)) st.rep.tile = mm / 1000;   // (read again when a bake ends)
+  if (st && st.stage === 'adjust' && st.rep && st.rep.px) {
     st.s = st.rep.tile / st.rep.px;
     this.imgApply();
+    this.texBakeSoon();   // (more, or fewer, whole tiles to cover the pattern)
   }
   this.app.notify?.();
 };
@@ -231,12 +232,13 @@ W.texBegin = async function (P, sel) {
   const perPx = (2 * dist * Math.tan(((cam.fov || 50) * Math.PI) / 360)) / Math.max(1, el.clientHeight || 600);
   const dw = Math.min(0.06 * Math.min(fr.w, fr.h), Math.max(0.012 * Math.min(fr.w, fr.h), 3 * perPx));
   if (innerWidth < 700 || innerHeight < 560) ui.open = false;   // (a small screen: the swatches fold away while adjusting)
-  Object.assign(st, { stage: 'adjust', pid: P.id, before, prev: new Map(), hadArt: new Map(), th, mir: front ? 1 : -1, front, dw, scope: ui.scope, mat, target: null });
+  Object.assign(st, { stage: 'loading', pid: P.id, before, prev: new Map(), hadArt: new Map(), th, mir: front ? 1 : -1, front, dw, scope: ui.scope, mat, target: null });
   st.c = [0, 0]; st.s = 1; st.s0 = 1;
   this.texLives = new Map();
   this.texLayout();
   await this.texFit(true);
   if (this.imgPlace !== st) return;
+  st.stage = 'adjust';   // (only now: a repeat's tiles are baked)
   this.imgApply(true);
   this.imgOutline();
   const n = st.faces.length;
@@ -296,22 +298,38 @@ W.texFit = async function (first = false) {
 
 // A repeating material as one image of whole tiles, wide enough to cover the
 // pattern round its middle at any turn.
-W.texBake = async function () {
+W.texBake = function () {
   const st = this.imgPlace;
-  if (!st || !st.rep) return;
-  const tile = Math.max(1e-4, st.rep.tile);
-  const n = Math.max(3, Math.min(63, 2 * Math.ceil((st.R + 1.5 * tile) / tile) + 1));
-  const px = Math.max(16, Math.min(256, Math.floor(TEX_SIDE / n)));
-  const job = (st.bakeJob = {});
-  const cv = tiled(st.mat.key, n, n, px);
-  const blob = await toBlob(cv, 'image/jpeg', 0.9);
-  const r = await texPut(new Uint8Array(await blob.arrayBuffer()), 'image/jpeg', `${swatch(st.mat.key).name} ×${n}`);
-  cv.width = 0; cv.height = 0;
-  if (st.bakeJob !== job || this.imgPlace !== st) return;
-  st.tex = { id: r.id, w: n * px, h: n * px, stored: r.stored, name: swatch(st.mat.key).name };
-  st.rep.n = n; st.rep.px = px;
-  st.s = st.rep.tile / px;
-  st.s0 = st.s;
+  if (!st || !st.rep) return Promise.resolve();
+  if (st.baking) { st.bakeAgain = true; return st.baking; }
+  const tiles = (tile) => Math.max(3, Math.min(63, 2 * Math.ceil((st.R + 1.5 * tile) / tile) + 1));
+  // the repeat size wanted now: from the scale while adjusting (a pinch or
+  // the slider may change it during a bake), else as chosen
+  const want = () => Math.max(1e-4, st.rep.px ? st.s * st.rep.px : st.rep.tile);
+  const run = async () => {
+    do {
+      st.bakeAgain = false;
+      const rep = st.rep, key = st.mat.key;
+      const n = tiles(want());
+      const px = Math.max(16, Math.min(256, Math.floor(TEX_SIDE / n)));
+      const cv = tiled(key, n, n, px);
+      const blob = await toBlob(cv, 'image/jpeg', 0.9);
+      cv.width = 0; cv.height = 0;
+      const r = await texPut(new Uint8Array(await blob.arrayBuffer()), 'image/jpeg', `${swatch(key).name} ×${n}`);
+      if (this.imgPlace !== st || !st.rep) return;
+      if (st.rep !== rep || st.mat.key !== key) { st.bakeAgain = true; continue; }   // (another material meanwhile)
+      const tile = want();
+      st.tex = { id: r.id, w: n * px, h: n * px, stored: r.stored, name: swatch(st.mat.key).name };
+      Object.assign(st.rep, { tile, n, px });
+      st.s = tile / px;
+      st.s0 = st.s;
+      if (st.stage === 'adjust') this.imgApply();
+      const need = tiles(tile);
+      if (need > n || need < n - 8) st.bakeAgain = true;   // (the size changed while baking)
+    } while (st.bakeAgain && this.imgPlace === st);
+  };
+  st.baking = run().finally(() => { st.baking = null; });
+  return st.baking;
 };
 
 // Rebake soon when the tiles no longer cover the pattern (after a pinch or a
@@ -323,11 +341,9 @@ W.texBakeSoon = function () {
   const need = 2 * Math.ceil((st.R + 1.5 * tile) / tile) + 1;
   if (need <= st.rep.n && need >= st.rep.n - 8) return;
   clearTimeout(st.bakeT);
-  st.bakeT = setTimeout(async () => {
+  st.bakeT = setTimeout(() => {
     if (this.imgPlace !== st || st.stage !== 'adjust') return;
-    st.rep.tile = st.s * st.rep.px;
-    await this.texBake();
-    if (this.imgPlace === st && st.stage === 'adjust') this.imgApply();
+    this.texBake();
   }, 220);
 };
 
