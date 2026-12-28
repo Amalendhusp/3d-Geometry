@@ -70,6 +70,7 @@ import './solids/pvhold.js'; // Preview holds steady: its kind, your camera; no-
 import './solids/foldtaps.js'; // a tap is a tap on screen: a finger's wobble no longer swings the panel
 import './solids/placeimg.js'; // Place Image: a photo on one face, moved, scaled and turned, one Undo step
 import './solids/merge.js'; // Merge (Cut & Join): adjoining panels as one pattern piece, kept whole by every net search
+import './solids/texture.js'; // Texture: Place Image with swatches and a photo on a face, a merged piece or an object
 import './notips.js'; // no hover tooltips: controls keep their names; ? shows the short labels
 import { SolidsUI } from './solids/ui.js';
 import { WorkspaceUI, needsAttention } from './ui2.js';
@@ -1613,7 +1614,9 @@ function startApp() {
   try {
     const q = new URLSearchParams(location.search);
     const ws = window.app.solids;
-    if (q.get('preset') && ws && ws.comp.isEmpty() && ws.loadPreset) ws.loadPreset(q.get('preset'), { startup: true });
+    // (a preview build may name its own start scene: <meta name="pfs-start">)
+    const start = q.get('preset') || document.querySelector('meta[name="pfs-start"]')?.content || '';
+    if (start && ws && ws.comp.isEmpty() && ws.loadPreset) ws.loadPreset(start, { startup: true });
   } catch (err) { console.error(err); }
   // Revealed once the first frames of the scene are drawn.
   let n = 0;

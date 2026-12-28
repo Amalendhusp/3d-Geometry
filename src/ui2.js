@@ -695,6 +695,7 @@ export class WorkspaceUI {
     const b = $('#wsImage');
     if (!b) return;
     if (b.getAttribute('aria-pressed') !== String(!!st)) b.setAttribute('aria-pressed', String(!!st));
+    this.app.solids.texRender?.();
   }
 
   renderInk() {

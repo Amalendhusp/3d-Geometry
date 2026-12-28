@@ -27,7 +27,7 @@ const FIXED = [
   ['#wsPickerMore', 'More 2D shapes', 'More'],
   ['#wsPicker3d', 'Add 3D solid', 'Add 3D'],
   ['#wsPicker3dMore', 'More 3D solids', 'More'],
-  ['#wsImage', 'Place image on a face', 'Image'],
+  ['#wsImage', 'Texture: material or photo', 'Texture'],
   ['#wsBrush', 'Draw on surface', 'Draw'],
   ['#wsFill', 'Fill with colour', 'Fill'],
   ['#wsUndo', 'Undo', 'Undo'],

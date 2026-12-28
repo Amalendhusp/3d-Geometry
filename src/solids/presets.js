@@ -27,6 +27,14 @@ export const PRESETS = [
     say: 'One cube: turn the pentagon on, tap a face, then tap it again to leave an opening. Delete is on; with the pentagon at the left on, the face you tap turns green and the second tap takes it and its net panel away. The other faces stay in place. Undo brings it back.',
   },
   {
+    key: 'merge', name: 'Merge and Texture (one cube)',
+    tip: 'Merge side faces into one piece, then lay a print across them',
+    build(ws) { cubeAt(ws, 0); },
+    tool: 'cut',
+    dir: [0.62, 0.5, 0.95],
+    say: 'One cube for Merge and Texture. Cut & Join is on: tap the round Merge switch at the left, then tap the edge between two side faces, and the next edge along, to make one piece. Then choose Texture (above Brush), Piece and the flower, tap the piece, drag, pinch or twist it, and tap empty space to place it. 2D lays the piece out flat; the round control then tries other layouts; 3D folds it back.',
+  },
+  {
     key: 'hinge', name: 'Hinge choice (cube net)',
     tip: 'Tap near the lit hinge you want',
     build(ws) {
@@ -61,6 +69,12 @@ W.loadPreset = function (key, { startup = false } = {}) {
     if (box && this.app.fitBox && !this.app.renderer?.xr?.isPresenting) this.app.fitBox(box, { dur, rails: true });
     else this.fitScene?.({ dur });
   };
+  // (a preset may look from its own side: the camera turned there first)
+  if (p.dir && this.app.camera && this.app.controls) {
+    const t = this.app.controls.target, cam = this.app.camera;
+    cam.position.copy(t).add(new THREE.Vector3(...p.dir).normalize().multiplyScalar(Math.max(0.2, cam.position.distanceTo(t))));
+    cam.lookAt(t);
+  }
   frame(startup ? 0 : 0.45);
   if (startup && typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(() => requestAnimationFrame(() => { this.app.layoutTable?.(); frame(0); }));
   if (p.tool && this.state.mtool !== p.tool) this.setModeTool(p.tool);

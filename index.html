@@ -996,6 +996,26 @@
   .ws-inkpop .ink-sl { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 6px; font-size: 11.5px; color: var(--washi); opacity: 0.92; }
   .ws-inkpop .ink-sl input { width: 100%; min-width: 0; margin: 0; height: 26px; accent-color: var(--saffron); }
   .ws-inkpop .ink-sl.hue input { accent-color: hsl(var(--hue, 210), 78%, 55%); }
+  /* Texture: scope, swatches, your photo, repeat size, what to do next */
+  .ws-texpop { position: fixed; z-index: 31; padding: 8px; width: 196px; background: var(--glass-strong); display: grid; gap: 7px; color: var(--washi); font-size: 12px; }
+  .ws-texpop[hidden] { display: none; }
+  .ws-texpop .tx-scope { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); }
+  .ws-texpop .tx-scope button { min-height: 28px; padding: 0 2px; border-radius: 8px; font-size: 12px; font-weight: 700; background: transparent; border: 0; color: var(--washi); }
+  .ws-texpop .tx-scope button[aria-checked="true"] { background: var(--saffron); color: var(--ink); }
+  .ws-texpop .tx-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .ws-texpop .tx-sw { width: 100%; height: auto; aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 9px; background-size: cover; background-position: center; border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); display: grid; place-items: center; color: var(--washi); }
+  .ws-texpop .tx-photo { background: rgba(255, 255, 255, 0.08); }
+  .ws-texpop .tx-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--saffron); }
+  .ws-texpop .tx-name { font-weight: 700; font-size: 12.5px; }
+  .ws-texpop .tx-chip { min-height: 28px; padding: 0 8px; border-radius: 8px; text-align: left; font-weight: 700; font-size: 12.5px; }
+  .ws-texpop .tx-chip[hidden] { display: none; }
+  .ws-texpop.folded .tx-grid, .ws-texpop.folded .tx-name { display: none; }
+  .ws-texpop:not(.folded) .tx-chip:not([hidden]) ~ .tx-name { display: none; }
+  .ws-texpop .tx-rep { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; }
+  .ws-texpop .tx-rep[hidden] { display: none; }
+  .ws-texpop .tx-rep input { width: 100%; min-width: 0; margin: 0; height: 24px; accent-color: var(--saffron); }
+  .ws-texpop .tx-rep output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .ws-texpop .tx-say { font-size: 11.5px; line-height: 1.3; opacity: 0.85; }
   .pv-alt { position: fixed; z-index: 9; display: flex; align-items: center; gap: 2px; padding: 3px; font-size: 12.5px; }
   .pv-alt[hidden] { display: none; }
   .pv-alt.docked { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); max-width: min(560px, calc(100vw - 24px)); }
@@ -1515,7 +1535,7 @@
     <button type="button" id="wsPicker3dMore" class="glass ws-more" title="Choose another 3D object" aria-haspopup="true" aria-expanded="false" aria-controls="wsPickerPanel"><svg class="i"><use href="#i-grid"/></svg><span class="sr">Choose another 3D object</span></button>
   </div>
   <div class="glass ws-col ws-inkcol" role="group" aria-label="Draw">
-    <button type="button" id="wsImage" class="ws-inkbtn" aria-pressed="false" title="Place Image: tap a face, then choose a photo"><svg class="i"><use href="#i-image"/></svg><span class="sr">Place Image</span></button>
+    <button type="button" id="wsImage" class="ws-inkbtn" aria-pressed="false" title="Texture: choose a material or your photo, then tap a face, piece or object"><svg class="i"><use href="#i-image"/></svg><span class="sr">Texture</span></button>
     <button type="button" id="wsBrush" class="ws-inkbtn" aria-pressed="false" title="Brush: drag on a face to draw (tap again to finish)"><svg class="i"><use href="#i-brush"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Brush</span></button>
     <button type="button" id="wsFill" class="ws-inkbtn" aria-pressed="false" title="Fill: tap inside a closed outline, or a face's background (tap again to finish)"><svg class="i"><use href="#i-bucket"/></svg><span class="ink-chip" aria-hidden="true"></span><span class="sr">Fill</span></button>
   </div>
@@ -1530,6 +1550,7 @@
 </div>
 <div class="glass ws-pickerpanel pop" id="wsPickerPanel" hidden></div>
 <div class="glass ws-inkpop pop" id="wsInkPop" hidden role="dialog" aria-label="Colour"></div>
+<div class="glass ws-texpop" id="wsTexPop" hidden role="dialog" aria-label="Texture"></div>
 <div class="glass ws-inksize" id="wsInkSize" hidden aria-live="polite"><span class="ink-dot" aria-hidden="true"></span><span class="ink-mm"></span></div>
 <div class="glass ws-placeopts" id="wsPlaceOpts" hidden role="group" aria-label="Adding">
   <button type="button" id="wsPlaceOk2" class="pb-ok" hidden title="Open the seam and add the shape" aria-label="Open the seam and add">✓</button>

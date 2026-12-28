@@ -636,6 +636,39 @@ W.buildRibbon = function (p, m, okEdges) {
   return r;
 };
 
+// A painted face's highlight frame (paintedges.js) leaves out its merged
+// edges too, so a selected piece is framed round its outside only.
+const tint0 = W.paintTintSync;
+if (tint0) {
+  W.paintTintSync = function () {
+    if (!this.meshes) return tint0.call(this);
+    const show = this.mergeGuides && this.mergeOn && this.palmApplies?.();
+    const maskOf = (p) => p.edges.map((e) => (e && e.pm && !show ? 1 : 0)).join('');
+    for (const [p, m] of this.meshes) {
+      const o = m.paintTint;
+      if (o && o.userData.pmMask !== undefined && o.userData.pmMask !== maskOf(p)) { m.group.remove(o); o.geometry.dispose(); m.paintTint = null; }
+    }
+    const r = tint0.call(this);
+    for (const [p, m] of this.meshes) {
+      const o = m.paintTint;
+      if (!o) continue;
+      const mask = maskOf(p);
+      if (o.userData.pmMask === mask) continue;
+      o.userData.pmMask = mask;
+      if (!mask.includes('1')) continue;
+      const pa = o.geometry.getAttribute('position');
+      if (!pa || pa.count !== 4 * p.edges.length) continue;
+      for (let i = 0; i < p.edges.length; i++) {
+        if (mask[i] !== '1') continue;
+        const x = pa.getX(4 * i), y = pa.getY(4 * i), z = pa.getZ(4 * i);
+        for (let k = 1; k < 4; k++) pa.setXYZ(4 * i + k, x, y, z);
+      }
+      pa.needsUpdate = true;
+    }
+    return r;
+  };
+}
+
 // ------------------------------------------------- the round control
 
 const kind0 = W.roundKind;

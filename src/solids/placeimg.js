@@ -68,7 +68,7 @@ const viewMat = (a, fr) => {
 
 // The chosen file, upright (as the camera took it) and at most TEX_SIDE
 // pixels along its longer side, as the bytes kept for it.
-async function prepare(file) {
+export async function prepare(file) {
   let src = null, w = 0, h = 0;
   if (typeof createImageBitmap === 'function') {
     try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { try { src = await createImageBitmap(file); } catch { src = null; } }
